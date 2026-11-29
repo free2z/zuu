@@ -71,7 +71,7 @@ twisted[tls]==26.10.0
 # deployed image floated to whatever redis-py was newest at build time. Pinned
 # to the version prod already runs (verified working against the WS round-trip
 # test below) so client version drift can't silently break the channel layer.
-redis==8.1.0
+redis==8.2.0
 djangorestframework==3.18.3
 # remove?
 # django-allauth==0.49.0
