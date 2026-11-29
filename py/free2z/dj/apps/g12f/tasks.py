@@ -724,6 +724,11 @@ def renew_subscription(subscription_id: int):
     with transaction.atomic():
         from dj.apps.economy.epoch import pin_supported_policy
         pin_supported_policy()
+        candidate = Subscription.objects.select_related("fan", "star").filter(pk=subscription_id).first()
+        if candidate is None:
+            return
+        from dj.apps.tuzis import ledger
+        ledger.lock_in_order(candidate.fan, candidate.star)
         sub = (
             Subscription.objects
             # PostgreSQL otherwise locks every select_related row in database
@@ -802,10 +807,8 @@ def renew_subscription(subscription_id: int):
             _defer_inactive_fan_retry(sub, now, locked=False)
             return
 
-        # All multi-balance writers acquire Creator rows in this order. Refresh
-        # after locking because either row may have changed while we waited.
-        from dj.apps.tuzis import ledger
-        ledger.lock_in_order(sub.fan, sub.star)
+        # The ordered Creator locks precede the Subscription lock above.
+        # Refresh cached related instances before validating the debit.
         # is_active rides along: the post-lock fan gate below
         # must judge the committed row, not the pre-lock snapshot.
         sub.fan.refresh_from_db(fields=["tuzis", "is_active"])
@@ -990,7 +993,7 @@ class DetectionUnavailable(Exception):
     """
 
 
-def apply_detection(page, detection, *, reindex=True, now=None):
+def apply_detection(page, detection, *, path="live", reindex=True, now=None):
     """Persist one detection onto ``page``. Returns the fields written.
 
     The rule this encodes:
@@ -1038,10 +1041,16 @@ def apply_detection(page, detection, *, reindex=True, now=None):
 
     from dj.apps.g12f.localization import is_content_language
     from dj.apps.g12f.models.zpage import (
+        LANGUAGE_DETECTION_PATH_BATCH,
+        LANGUAGE_DETECTION_PATH_LIVE,
         LANGUAGE_SOURCE_CREATOR,
         LANGUAGE_SOURCE_DETECTED,
         ZPageTranslation,
     )
+
+    paths = {LANGUAGE_DETECTION_PATH_LIVE, LANGUAGE_DETECTION_PATH_BATCH}
+    if path not in paths:
+        raise ValueError("path must be 'live' or 'batch'")
 
     fields = ["detected_language", "detection_confidence", "detected_at"]
     page.detected_language = detection.tag
@@ -1063,6 +1072,8 @@ def apply_detection(page, detection, *, reindex=True, now=None):
         if page.language_source != LANGUAGE_SOURCE_DETECTED:
             page.language_source = LANGUAGE_SOURCE_DETECTED
             fields.append("language_source")
+        page.language_detection_path = path
+        fields.append("language_detection_path")
 
     previously_skipped = getattr(page, "_skip_zpage_async_side_effects", False)
     page._language_write_is_detection = True
