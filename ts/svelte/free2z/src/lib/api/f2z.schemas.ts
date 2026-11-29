@@ -6599,6 +6599,12 @@ export type StripeTransactionsListParams = {
 };
 
 export type TaggingAutocompleteListParams = {
+  /** Use public article-feed visibility and hybrid search semantics for intersecting tag facets. */
+  article_facets?: boolean;
+  /** Restrict zPage facets to this feed category. */
+  category?: string;
+  /** Apply the public homepage eligibility rule: ranked zPages must have a featured image. */
+  homeSort?: TaggingAutocompleteListHomeSort;
   /** For `type=zpage`, restrict counts to the authenticated caller's own zPages, including drafts. Anonymous callers are refused. When `username` is supplied too, it must match the caller's username (case-insensitive); a mismatch returns no rows. */
   mine?: boolean;
   /** How many tags to return. Clamped to 1-100; a non-integer falls back to the default of 10. */
@@ -6614,6 +6620,16 @@ export type TaggingAutocompleteListParams = {
   /** Restrict to tags used by one creator. Requires `type`; without it the filter is ignored. */
   username?: string;
 };
+
+export type TaggingAutocompleteListHomeSort = typeof TaggingAutocompleteListHomeSort[keyof typeof TaggingAutocompleteListHomeSort];
+
+
+export const TaggingAutocompleteListHomeSort = {
+  popular: 'popular',
+  random: 'random',
+  score: 'score',
+  updated: 'updated',
+} as const;
 
 export type TaggingAutocompleteListType = typeof TaggingAutocompleteListType[keyof typeof TaggingAutocompleteListType];
 

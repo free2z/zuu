@@ -651,6 +651,10 @@ export function mockArticleFeed(
     (a) => !params.blockedNames?.includes(a.author.username.toLowerCase()),
   );
 
+  // The real GET /api/zpage/ hides pages with no featured image when
+  // homeSort is set. This corpus is almost entirely imageless, and the
+  // Articles UI always sends a sort, so applying that rule here would empty
+  // the feed the UI tests navigate. The backend tests own the rule.
   if (params.category) {
     list = list.filter((a) => a.category === params.category);
   }
@@ -664,10 +668,7 @@ export function mockArticleFeed(
   if (params.search) {
     const q = params.search.toLowerCase();
     list = list.filter((a) =>
-      [a.title, a.subtitle ?? "", a.content, (a.tags ?? []).join(" ")]
-        .join(" ")
-        .toLowerCase()
-        .includes(q),
+      [a.title, a.content].join(" ").toLowerCase().includes(q),
     );
   }
 
