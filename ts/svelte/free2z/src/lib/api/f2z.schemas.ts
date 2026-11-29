@@ -2509,6 +2509,7 @@ export interface ErrorEnvelope {
 }
 
 /**
+ * * `LOW_BALANCE_NOTICE` - LOW_BALANCE_NOTICE
  * * `AISCORE_COMMENT` - AISCORE_COMMENT
  * * `MADE_COMMENT` - MADE_COMMENT
  * * `VOTE_COMMENT_RECEIVED` - VOTE_COMMENT_RECEIVED
@@ -2533,6 +2534,7 @@ export type TypeEnum = typeof TypeEnum[keyof typeof TypeEnum];
 
 
 export const TypeEnum = {
+  LOW_BALANCE_NOTICE: 'LOW_BALANCE_NOTICE',
   AISCORE_COMMENT: 'AISCORE_COMMENT',
   MADE_COMMENT: 'MADE_COMMENT',
   VOTE_COMMENT_RECEIVED: 'VOTE_COMMENT_RECEIVED',
@@ -3270,6 +3272,26 @@ export const LevelEnum = {
   broad: 'broad',
   narrow: 'narrow',
 } as const;
+
+export type LocaleEnum = typeof LocaleEnum[keyof typeof LocaleEnum];
+
+
+export const LocaleEnum = {
+  en: 'en',
+  es: 'es',
+  fr: 'fr',
+  'pt-BR': 'pt-BR',
+} as const;
+
+export interface LowBalancePreference {
+  enabled: boolean;
+  readonly actor_id: number;
+}
+
+export interface LowBalancePreferenceConflict {
+  code: ExpectedActorErrorCodeEnum;
+  detail: string;
+}
 
 export interface MCPAccount {
   id: string;
@@ -4122,6 +4144,13 @@ export interface PatchedFeaturedImage {
   description?: string;
   access?: AccessEnum;
   readonly mime_type?: MimeTypeEnum;
+}
+
+export interface PatchedLowBalancePreferenceWrite {
+  enabled: boolean;
+  /** @minimum 1 */
+  expected_actor_id: number;
+  locale?: LocaleEnum;
 }
 
 export interface PatchedMentionPreference {
@@ -6359,6 +6388,10 @@ export const EventsListRecovery = {
   payments: 'payments',
 } as const;
 
+export type EventsLowBalancePreferenceRetrieveParams = {
+  expected_actor_id: number;
+};
+
 export type EventsUnreadCountRetrieveParams = {
   /** Return the count with its recipient username. */
   include_recipient?: EventsUnreadCountRetrieveIncludeRecipient;
@@ -6629,6 +6662,12 @@ export type StripeTransactionsListParams = {
 };
 
 export type TaggingAutocompleteListParams = {
+  /** Use public article-feed visibility and hybrid search semantics for intersecting tag facets. */
+  article_facets?: boolean;
+  /** Restrict zPage facets to this feed category. */
+  category?: string;
+  /** Apply the public homepage eligibility rule: ranked zPages must have a featured image. */
+  homeSort?: TaggingAutocompleteListHomeSort;
   /** For `type=zpage`, restrict counts to the authenticated caller's own zPages, including drafts. Anonymous callers are refused. When `username` is supplied too, it must match the caller's username (case-insensitive); a mismatch returns no rows. */
   mine?: boolean;
   /** How many tags to return. Clamped to 1-100; a non-integer falls back to the default of 10. */
@@ -6644,6 +6683,16 @@ export type TaggingAutocompleteListParams = {
   /** Restrict to tags used by one creator. Requires `type`; without it the filter is ignored. */
   username?: string;
 };
+
+export type TaggingAutocompleteListHomeSort = typeof TaggingAutocompleteListHomeSort[keyof typeof TaggingAutocompleteListHomeSort];
+
+
+export const TaggingAutocompleteListHomeSort = {
+  popular: 'popular',
+  random: 'random',
+  score: 'score',
+  updated: 'updated',
+} as const;
 
 export type TaggingAutocompleteListType = typeof TaggingAutocompleteListType[keyof typeof TaggingAutocompleteListType];
 
