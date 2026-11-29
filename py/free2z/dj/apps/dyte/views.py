@@ -1530,8 +1530,8 @@ def _process_webhook_event(*, event_data, cm, provider_event_id, payload, identi
                         amount=charged,
                         content_object=cm,
                         provider_session_id=(
-                            cm.provider_session_id
-                            or getattr(event_data.meeting, 'sessionId', None)
+                            getattr(event_data.meeting, 'sessionId', None)
+                            or cm.provider_session_id
                         ),
                     )
         elif meeting_type == PAY_PER_VIEW:
