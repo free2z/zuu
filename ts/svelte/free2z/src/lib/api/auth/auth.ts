@@ -945,7 +945,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AuthSocialAppleUnlinkMutationError = void
     export type AuthSocialAppleUnlinkMutationVariables = {data: AppleUnlinkRequest}
 
-    export const createAuthSocialAppleUnlink = <TError = void,
+    /** Unlink an Apple web identity using a JSON body so its stable subject does not enter access-log URLs. Uses the same ownership and last-sign-in-method policy as social unlink. */
+export const createAuthSocialAppleUnlink = <TError = void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof authSocialAppleUnlink>>, TError,AuthSocialAppleUnlinkMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof authSocialAppleUnlink>>,
