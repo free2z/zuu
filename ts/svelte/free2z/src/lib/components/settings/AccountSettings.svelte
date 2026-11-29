@@ -827,9 +827,9 @@
               "Could not update or load the notice preference.",
             )}
           </p>
-          <Button variant="outline" onclick={loadLowBalancePreference}
-            >{$t("common.retry", "Retry")}</Button
-          >
+          <Button variant="outline" onclick={loadLowBalancePreference}>
+            {$t("common.retry", "Retry")}
+          </Button>
         {/if}
       </div>
     </div>
