@@ -1309,6 +1309,29 @@ def _acknowledge_unresolved_meeting(
     return HttpResponse("OK")
 
 
+def _producer_owns_room(meeting_id):
+    """True when this provider room belongs to a versioned producer stream."""
+    from .models import ProducerStream
+    try:
+        room_id = uuid.UUID(str(meeting_id))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return ProducerStream.objects.filter(room_id=room_id).exists()
+
+
+def _callback_projection(cm, meeting_id, **fields):
+    """Skip live_now and lifecycle_state when a producer stream owns the room.
+
+    Publish is the only producer write that may list the room. Session ordering
+    and viewer billing still run.
+    """
+    if _producer_owns_room(meeting_id):
+        return []
+    for name, value in fields.items():
+        setattr(cm, name, value)
+    return list(fields)
+
+
 @transaction.atomic
 def _observe_provider_session(*, event_data, cm):
     """Order signed room observations independently of participant billing.
@@ -1344,11 +1367,11 @@ def _observe_provider_session(*, event_data, cm):
             # that time as a high-water mark with explicitly unknown identity;
             # neither session's duplicate callbacks can reopen admission.
             cm.provider_session_id = None
-            cm.live_now = False
-            cm.lifecycle_state = LIFECYCLE_OFFLINE
             clear_host_presence(cm)
-            cm.save(update_fields=['provider_session_id', 'live_now',
-                'lifecycle_state', *HOST_PRESENCE_FIELDS])
+            cm.save(update_fields=['provider_session_id',
+                *_callback_projection(cm, incoming.id, live_now=False,
+                    lifecycle_state=LIFECYCLE_OFFLINE),
+                *HOST_PRESENCE_FIELDS])
             return
     elif current_id is not None:
         # A legacy UUID without its start time cannot order a different one.
@@ -1357,15 +1380,16 @@ def _observe_provider_session(*, event_data, cm):
     cm.provider_session_started_at = incoming.startedAt
     clear_host_presence(cm)
     ended = event_data.event == 'meeting.ended'
-    cm.live_now = not ended
-    cm.lifecycle_state = (LIFECYCLE_STARTING
-        if not ended and cm.host_session_id is not None else LIFECYCLE_OFFLINE)
+    projection = _callback_projection(
+        cm, incoming.id, live_now=not ended,
+        lifecycle_state=(LIFECYCLE_STARTING
+            if not ended and cm.host_session_id is not None else LIFECYCLE_OFFLINE),
+    )
     cm.zero_probe_since = None
     if not ended:
         cm.last_seen_at = timezone.now()
     cm.save(update_fields=['provider_session_id', 'provider_session_started_at',
-        'live_now', 'lifecycle_state', 'zero_probe_since', 'last_seen_at',
-        *HOST_PRESENCE_FIELDS])
+        *projection, 'zero_probe_since', 'last_seen_at', *HOST_PRESENCE_FIELDS])
 
 
 def _record_host_departure(cm, event_data, identity):
@@ -1386,10 +1410,14 @@ def _record_host_departure(cm, event_data, identity):
             session_started_at=event_data.meeting.startedAt) == PresenceUpdate.IGNORED:
         return
     if not cm.live_now:
-        cm.lifecycle_state = LIFECYCLE_OFFLINE
+        lifecycle_state = LIFECYCLE_OFFLINE
     elif cm.lifecycle_state != LIFECYCLE_OFFLINE:
-        cm.lifecycle_state = LIFECYCLE_STARTING
-    cm.save(update_fields=['lifecycle_state', *HOST_PRESENCE_FIELDS])
+        lifecycle_state = LIFECYCLE_STARTING
+    else:
+        lifecycle_state = cm.lifecycle_state
+    projection = _callback_projection(
+        cm, cm.meeting_id, lifecycle_state=lifecycle_state)
+    cm.save(update_fields=[*projection, *HOST_PRESENCE_FIELDS])
 
 
 @transaction.atomic
@@ -1522,18 +1550,18 @@ def _process_webhook_event(*, event_data, cm, provider_event_id, payload, identi
         if presence == PresenceUpdate.IGNORED:
             return
         if presence == PresenceUpdate.AMBIGUOUS:
-            cm.lifecycle_state = LIFECYCLE_STARTING
-            cm.save(update_fields=['lifecycle_state', *HOST_PRESENCE_FIELDS])
+            projection = _callback_projection(
+                cm, cm.meeting_id, lifecycle_state=LIFECYCLE_STARTING)
+            cm.save(update_fields=[*projection, *HOST_PRESENCE_FIELDS])
             return
         cm.provider_session_id = event_data.meeting.sessionId
         cm.provider_session_started_at = started_at
-        cm.lifecycle_state = LIFECYCLE_LIVE
-        cm.live_now = True
+        projection = _callback_projection(
+            cm, cm.meeting_id, lifecycle_state=LIFECYCLE_LIVE, live_now=True)
         cm.last_seen_at = timezone.now()
         cm.zero_probe_since = None
         cm.save(update_fields=['provider_session_id', 'provider_session_started_at',
-            'lifecycle_state', 'live_now', 'last_seen_at', 'zero_probe_since',
-            *HOST_PRESENCE_FIELDS])
+            *projection, 'last_seen_at', 'zero_probe_since', *HOST_PRESENCE_FIELDS])
 
     elif event_data.event == "meeting.participantLeft":
         logger.info(

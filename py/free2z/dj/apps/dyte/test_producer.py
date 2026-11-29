@@ -1,8 +1,9 @@
 """Real PostgreSQL producer contracts; provider boundary alone is controlled."""
 
+import json
 import threading
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import Mock
 
 import pytest
@@ -17,6 +18,12 @@ from .models import (
     ProviderRoomCleanup,
 )
 from .producer_provider import ProviderUnavailable
+from dj.apps.dyte.test_webhook_idempotency import (
+    _meeting,
+    _post,
+    keypair as keypair,
+    webhook_boundaries as webhook_boundaries,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -607,6 +614,84 @@ def test_same_owner_live_reload_can_refresh_without_provisioning_again(host, pro
     assert stream.meeting.live_now is False
     provider.create.assert_called_once()
     provider.retire.assert_called_once()
+
+
+def _provider_callback(
+    api_client, private_key, meeting_id, kind, session_id, started_at, participant=None,
+):
+    meeting = _meeting(str(meeting_id))
+    meeting["sessionId"] = str(session_id)
+    meeting["startedAt"] = started_at
+    body = {"event": kind, "meeting": meeting}
+    if participant is not None:
+        body["participant"] = participant
+    response = _post(
+        api_client, private_key, json.dumps(body).encode(), uuid.uuid4(), drain=False,
+    )
+    assert response.status_code == 200, response.content
+    return response
+
+
+def test_provider_callbacks_do_not_list_or_unlist_a_producer_room(
+    host, provider, api_client, keypair, webhook_boundaries,
+):
+    """Prepare joins before publish, and a later end, must not move live_now."""
+    stream = ready(host)
+    assert act(host, stream, "refresh").status_code == 200
+    meeting = stream.meeting
+    meeting.refresh_from_db()
+    assert stream.state == "ready" and meeting.live_now is False
+    lifecycle = meeting.lifecycle_state
+    private_key = keypair[0]
+
+    started_session = uuid.uuid4()
+    _provider_callback(
+        api_client, private_key, meeting.meeting_id, "meeting.started",
+        started_session, "2026-11-29T03:00:00Z",
+    )
+    meeting.refresh_from_db()
+    assert meeting.provider_session_id == started_session
+    assert meeting.live_now is False and meeting.lifecycle_state == lifecycle
+
+    grant = ProducerOperation.objects.get(stream=stream, result__action="refresh")
+    joined_session = uuid.uuid4()
+    _provider_callback(
+        api_client, private_key, meeting.meeting_id, "meeting.participantJoined",
+        joined_session, "2026-11-29T03:05:00Z",
+        participant={
+            "peerId": str(uuid.uuid4()),
+            "userDisplayName": host.username,
+            "customParticipantId": f"producer:{grant.key}",
+            "joinedAt": "2026-11-29T03:05:00Z",
+        },
+    )
+    meeting.refresh_from_db()
+    stream.refresh_from_db()
+    assert stream.state == "ready"
+    assert meeting.provider_session_id == joined_session
+    assert meeting.live_now is False and meeting.lifecycle_state == lifecycle
+
+    assert act(host, stream, "publish").status_code == 200
+    stream.refresh_from_db()
+    meeting.refresh_from_db()
+    assert stream.state == "live" and meeting.live_now is True
+    assert meeting.provider_session_id is not None
+    # Publish stores the session without a provider start time. Align the ended
+    # callback to that session so it is ordered, not ignored as unorderable.
+    ended_at = datetime(2026, 11, 29, 3, 10, tzinfo=dt_timezone.utc)
+    CreatorMeeting.objects.filter(pk=meeting.pk).update(
+        provider_session_started_at=ended_at, zero_probe_since=ended_at,
+    )
+    meeting.refresh_from_db()
+    _provider_callback(
+        api_client, private_key, meeting.meeting_id, "meeting.ended",
+        meeting.provider_session_id, meeting.provider_session_started_at.isoformat(),
+    )
+    meeting.refresh_from_db()
+    stream.refresh_from_db()
+    assert stream.state == "live"
+    assert meeting.zero_probe_since is None
+    assert meeting.live_now is True and meeting.lifecycle_state == lifecycle
 
 
 def test_legacy_sweep_cannot_override_versioned_presence(host, provider, mocker):
