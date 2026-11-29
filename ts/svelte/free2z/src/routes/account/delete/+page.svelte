@@ -415,9 +415,9 @@
               "account.delete.appHasUsers",
               "You own an app with users or purchases. Transfer each such app to a consenting recipient before deleting your account.",
             )}
-            <a class="underline" href="/developers/apps"
-              >{$t("appTransfer.title", "Transfer app ownership")}</a
-            >
+            <a class="underline" href="/developers/apps">
+              {$t("appTransfer.title", "Transfer app ownership")}
+            </a>
           </p>
         {:else}
           <div class="space-y-2">

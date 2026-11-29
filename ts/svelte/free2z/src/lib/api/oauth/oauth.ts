@@ -209,10 +209,7 @@ export type OidcAppTransfersListQueryResult = NonNullable<Awaited<ReturnType<typ
 export type OidcAppTransfersListQueryError = void
 
 
-/**
- * @summary List app ownership offers
- */
-
+/** @summary List app ownership offers */
 export function createOidcAppTransfersList<TData = Awaited<ReturnType<typeof oidcAppTransfersList>>, TError = void>(
  params?: OidcAppTransfersListParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcAppTransfersList>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -288,9 +285,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcAppTransferResolveMutationError = void
     export type OidcAppTransferResolveMutationVariables = {transferId: string;action: string;data: TransferResolveInput}
 
-    /**
- * @summary Accept or cancel an app offer
- */
+    /** @summary Accept or cancel an app offer */
 export const createOidcAppTransferResolve = <TError = void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferResolve>>, TError,OidcAppTransferResolveMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
@@ -850,9 +845,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcAppTransferCreateMutationError = void
     export type OidcAppTransferCreateMutationVariables = {appId: string;data: TransferOfferInput}
 
-    /**
- * @summary Offer an app to a recipient
- */
+    /** @summary Offer an app to a recipient */
 export const createOidcAppTransferCreate = <TError = void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferCreate>>, TError,OidcAppTransferCreateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<

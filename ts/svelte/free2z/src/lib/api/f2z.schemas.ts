@@ -6390,10 +6390,8 @@ export type MyuploadsListParams = {
 };
 
 export type OidcAppTransfersListParams = {
-/**
- * Opaque continuation from the previous page.
- */
-cursor?: string;
+  /** Opaque continuation from the previous page. */
+  cursor?: string;
 };
 
 export type OidcAuthorizeEvaluateParams = {

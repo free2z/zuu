@@ -174,17 +174,19 @@
         void createOffer();
       }}
     >
-      <label
-        >{$t("appTransfer.app", "App")}
+      <label>
+        {$t("appTransfer.app", "App")}
         <select bind:value={appId} required class="block rounded border p-2">
           <option value="">{$t("appTransfer.choose", "Choose an app")}</option>
           {#each apps.filter((app) => !app.first_party) as app}<option
-              value={app.id}>{app.name}</option
-            >{/each}
+              value={app.id}
+            >
+              {app.name}
+            </option>{/each}
         </select>
       </label>
-      <label
-        >{$t("appTransfer.recipient", "Recipient username")}
+      <label>
+        {$t("appTransfer.recipient", "Recipient username")}
         <input
           bind:value={recipient}
           required
@@ -192,9 +194,9 @@
           class="block rounded border p-2"
         />
       </label>
-      <Button type="submit" disabled={busy || !actor}
-        >{$t("appTransfer.offer", "Send offer")}</Button
-      >
+      <Button type="submit" disabled={busy || !actor}>
+        {$t("appTransfer.offer", "Send offer")}
+      </Button>
     </form>
   {/if}
   <h3 class="font-semibold">{$t("appTransfer.offers", "Ownership offers")}</h3>
@@ -224,14 +226,16 @@
           {#if offer.role === "recipient"}<Button
               disabled={busy}
               onclick={() => resolve(offer, "accept")}
-              >{$t("appTransfer.accept", "Accept ownership")}</Button
-            >{/if}
+            >
+              {$t("appTransfer.accept", "Accept ownership")}
+            </Button>{/if}
           <Button
             variant="outline"
             disabled={busy}
             onclick={() => resolve(offer, "cancel")}
-            >{$t("appTransfer.cancel", "Cancel offer")}</Button
           >
+            {$t("appTransfer.cancel", "Cancel offer")}
+          </Button>
         {/if}
       </li>
     {/each}
