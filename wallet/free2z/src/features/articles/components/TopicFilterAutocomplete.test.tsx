@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TestI18nProvider } from "@/i18n/test-provider";
 import { articles } from "@/lib/api/free2z";
 import { TopicFilterAutocomplete } from "./TopicFilterAutocomplete";
 
@@ -33,16 +34,22 @@ describe("TopicFilterAutocomplete", () => {
     ]);
     act(() =>
       root.render(
-        <TopicFilterAutocomplete
-          selected={["zcash"]}
-          onChange={changed}
-          filters={{ search: "proof", sort: "score" }}
-        />,
+        <TestI18nProvider>
+          <TopicFilterAutocomplete
+            selected={["zcash"]}
+            onChange={changed}
+            filters={{ search: "proof", sort: "score" }}
+          />
+        </TestI18nProvider>,
       ),
     );
 
     const details = host.querySelector("details");
+    const summary = host.querySelector("summary");
     expect(details?.open).toBe(false);
+    expect(summary?.getAttribute("role")).toBe("button");
+    expect(summary?.getAttribute("aria-label")).toBe("Filter by topic");
+    expect(summary?.textContent).toContain("Filter by topic");
     expect(host.textContent).toContain("#zcash");
     act(() =>
       (

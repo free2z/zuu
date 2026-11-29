@@ -195,7 +195,12 @@ export function TopicFilterAutocomplete({
       ) : null}
 
       <details className="group rounded-lg border border-border">
-        <summary className="min-tap flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        {/* Chrome exposes summary as DisclosureTriangle, which is not a button. */}
+        <summary
+          aria-label={t(MESSAGE_KEYS.articlesTopicFilter)}
+          role="button"
+          className="min-tap flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+        >
           <Search className="h-4 w-4 text-muted-foreground" aria-hidden />
           {t(MESSAGE_KEYS.articlesTopicFilter)}
           {selected.length > 0 ? (
