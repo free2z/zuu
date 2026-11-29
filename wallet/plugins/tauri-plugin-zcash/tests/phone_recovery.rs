@@ -131,6 +131,13 @@ fn production_restore_keeps_sparse_derivations_birthdays_addresses_across_restar
         !expected_history.matches(&restored_plan),
         "empty target history is not recovery proof"
     );
+    let mut omitted_history = expected_history.clone();
+    omitted_history.history.clear();
+    assert!(
+        !omitted_history.matches(&expected_history),
+        "empty history does not verify a wallet that had notes"
+    );
+    assert!(expected_history.matches(&expected_history));
     // A copied DB with reordered creation history uses the same explicit
     // ordering contract as native readers and production send callers.
     use zcash_client_backend::data_api::WalletWrite;
@@ -287,6 +294,10 @@ async fn real_received_note_history_cannot_be_mistaken_for_an_empty_restore() {
     let mut empty = original.clone();
     empty.history.clear();
     assert!(!original.matches(&empty));
+    assert!(
+        !empty.matches(&original),
+        "empty history does not verify a wallet that had notes"
+    );
     assert!(original.matches(&original));
     // A real new database reimports native root custody and rescans retained
     // controlled blocks. The original database handle remains alive throughout.

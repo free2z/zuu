@@ -7,11 +7,16 @@ import { fileURLToPath } from "node:url";
 // omits the unused generic seed-reveal command, raw viewing/spending keys,
 // wallet deletion/renaming, account creation, endpoint mutation, and
 // send-all proposal authority. Backup-seed access remains because onboarding
-// currently uses that wallet-ID-bound command.
+// currently uses that wallet-ID-bound command. The phone-recovery commands
+// are the four the move screen calls; nothing else in that family is granted.
 export const REVIEWED_MOBILE_ZCASH_PERMISSIONS = [
   "zcash:allow-create-wallet",
   "zcash:allow-restore-wallet",
   "zcash:allow-get-wallet-status",
+  "zcash:allow-get-phone-snapshot",
+  "zcash:allow-verify-phone-recovery",
+  "zcash:allow-recover-phone-wallet",
+  "zcash:allow-show-phone-backup",
   "zcash:allow-list-wallets",
   "zcash:allow-switch-wallet",
   "zcash:allow-preview-legacy-wallet-import",

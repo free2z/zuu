@@ -133,6 +133,42 @@ test("unreviewed named wallet authority and widened windows fail closed", () => 
   );
 });
 
+for (const phoneRecoveryPermission of [
+  "zcash:allow-get-phone-snapshot",
+  "zcash:allow-verify-phone-recovery",
+  "zcash:allow-recover-phone-wallet",
+  "zcash:allow-show-phone-backup",
+]) {
+  test(`${phoneRecoveryPermission} is required by the mobile phone-recovery UI`, () => {
+    assert.ok(REVIEWED_MOBILE_ZCASH_PERMISSIONS.includes(phoneRecoveryPermission));
+    const missing = fixture();
+    missing.mobile.permissions = missing.mobile.permissions.filter(
+      (permission) => permission !== phoneRecoveryPermission,
+    );
+    assert.throws(
+      () => assertMobileWebviewAuthority(missing.mobile, missing.tauri),
+      /mobile Zcash permissions differs/,
+    );
+  });
+}
+
+test("phone recovery does not admit any other new wallet permission", () => {
+  for (const extra of [
+    "zcash:allow-get-seed-phrase",
+    "zcash:allow-get-viewing-key",
+    "zcash:allow-get-spending-key",
+    "zcash:allow-delete-wallet",
+  ]) {
+    const widened = fixture();
+    widened.mobile.permissions.push(extra);
+    assert.throws(
+      () => assertMobileWebviewAuthority(widened.mobile, widened.tauri),
+      /mobile Zcash permissions differs/,
+      extra,
+    );
+  }
+});
+
 for (const requiredIdentityPermission of [
   "zcash:allow-list-wallets",
   "zcash:allow-switch-wallet",

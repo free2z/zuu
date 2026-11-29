@@ -109,7 +109,12 @@ impl RecoveryPlan {
             && self.network == other.network
             && self.accounts.len() == other.accounts.len()
             && self.accounts.iter().all(|a| other.accounts.contains(a))
+            // Inclusion, not equality: a recovered wallet may have scanned
+            // transactions the written plan did not list. An empty iterator
+            // is a subset of every wallet, so a plan that omits history must
+            // not verify one that already has notes.
             && self.history.iter().all(|tx| other.history.contains(tx))
+            && (other.history.is_empty() || !self.history.is_empty())
     }
 }
 
