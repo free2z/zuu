@@ -4,7 +4,7 @@
   "private": true,
   "dependencies": {
     "@cloudflare/realtimekit": "2.0.4",
-    "@cloudflare/realtimekit-react": "2.0.4",
+    "@cloudflare/realtimekit-react": "2.1.0",
     "@cloudflare/realtimekit-react-ui": "2.0.3",
     "@cloudflare/realtimekit-ui": "2.0.3",
     "@emotion/react": "^11.14.0",
