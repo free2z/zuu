@@ -1,13 +1,15 @@
+import { diagnostics } from "@/lib/diagnostics";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import {
   createBrowserRouter,
   Navigate,
-  RouterProvider,
   Routes,
   Route,
   useLocation,
   useNavigate,
-} from "react-router-dom";
+} from "react-router";
+// The DOM entry injects react-dom flushSync. The main entry's RouterProvider does not.
+import { RouterProvider } from "react-router/dom";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -176,6 +178,11 @@ function MobileCheckoutRecovery() {
 }
 
 function AppRoutes() {
+  const location = useLocation();
+  useEffect(() => {
+    diagnostics.breadcrumb("navigation", "route-enter");
+    return () => diagnostics.breadcrumb("navigation", "route-leave");
+  }, [location.pathname]);
   return (
     <>
       <MobileOAuthRecovery />
@@ -238,7 +245,9 @@ export default function App() {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <RouterProvider router={appRouter} />
+      {/* Draft editors and scroll restoration must commit with browser history.
+          Deferring the route can accept edits into the outgoing draft. */}
+      <RouterProvider router={appRouter} useTransitions={false} />
       <Toaster />
     </TooltipProvider>
   );
