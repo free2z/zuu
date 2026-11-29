@@ -54,7 +54,7 @@
     "react-player": "^2.16.1",
     "react-qr-code": "^2.0.18",
     "react-query": "^3.39.3",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.7",
     "react-scripts": "^5.0.1",
     "react-swipeable-views": "npm:react-swipeable-views-react-18-fix@^0.14.1",
     "react-transition-group": "^4.4.5",
