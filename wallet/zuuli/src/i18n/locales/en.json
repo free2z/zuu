@@ -77,5 +77,18 @@
     "corrupt": "The encrypted recovery record could not be authenticated. Check your offline phrase and metadata. Keep the original data; if device-key failures persist, recover on a clean destination instead of clearing this installation.",
     "locked": "Native authentication was cancelled or could not finish. Unlock this device, return to ZUULI and retry. If startup remains blocked, restart ZUULI after unlocking. Your original recovery data remains preserved.",
     "files": "The wallet files or custody inventory could not be verified. Unlock and restart ZUULI once. If it remains blocked, preserve this installation and use the offline backup and metadata on a clean destination; never clear app data to bypass this screen."
+  },
+  "diagnostics": {
+    "title": "Diagnostics",
+    "description": "Local frontend report. Review before copying or sharing; nothing is uploaded automatically.",
+    "copy": "Copy report",
+    "share": "Share report",
+    "refresh": "Refresh",
+    "clear": "Clear frontend records",
+    "copied": "Report copied.",
+    "failed": "The action could not be completed. You can select the report below.",
+    "nativeUnavailable": "Native panic readback is unavailable in this runtime.",
+    "feedback": "Include reduced diagnostics",
+    "feedbackDescription": "Include failure kinds and counts only. Full reports, filenames and stack frames stay out of feedback."
   }
 }

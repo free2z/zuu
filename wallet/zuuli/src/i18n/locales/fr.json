@@ -77,5 +77,18 @@
     "corrupt": "Le relevé chiffré n’a pas pu être authentifié. Vérifiez la phrase hors ligne et les métadonnées. Gardez les données d’origine ; si les erreurs de clé persistent, récupérez sur une destination vierge sans effacer cette installation.",
     "locked": "L’authentification native a été annulée ou n’a pas abouti. Déverrouillez cet appareil, revenez à ZUULI et réessayez. Si le démarrage reste bloqué, redémarrez ZUULI après déverrouillage. Les données de récupération d’origine sont conservées.",
     "files": "Les fichiers ou l’inventaire des clés n’ont pas pu être vérifiés. Déverrouillez et redémarrez ZUULI une fois. Si le blocage persiste, gardez cette installation et utilisez la sauvegarde hors ligne avec les métadonnées sur une destination vierge ; n’effacez jamais les données pour contourner cet écran."
+  },
+  "diagnostics": {
+    "title": "Diagnostics",
+    "description": "Rapport local du frontend. Vérifiez-le avant de le copier ou de le partager ; aucun envoi automatique.",
+    "copy": "Copier le rapport",
+    "share": "Partager le rapport",
+    "refresh": "Actualiser",
+    "clear": "Effacer les données du frontend",
+    "copied": "Rapport copié.",
+    "failed": "Action impossible. Vous pouvez sélectionner le rapport ci-dessous.",
+    "nativeUnavailable": "La lecture des paniques natives est indisponible dans cet environnement.",
+    "feedback": "Inclure les diagnostics réduits",
+    "feedbackDescription": "Inclure uniquement les types et nombres de défaillances. Les rapports complets, noms de fichiers et traces restent exclus."
   }
 }

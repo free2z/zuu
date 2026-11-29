@@ -77,5 +77,18 @@
     "corrupt": "No se pudo autenticar el registro cifrado. Comprueba tu frase sin conexión y los metadatos. Conserva los datos originales; si persisten los fallos de la clave del dispositivo, recupera en un destino limpio en vez de borrar esta instalación.",
     "locked": "La autenticación nativa se canceló o no terminó. Desbloquea este dispositivo, vuelve a ZUULI y reintenta. Si el inicio sigue bloqueado, reinicia ZUULI después de desbloquear. Los datos de recuperación originales se conservan.",
     "files": "No se pudieron verificar los archivos o el inventario de claves. Desbloquea y reinicia ZUULI una vez. Si sigue bloqueado, conserva esta instalación y usa la copia sin conexión y los metadatos en un destino limpio; nunca borres los datos para evitar esta pantalla."
+  },
+  "diagnostics": {
+    "title": "Diagnóstico",
+    "description": "Informe local del frontend. Revíselo antes de copiarlo o compartirlo; no se envía automáticamente.",
+    "copy": "Copiar informe",
+    "share": "Compartir informe",
+    "refresh": "Actualizar",
+    "clear": "Borrar registros del frontend",
+    "copied": "Informe copiado.",
+    "failed": "No se pudo completar la acción. Puede seleccionar el informe a continuación.",
+    "nativeUnavailable": "La lectura de fallos nativos no está disponible en este entorno.",
+    "feedback": "Incluir diagnóstico reducido",
+    "feedbackDescription": "Incluir solo tipos y cantidades de fallos. Los informes completos, nombres de archivos y trazas quedan fuera."
   }
 }
