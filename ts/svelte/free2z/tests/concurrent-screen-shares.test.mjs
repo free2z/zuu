@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   collectScreenShares,
   diffScreenShareSubscriptions,
+  limitScreenShares,
 } from "../src/lib/utils/concurrent-screen-shares.ts";
 
 const track = { id: "track", kind: "video" };
@@ -45,6 +46,19 @@ test("stop and participant leave remove their screenshare subscription", () => {
     subscribe: [],
     unsubscribe: ["b"],
   });
+});
+
+test("a fifth simultaneous share stays off the four-share grid", () => {
+  const participants = ["e", "d", "c", "b", "a"].map((id) => ({
+    id,
+    name: id.toUpperCase(),
+    screenShareEnabled: true,
+    screenShareTracks: { video: track },
+  }));
+  assert.deepEqual(
+    limitScreenShares(collectScreenShares(participants), 4).map((item) => item.id),
+    ["a", "b", "c", "d"],
+  );
 });
 
 test("missing permission is excluded and unhydrated screen shares remain discoverable", () => {

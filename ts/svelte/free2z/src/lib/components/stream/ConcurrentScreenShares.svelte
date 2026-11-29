@@ -39,7 +39,7 @@
   function refresh() {
     if (disposed) return;
     revision += 1;
-    const all = limitScreenShares(collectScreenShares(participants()), 4);
+    const all = limitScreenShares(collectScreenShares(participants()), MAX_SHARES);
     shares = all;
     if (!all.some((share) => share.id === selectedId))
       selectedId = all[0]?.id ?? "";
