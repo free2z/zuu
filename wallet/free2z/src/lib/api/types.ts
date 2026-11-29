@@ -77,21 +77,10 @@ export interface AuthUser {
   tuzis: number;
   /** True when this session authenticated via a Zcash address (no password). */
   zcashLinked?: boolean;
-  /**
-   * The Zcash t-address linked to this account for authentication (as a DID,
-   * `did:zcash:<address>`), if any — set locally after a successful
-   * `auth.zcashAssociate()` call. Not yet exposed by GET /api/auth/user/, so
-   * this reflects only what THIS session has observed (a fresh login on
-   * another device won't see it until the backend surfaces it too).
-   */
-  zcash_identity?: string | null;
-  /**
-   * Which social providers this session has observed as linked, set locally
-   * after a successful `auth.socialLogin(provider, { associate: true })` —
-   * same caveat as `zcash_identity`: GET /api/auth/user/ doesn't echo this
-   * back yet, so it only reflects what THIS session has seen.
-   */
-  social_identities?: Partial<Record<SocialProvider, boolean>>;
+  /** Owner-only authoritative link state from GET /api/auth/user/. */
+  zcash_identity_linked?: boolean;
+  /** Owner-only linked provider keys from GET /api/auth/user/. */
+  social_identities?: SocialProvider[];
 }
 
 // ── Social login (X / Google / GitHub) ──────────────────────────────────────

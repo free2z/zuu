@@ -33,19 +33,26 @@ import type {
   InternalEpoch,
   IntrospectRequest,
   IntrospectResponse,
+  MCPBrowserLink,
   MCPClientRegistration,
   MCPConnections,
   MCPIntent,
   MCPLinkDecision,
   MCPLinkEvaluation,
+  MCPLinkIntentResult,
   MCPLinkResult,
   MCPRegistrationResult,
   OAuthError,
+  OidcAppTransfersListParams,
   OidcAuthorizeEvaluateParams,
   PatchedDeveloperApp,
   RevokeRequest,
   TokenRequest,
   TokenResponse,
+  TransferOffer,
+  TransferOfferInput,
+  TransferPage,
+  TransferResolveInput,
   UserInfo
 } from '../f2z.schemas.ts';
 
@@ -132,9 +139,9 @@ export type OidcDiscoveryQueryError = unknown
 
 
 /**
+ * `/.well-known/openid-configuration`.
  * @summary OpenID Provider Metadata
  */
-
 export function createOidcDiscovery<TData = Awaited<ReturnType<typeof oidcDiscovery>>, TError = unknown>(
   options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcDiscovery>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -155,6 +162,141 @@ export function createOidcDiscovery<TData = Awaited<ReturnType<typeof oidcDiscov
 
 
 /**
+ * @summary List app ownership offers
+ */
+export const oidcAppTransfersList = (
+    params?: OidcAppTransfersListParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<TransferPage>(
+      {url: `/api/oauth/app-transfers/`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getOidcAppTransfersListQueryKey = (params?: OidcAppTransfersListParams,) => {
+    return [
+    `/api/oauth/app-transfers/`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getOidcAppTransfersListQueryOptions = <TData = Awaited<ReturnType<typeof oidcAppTransfersList>>, TError = void>(params?: OidcAppTransfersListParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcAppTransfersList>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getOidcAppTransfersListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof oidcAppTransfersList>>> = ({ signal }) => oidcAppTransfersList(params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as CreateQueryOptions<Awaited<ReturnType<typeof oidcAppTransfersList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type OidcAppTransfersListQueryResult = NonNullable<Awaited<ReturnType<typeof oidcAppTransfersList>>>
+export type OidcAppTransfersListQueryError = void
+
+
+/** @summary List app ownership offers */
+export function createOidcAppTransfersList<TData = Awaited<ReturnType<typeof oidcAppTransfersList>>, TError = void>(
+ params?: OidcAppTransfersListParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcAppTransfersList>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ): CreateQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getOidcAppTransfersListQueryOptions(params,options)
+
+  const query = createQuery(queryOptions, queryClient) as CreateQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey;
+
+  return query;
+}
+
+
+
+
+
+
+/**
+ * @summary Accept or cancel an app offer
+ */
+export const oidcAppTransferResolve = (
+    transferId: string,
+    action: string,
+    transferResolveInput: TransferResolveInput,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<TransferOffer>(
+      {url: `/api/oauth/app-transfers/${transferId}/${action}/`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: transferResolveInput, signal
+    },
+      options);
+    }
+
+
+
+
+export const getOidcAppTransferResolveMutationKey = () => ['oidcAppTransferResolve'] as const;
+
+export const getOidcAppTransferResolveMutationOptions = <TError = void,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferResolve>>, TError,OidcAppTransferResolveMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferResolve>>, TError,OidcAppTransferResolveMutationVariables, TContext> => {
+
+const mutationKey = getOidcAppTransferResolveMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof oidcAppTransferResolve>>, OidcAppTransferResolveMutationVariables> = (props) => {
+          const {transferId,action,data} = props ?? {};
+
+          return  oidcAppTransferResolve(transferId,action,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type OidcAppTransferResolveMutationResult = NonNullable<Awaited<ReturnType<typeof oidcAppTransferResolve>>>
+    export type OidcAppTransferResolveMutationBody = TransferResolveInput
+    export type OidcAppTransferResolveMutationError = void
+    export type OidcAppTransferResolveMutationVariables = {transferId: string;action: string;data: TransferResolveInput}
+
+    /** @summary Accept or cancel an app offer */
+export const createOidcAppTransferResolve = <TError = void,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferResolve>>, TError,OidcAppTransferResolveMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): CreateMutationResult<
+        Awaited<ReturnType<typeof oidcAppTransferResolve>>,
+        TError,
+        OidcAppTransferResolveMutationVariables,
+        TContext
+      > => {
+      return createMutation(getOidcAppTransferResolveMutationOptions(options));
+    }
+    /**
  * The signed-in developer's registrations, and registering a new one.
  * @summary Apps the signed-in developer registered
  */
@@ -203,9 +345,9 @@ export type OidcDeveloperAppsListQueryError = unknown
 
 
 /**
+ * The signed-in developer's registrations, and registering a new one.
  * @summary Apps the signed-in developer registered
  */
-
 export function createOidcDeveloperAppsList<TData = Awaited<ReturnType<typeof oidcDeveloperAppsList>>, TError = unknown>(
   options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcDeveloperAppsList>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -281,6 +423,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcDeveloperAppsCreateMutationVariables = {data: NonReadonly<DeveloperApp>}
 
     /**
+ * The signed-in developer's registrations, and registering a new one.
  * @summary Register an app
  */
 export const createOidcDeveloperAppsCreate = <TError = void,
@@ -342,9 +485,9 @@ export type OidcDeveloperAppRetrieveQueryError = void
 
 
 /**
+ * One of the signed-in developer's registrations.
  * @summary One of the developer's apps
  */
-
 export function createOidcDeveloperAppRetrieve<TData = Awaited<ReturnType<typeof oidcDeveloperAppRetrieve>>, TError = void>(
  appId: string, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcDeveloperAppRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -421,6 +564,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcDeveloperAppUpdateMutationVariables = {appId: string;data?: NonReadonly<PatchedDeveloperApp>}
 
     /**
+ * Every field is optional. `client_type` cannot change. Raising `markup_bps` above the approval leaves the excess pending; users see a new markup only on re-consent.
  * @summary Edit an app's registration
  */
 export const createOidcDeveloperAppUpdate = <TError = void,
@@ -487,6 +631,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcDeveloperAppDestroyMutationVariables = {appId: string}
 
     /**
+ * One of the signed-in developer's registrations.
  * @summary Delete an app no user has authorized
  */
 export const createOidcDeveloperAppDestroy = <TError = void,
@@ -552,9 +697,13 @@ export type OidcDeveloperAppReportsListQueryError = void
 
 
 /**
+ * The AI output reports users filed on one of the developer's apps.
+ *
+ * Session (or Knox) only: an OAuth token is refused by the default-deny
+ * ``OAuth2JWTAuthentication`` because this view declares no scope, so an
+ * app can never read its users' reports. The reporter is never returned.
  * @summary AI output reports users filed on one of the developer's apps
  */
-
 export function createOidcDeveloperAppReportsList<TData = Awaited<ReturnType<typeof oidcDeveloperAppReportsList>>, TError = void>(
  appId: string, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcDeveloperAppReportsList>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -628,6 +777,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcDeveloperAppRotateSecretMutationVariables = {appId: string}
 
     /**
+ * Issue a new secret for a confidential client; the old one dies now.
  * @summary Rotate a confidential client's secret
  */
 export const createOidcDeveloperAppRotateSecret = <TError = void,
@@ -639,6 +789,72 @@ export const createOidcDeveloperAppRotateSecret = <TError = void,
         TContext
       > => {
       return createMutation(getOidcDeveloperAppRotateSecretMutationOptions(options));
+    }
+    /**
+ * @summary Offer an app to a recipient
+ */
+export const oidcAppTransferCreate = (
+    appId: string,
+    transferOfferInput: TransferOfferInput,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<TransferOffer>(
+      {url: `/api/oauth/apps/${appId}/transfer/`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: transferOfferInput, signal
+    },
+      options);
+    }
+
+
+
+
+export const getOidcAppTransferCreateMutationKey = () => ['oidcAppTransferCreate'] as const;
+
+export const getOidcAppTransferCreateMutationOptions = <TError = void,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferCreate>>, TError,OidcAppTransferCreateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferCreate>>, TError,OidcAppTransferCreateMutationVariables, TContext> => {
+
+const mutationKey = getOidcAppTransferCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof oidcAppTransferCreate>>, OidcAppTransferCreateMutationVariables> = (props) => {
+          const {appId,data} = props ?? {};
+
+          return  oidcAppTransferCreate(appId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type OidcAppTransferCreateMutationResult = NonNullable<Awaited<ReturnType<typeof oidcAppTransferCreate>>>
+    export type OidcAppTransferCreateMutationBody = TransferOfferInput
+    export type OidcAppTransferCreateMutationError = void
+    export type OidcAppTransferCreateMutationVariables = {appId: string;data: TransferOfferInput}
+
+    /** @summary Offer an app to a recipient */
+export const createOidcAppTransferCreate = <TError = void,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof oidcAppTransferCreate>>, TError,OidcAppTransferCreateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): CreateMutationResult<
+        Awaited<ReturnType<typeof oidcAppTransferCreate>>,
+        TError,
+        OidcAppTransferCreateMutationVariables,
+        TContext
+      > => {
+      return createMutation(getOidcAppTransferCreateMutationOptions(options));
     }
     /**
  * Answer what the consent page must do for this request.
@@ -693,9 +909,12 @@ export type OidcAuthorizeEvaluateQueryError = OAuthError | void
 
 
 /**
+ * Answer what the consent page must do for this request.
+ *
+ * Writes nothing. `action` is `login`, `consent`, `approve` or
+ * `redirect`; see the response schema.
  * @summary Evaluate an authorization request (the consent step, read-only)
  */
-
 export function createOidcAuthorizeEvaluate<TData = Awaited<ReturnType<typeof oidcAuthorizeEvaluate>>, TError = OAuthError | void>(
  params: OidcAuthorizeEvaluateParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcAuthorizeEvaluate>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -771,6 +990,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcAuthorizeDecideMutationVariables = {data: ConsentDecision}
 
     /**
+ * The consent step (spec §5, §9.2, §9.3). See the module docstring.
  * @summary Record the user's decision and mint the authorization code
  */
 export const createOidcAuthorizeDecide = <TError = OAuthError | void,
@@ -832,9 +1052,9 @@ export type OidcGrantsListQueryError = unknown
 
 
 /**
+ * The signed-in account's live grants (`/account/apps`, spec §5).
  * @summary Apps the account has authorized
  */
-
 export function createOidcGrantsList<TData = Awaited<ReturnType<typeof oidcGrantsList>>, TError = unknown>(
   options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcGrantsList>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -908,6 +1128,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcGrantRevokeMutationVariables = {applicationId: string}
 
     /**
+ * Revoke a grant: `agen` moves and every token of the grant dies.
  * @summary Revoke an app's authorization
  */
 export const createOidcGrantRevoke = <TError = void,
@@ -977,6 +1198,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcGrantCapUpdateMutationVariables = {applicationId: string;data: GrantCapUpdate}
 
     /**
+ * Replaces the grant's cap; both fields are required and `spend_cap_2z: null` means no limit. Lowering the limit applies at once. Raising it (a higher amount, a different period, or no limit) needs a sign-in within the last 5 minutes and otherwise answers 401 `insufficient_user_authentication` (RFC 9470) without changing anything. Any period change is a raise, even to a longer period or a smaller amount: spend is counted per window and a new period starts an empty one.
  * @summary Set an authorized app's spending limit
  */
 export const createOidcGrantCapUpdate = <TError = void,
@@ -1046,9 +1268,17 @@ export type OidcInternalEpochQueryError = void
 
 
 /**
+ * For resource servers (the AI gateway) that miss the Redis publication:
+ * the account's current epoch and its live grants' generations, read from
+ * the rows. Shared-secret bearer; 503 while unconfigured.
+ *
+ * Contract for the gateway: `agen` lists LIVE grants only. A `client_id`
+ * absent from it means the grant is revoked (or never existed) -- refuse
+ * the token; absence is an answer, not a miss. A 404 means the subject
+ * does not exist: refuse too. Only a 503 (or no answer) is "unknown", and
+ * the spec's fail-closed rule applies to that.
  * @summary Current account epoch and grant generations (internal)
  */
-
 export function createOidcInternalEpoch<TData = Awaited<ReturnType<typeof oidcInternalEpoch>>, TError = void>(
  subject: string, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcInternalEpoch>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -1129,6 +1359,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcIntrospectMutationVariables = {data: IntrospectRequest}
 
     /**
+ * RFC 7662 introspection (spec §9.7), confidential clients only.
  * @summary Introspect an access token (confidential clients, client_secret_basic)
  */
 export const createOidcIntrospect = <TError = OAuthError,
@@ -1191,9 +1422,10 @@ export type OidcJwksQueryError = void
 
 
 /**
+ * The JSON Web Key Set: the active ES256 and RS256 keys and their
+ * retired predecessors, each with a `kid` (spec §6.1, §7).
  * @summary JSON Web Key Set
  */
-
 export function createOidcJwks<TData = Awaited<ReturnType<typeof oidcJwks>>, TError = void>(
   options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcJwks>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -1255,7 +1487,6 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 export type McpConnectionsQueryResult = NonNullable<Awaited<ReturnType<typeof mcpConnections>>>
 export type McpConnectionsQueryError = unknown
-
 
 
 export function createMcpConnections<TData = Awaited<ReturnType<typeof mcpConnections>>, TError = unknown>(
@@ -1335,6 +1566,72 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return createMutation(getMcpConnectionRevokeMutationOptions(options));
+    }
+    /**
+ * Request independent account consent for a connection owned by this session.
+ */
+export const mcpConnectionLink = (
+    connectionId: string,
+    mCPBrowserLink: MCPBrowserLink,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<MCPLinkIntentResult>(
+      {url: `/api/oauth/mcp/connections/${connectionId}/link/`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: mCPBrowserLink, signal
+    },
+      options);
+    }
+
+
+
+
+export const getMcpConnectionLinkMutationKey = () => ['mcpConnectionLink'] as const;
+
+export const getMcpConnectionLinkMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof mcpConnectionLink>>, TError,McpConnectionLinkMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): CreateMutationOptions<Awaited<ReturnType<typeof mcpConnectionLink>>, TError,McpConnectionLinkMutationVariables, TContext> => {
+
+const mutationKey = getMcpConnectionLinkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof mcpConnectionLink>>, McpConnectionLinkMutationVariables> = (props) => {
+          const {connectionId,data} = props ?? {};
+
+          return  mcpConnectionLink(connectionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type McpConnectionLinkMutationResult = NonNullable<Awaited<ReturnType<typeof mcpConnectionLink>>>
+    export type McpConnectionLinkMutationBody = MCPBrowserLink
+    export type McpConnectionLinkMutationError = unknown
+    export type McpConnectionLinkMutationVariables = {connectionId: string;data: MCPBrowserLink}
+
+    /** Request independent account consent for a connection owned by this session. */
+export const createMcpConnectionLink = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof mcpConnectionLink>>, TError,McpConnectionLinkMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): CreateMutationResult<
+        Awaited<ReturnType<typeof mcpConnectionLink>>,
+        TError,
+        McpConnectionLinkMutationVariables,
+        TContext
+      > => {
+      return createMutation(getMcpConnectionLinkMutationOptions(options));
     }
     export const mcpAccountRevoke = (
     grantId: string,
@@ -1646,6 +1943,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcRevokeMutationVariables = {data: RevokeRequest}
 
     /**
+ * RFC 7009 revocation (spec §9.5): a refresh token revokes its family;
+ * an access token is `unsupported_token_type`.
  * @summary Revoke a refresh token and its family
  */
 export const createOidcRevoke = <TError = OAuthError,
@@ -1740,6 +2039,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OidcTokenMutationVariables = {data: TokenRequest}
 
     /**
+ * RFC 6749 §3.2 token endpoint (spec §9.4).
  * @summary Exchange an authorization code or rotate a refresh token
  */
 export const createOidcToken = <TError = OAuthError,
@@ -1802,9 +2102,10 @@ export type OidcUserinfoQueryError = unknown
 
 
 /**
+ * OpenID Connect Core §5.3 (spec §9.6). Bearer access token with
+ * `openid`; returns the claims the granted scopes allow.
  * @summary Claims about the signed-in user
  */
-
 export function createOidcUserinfo<TData = Awaited<ReturnType<typeof oidcUserinfo>>, TError = unknown>(
   options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof oidcUserinfo>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -1879,6 +2180,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * OpenID Connect Core §5.3 (spec §9.6). Bearer access token with
+ * `openid`; returns the claims the granted scopes allow.
  * @summary Claims about the signed-in user
  */
 export const createOidcUserinfoPost = <TError = unknown,
