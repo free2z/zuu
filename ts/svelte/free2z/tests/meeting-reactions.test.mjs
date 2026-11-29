@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import {
+  REACTION_EVENT,
+  createReactionController,
+} from "../src/lib/utils/meeting-reactions.ts";
 
 const source = await readFile(
   new URL("../src/lib/utils/meeting-reactions.ts", import.meta.url),
@@ -21,5 +25,37 @@ describe("meeting reaction control contract", () => {
     assert.match(component, /aria-label={`Send \$\{emoji\} reaction`}/);
     assert.match(component, /broadcastMessage\(REACTION_EVENT, payload\)/);
     assert.match(component, /prefers-reduced-motion/);
+  });
+
+  it("drops the thirteenth reaction inside the five-second window", () => {
+    let now = 1_000;
+    const controller = createReactionController(() => now);
+    for (let i = 0; i < 12; i++) {
+      assert.equal(
+        controller.receive({
+          type: REACTION_EVENT,
+          payload: { emoji: "👏" },
+          timestamp: now,
+        })?.emoji,
+        "👏",
+      );
+    }
+    assert.equal(
+      controller.receive({
+        type: REACTION_EVENT,
+        payload: { emoji: "👏" },
+        timestamp: now,
+      }),
+      null,
+    );
+    now += 5_001;
+    assert.equal(
+      controller.receive({
+        type: REACTION_EVENT,
+        payload: { emoji: "🎉" },
+        timestamp: now,
+      })?.emoji,
+      "🎉",
+    );
   });
 });
