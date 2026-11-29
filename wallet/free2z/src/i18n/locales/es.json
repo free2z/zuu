@@ -270,5 +270,16 @@
     "creatorIneligible": "No cumples los requisitos para emitir. Comprueba tu saldo y el estado de tu cuenta antes de reintentar.",
     "unsupportedMedia": "La captura de cámara y micrófono no está disponible aquí. Usa un dispositivo o navegador compatible. No se inició ninguna emisión.",
     "offline": "No tienes conexión. Restablécela y comprueba el estado del servidor antes de continuar."
+  },
+  "diagnostics": {
+    "title": "Diagnóstico",
+    "description": "Informe local del frontend. Revíselo antes de copiarlo o compartirlo; no se envía automáticamente.",
+    "copy": "Copiar informe",
+    "share": "Compartir informe",
+    "refresh": "Actualizar",
+    "clear": "Borrar registros del frontend",
+    "copied": "Informe copiado.",
+    "failed": "No se pudo completar la acción. Puede seleccionar el informe a continuación.",
+    "nativeFree2z": "La captura de fallos nativos usa un archivo local limitado cuando hay almacenamiento disponible. Su lectura no está disponible intencionalmente en Free2Z para proteger esta interfaz de contenido. Este informe contiene solo registros del frontend."
   }
 }
