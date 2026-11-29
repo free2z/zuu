@@ -216,7 +216,7 @@ export type EventsLowBalancePreferenceRetrieveQueryResult = NonNullable<Awaited<
 export type EventsLowBalancePreferenceRetrieveQueryError = LowBalancePreferenceConflict
 
 
-
+/** First-party account preference; no OAuth scope grants access. */
 export function createEventsLowBalancePreferenceRetrieve<TData = Awaited<ReturnType<typeof eventsLowBalancePreferenceRetrieve>>, TError = LowBalancePreferenceConflict>(
  params: EventsLowBalancePreferenceRetrieveParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof eventsLowBalancePreferenceRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -290,7 +290,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type EventsLowBalancePreferencePartialUpdateMutationError = LowBalancePreferenceConflict
     export type EventsLowBalancePreferencePartialUpdateMutationVariables = {data: PatchedLowBalancePreferenceWrite}
 
-    export const createEventsLowBalancePreferencePartialUpdate = <TError = LowBalancePreferenceConflict,
+    /** First-party account preference; no OAuth scope grants access. */
+export const createEventsLowBalancePreferencePartialUpdate = <TError = LowBalancePreferenceConflict,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof eventsLowBalancePreferencePartialUpdate>>, TError,EventsLowBalancePreferencePartialUpdateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof eventsLowBalancePreferencePartialUpdate>>,

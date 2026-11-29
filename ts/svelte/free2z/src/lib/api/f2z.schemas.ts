@@ -6326,7 +6326,7 @@ export const EventsListRecovery = {
 } as const;
 
 export type EventsLowBalancePreferenceRetrieveParams = {
-expected_actor_id: number;
+  expected_actor_id: number;
 };
 
 export type EventsUnreadCountRetrieveParams = {
