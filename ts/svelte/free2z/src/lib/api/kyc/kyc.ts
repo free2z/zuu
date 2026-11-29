@@ -124,8 +124,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type KycChangeStatusMutationError = KYCError
     export type KycChangeStatusMutationVariables = {data?: TaxFormPrecondition}
 
-    /** Toggle the applicant-controlled half of the state machine: NEW -> PENDING to submit for review, or APPROVED -> NEW to reopen. A PENDING or REJECTED application answers 400 — only a reviewer moves those. Submitting carries the tax-form classification precondition. */
-    export const createKycChangeStatus = <TError = KYCError,
+    /** Toggle the applicant-controlled half of the state machine: NEW -> PENDING to submit for review, or APPROVED -> NEW to reopen. A PENDING or REJECTED application answers 400 — only a reviewer moves those. */
+export const createKycChangeStatus = <TError = KYCError,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof kycChangeStatus>>, TError,KycChangeStatusMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof kycChangeStatus>>,
