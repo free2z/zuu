@@ -1,4 +1,5 @@
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLayoutEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { Coins, Gift, Receipt } from "lucide-react";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -25,6 +26,10 @@ export default function FundingFeature() {
   const navigate = useNavigate();
   const user = useSession((state) => state.user);
   const tab = fundingTabForPath(location.pathname);
+  const requestedPath = useRef(location.pathname);
+  useLayoutEffect(() => {
+    requestedPath.current = location.pathname;
+  }, [location.pathname]);
 
   function selectTab(next: TabKey) {
     const destination =
@@ -33,14 +38,18 @@ export default function FundingFeature() {
         : next === "activity"
           ? "/wallet/fund/activity"
           : "/wallet/fund";
-    if (location.pathname !== destination) navigate(destination);
+    // Radix can activate the same tab from both focus and pointer-down before
+    // React commits the route. One interaction must create one history entry.
+    if (requestedPath.current === destination) return;
+    requestedPath.current = destination;
+    void navigate(destination);
   }
 
   return (
     <div className="animate-fade-in space-y-6">
       <PageHeader
         title="Wallet funding"
-        description="Buy or send 2Zs and review activity."
+        description="Buy or send 2Zs and review card purchases."
       />
 
       {user ? <BalanceHero /> : null}
@@ -57,7 +66,7 @@ export default function FundingFeature() {
           </TabsTrigger>
           <TabsTrigger value="activity" className="gap-1.5">
             <Receipt className="h-4 w-4" />
-            Activity
+            Purchases
           </TabsTrigger>
         </TabsList>
 

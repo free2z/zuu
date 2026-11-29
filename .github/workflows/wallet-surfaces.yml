@@ -47,6 +47,7 @@ on:
       - 'rust-toolchain.toml'
       - 'wallet/rust-toolchain.toml'
       - 'wallet/deny.toml'
+      - 'rs/crates/f2z-diagnostics/**'
       - 'rs/crates/f2z-codec/**'
       - 'rs/crates/f2z-kt-client/**'
       - 'rs/crates/f2z-kt-core/**'
@@ -73,6 +74,7 @@ on:
       - 'rust-toolchain.toml'
       - 'wallet/rust-toolchain.toml'
       - 'wallet/deny.toml'
+      - 'rs/crates/f2z-diagnostics/**'
       - 'rs/crates/f2z-codec/**'
       - 'rs/crates/f2z-kt-client/**'
       - 'rs/crates/f2z-kt-core/**'
@@ -141,7 +143,7 @@ jobs:
               output.write(data)
           subprocess.run([sys.executable, '-I', str(path), '--source-commit', '086efd078bf7179df466449f194d716916e11305'] + (['--clients-only'] if mode == '1' else []), check=True)
           PY
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Tauri system dependencies
         run: |
@@ -168,7 +170,7 @@ jobs:
         with:
           toolchain: ${{ steps.rust_toolchain.outputs.version }}
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: wallet/${{ matrix.app }}/src-tauri
           key: wallet-surfaces-${{ matrix.app }}
