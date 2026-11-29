@@ -1,4 +1,26 @@
 {
+  "appTransfer": {
+    "title": "Transfer app ownership",
+    "explanation": "Offer an app to another account. They must accept within seven days. Existing users and their grants stay connected. Transfer every app with users before deleting your account. Recovery or account deletion invalidates an offer.",
+    "secret": "The previous owner may still know the client secret. After accepting a confidential app, rotate its secret and update your server.",
+    "app": "App",
+    "choose": "Choose an app",
+    "recipient": "Recipient username",
+    "offer": "Send offer",
+    "offers": "Ownership offers",
+    "none": "No offers yet.",
+    "pending": "Pending",
+    "expired": "Expired",
+    "accepted": "Accepted",
+    "cancelled": "Cancelled",
+    "expires": "Expires:",
+    "accept": "Accept ownership",
+    "cancel": "Cancel offer",
+    "loadMore": "Load more offers",
+    "loadError": "Offers could not be loaded.",
+    "inFlight": "Outstanding app usage must finish before this transfer can be accepted. Try again later.",
+    "failed": "The transfer could not be completed. Refresh and try again."
+  },
   "navigation": {
     "home": "Home",
     "explore": "Explore",
@@ -632,6 +654,14 @@
     "libraryImageAlt": "Image from your library",
     "imageLoadFailedWithStatus": "Failed to load image ({status}).",
     "imageFallback": "Image {id}",
+    "selectImageFirst": "Place the cursor on a standalone image first.",
+    "imageDetailsTitle": "Image details",
+    "imageDetailsHint": "Alt text describes the image for screen readers. A caption appears below the image for everyone.",
+    "imageDescription": "Alt text (image description)",
+    "imageCaption": "Visible caption",
+    "imageDetailsChanged": "The document changed. Select the image again.",
+    "imageDetailsSave": "Apply",
+    "editImageDetails": "Edit image at cursor",
     "imageName": "Image",
     "dropOrSelectCover": "Drop an image here or pick one from your device",
     "coverDropzoneLabel": "Drop an image here to upload a cover image",
@@ -2822,6 +2852,8 @@
       "mcpMedia": "Download, edit and delete your stored files",
       "mcpLive": "Read and manage your livestream host session",
       "mcpDelete": "Permanently delete your pages, translations, comments, conversations, collections and files",
+      "mcpTransfer": "Donate 2Z and buy memberships within each explicit immediate charge limit",
+      "mcpRenew": "Authorize future membership renewals up to an explicit cap, update caps and cancel renewals",
       "mcpSpend": "Spend 2Z on comments, votes and translations within each explicit limit"
     },
     "capPeriods": {
@@ -3100,7 +3132,16 @@
         "uncertain": "Could not confirm"
       },
       "deletedAccount": "Deleted account",
-      "removedApplication": "Removed application"
+      "removedApplication": "Removed application",
+      "connectionId": "Connection ID",
+      "addAccount": "Add account",
+      "addTo": "Add an account to {app}",
+      "addHelp": "Enter the exact username. That account must sign in and approve access to this connection; creating a link grants no access.",
+      "exactUsername": "Exact account username",
+      "createLink": "Create consent link",
+      "reviewLink": "Continue to account consent",
+      "linkExpiry": "This link expires in 10 minutes. After approval, ask your assistant to list accounts again.",
+      "addFailed": "The account-link request could not be confirmed. No access is granted until the named account approves. Check Connected apps before trying again."
     }
   },
   "translationJobs": {
@@ -3118,6 +3159,8 @@
     "chipUnknown": "Checking…",
     "deliveredToast": "{language} is ready to review.",
     "doneReviewing": "Done",
+    "failureTimeout": "The translation took too long. Try a shorter article or try again later.",
+    "failureTruncated": "The translation reached its output limit before it was finished. Try a shorter article.",
     "flaggedItemNotFound": "not present verbatim in this draft; compare it with the original",
     "flaggedTextInDraft": "Find flagged items in the draft",
     "emptyBody": "Pick as many languages as you like. They translate side by side while you keep writing, and each one waits here for your review.",
@@ -3414,7 +3457,8 @@
       "appsCount": "Connected apps losing access: {count}",
       "balance": "2Z credits that can no longer be used: {balance}",
       "earningsOwed": "Creator earnings are still owed to you. Email {email} to receive them; then you can delete your account.",
-      "appHasUsers": "You own an app that people use. Email {email} to retire it; then you can delete your account.",
+      "appBusy": "An app is being updated. Wait a moment and try again.",
+      "appHasUsers": "You own an app with users or purchases. Transfer each such app to a consenting recipient before deleting your account.",
       "typeUsername": "Type {username} to confirm",
       "reauth": "For your security, sign in again, then delete.",
       "mismatch": "Type your username exactly as shown.",

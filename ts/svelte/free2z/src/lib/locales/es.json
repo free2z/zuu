@@ -1,4 +1,26 @@
 {
+  "appTransfer": {
+    "title": "Transferir la propiedad de una aplicación",
+    "explanation": "Ofrece una aplicación a otra cuenta. Esa persona debe aceptarla en un plazo de siete días. Los usuarios y sus permisos siguen conectados. Transfiere todas las aplicaciones con usuarios antes de eliminar tu cuenta. La recuperación o eliminación de una cuenta invalida la oferta.",
+    "secret": "El propietario anterior aún puede conocer el secreto del cliente. Tras aceptar una aplicación confidencial, cambia su secreto y actualiza tu servidor.",
+    "app": "Aplicación",
+    "choose": "Elige una aplicación",
+    "recipient": "Nombre de usuario del destinatario",
+    "offer": "Enviar oferta",
+    "offers": "Ofertas de propiedad",
+    "none": "Aún no hay ofertas.",
+    "pending": "Pendiente",
+    "expired": "Caducada",
+    "accepted": "Aceptada",
+    "cancelled": "Cancelada",
+    "expires": "Caduca:",
+    "accept": "Aceptar propiedad",
+    "cancel": "Cancelar oferta",
+    "loadMore": "Cargar más ofertas",
+    "loadError": "No se pudieron cargar las ofertas.",
+    "inFlight": "El uso pendiente de la aplicación debe finalizar antes de aceptar la transferencia. Inténtalo más tarde.",
+    "failed": "No se pudo completar la transferencia. Actualiza la página e inténtalo de nuevo."
+  },
   "navigation": {
     "home": "Inicio",
     "explore": "Explorar",
@@ -632,6 +654,14 @@
     "libraryImageAlt": "Imagen de tu biblioteca",
     "imageLoadFailedWithStatus": "No se pudo cargar la imagen ({status}).",
     "imageFallback": "Imagen {id}",
+    "selectImageFirst": "Coloca primero el cursor en una imagen independiente.",
+    "imageDetailsTitle": "Detalles de la imagen",
+    "imageDetailsHint": "El texto alternativo describe la imagen para lectores de pantalla. El pie aparece debajo de la imagen para todos.",
+    "imageDescription": "Texto alternativo (descripción de la imagen)",
+    "imageCaption": "Pie de imagen visible",
+    "imageDetailsChanged": "El documento cambió. Selecciona la imagen de nuevo.",
+    "imageDetailsSave": "Aplicar",
+    "editImageDetails": "Editar imagen en el cursor",
     "imageName": "Imagen",
     "dropOrSelectCover": "Suelta una imagen aquí o elige una de tu dispositivo",
     "coverDropzoneLabel": "Suelta una imagen aquí para usarla como portada",
@@ -2822,6 +2852,8 @@
       "mcpMedia": "Descargar, editar y eliminar tus archivos guardados",
       "mcpLive": "Leer y gestionar tu sesión de emisión en directo",
       "mcpDelete": "Eliminar permanentemente tus páginas, traducciones, comentarios, conversaciones, colecciones y archivos",
+      "mcpTransfer": "Donar 2Z y comprar membresías dentro del límite explícito de cada cargo inmediato",
+      "mcpRenew": "Autorizar futuras renovaciones de membresía hasta un límite explícito, actualizar límites y cancelar renovaciones",
       "mcpSpend": "Gastar 2Z en comentarios, votos y traducciones dentro de cada límite explícito"
     },
     "capPeriods": {
@@ -3100,7 +3132,16 @@
         "uncertain": "No se pudo confirmar"
       },
       "deletedAccount": "Cuenta eliminada",
-      "removedApplication": "Aplicación eliminada"
+      "removedApplication": "Aplicación eliminada",
+      "connectionId": "ID de conexión",
+      "addAccount": "Añadir cuenta",
+      "addTo": "Añadir una cuenta a {app}",
+      "addHelp": "Introduce el nombre de usuario exacto. Esa cuenta debe iniciar sesión y aprobar el acceso a esta conexión; crear un enlace no concede acceso.",
+      "exactUsername": "Nombre de usuario exacto de la cuenta",
+      "createLink": "Crear enlace de consentimiento",
+      "reviewLink": "Continuar al consentimiento de la cuenta",
+      "linkExpiry": "Este enlace caduca en 10 minutos. Tras aprobarlo, pide a tu asistente que vuelva a listar las cuentas.",
+      "addFailed": "No se pudo confirmar la solicitud de enlace de cuenta. No se concede acceso hasta que la cuenta indicada lo apruebe. Revisa las aplicaciones conectadas antes de intentarlo de nuevo."
     }
   },
   "translationJobs": {
@@ -3118,6 +3159,8 @@
     "chipUnknown": "Comprobando…",
     "deliveredToast": "{language}: lista para revisar.",
     "doneReviewing": "Listo",
+    "failureTimeout": "La traducción tardó demasiado. Prueba con un artículo más corto o vuelve a intentarlo más tarde.",
+    "failureTruncated": "La traducción alcanzó su límite de salida antes de terminar. Prueba con un artículo más corto.",
     "flaggedItemNotFound": "no aparece literalmente en este borrador; compáralo con el original",
     "flaggedTextInDraft": "Buscar elementos marcados en el borrador",
     "emptyBody": "Elige todos los idiomas que quieras. Se traducen a la vez mientras sigues escribiendo, y cada uno te espera aquí para que lo revises.",
@@ -3414,7 +3457,8 @@
       "appsCount": "Apps conectadas que pierden el acceso: {count}",
       "balance": "Créditos 2Z que ya no se podrán usar: {balance}",
       "earningsOwed": "Todavía se te deben ganancias de creador. Escribe a {email} para recibirlas; después podrás eliminar tu cuenta.",
-      "appHasUsers": "Tienes una app que otras personas usan. Escribe a {email} para retirarla; después podrás eliminar tu cuenta.",
+      "appBusy": "Se está actualizando una aplicación. Espera un momento e inténtalo de nuevo.",
+      "appHasUsers": "Tienes una aplicación con usuarios o compras. Transfiere cada una a un destinatario que la acepte antes de eliminar tu cuenta.",
       "typeUsername": "Escribe {username} para confirmar",
       "reauth": "Por tu seguridad, vuelve a iniciar sesión y luego elimina la cuenta.",
       "mismatch": "Escribe tu nombre de usuario exactamente como se muestra.",
