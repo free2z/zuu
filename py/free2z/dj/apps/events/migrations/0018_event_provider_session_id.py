@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ('events', '0016_alter_event_type'),
+        ('events', '0017_alter_event_type'),
     ]
 
     operations = [
