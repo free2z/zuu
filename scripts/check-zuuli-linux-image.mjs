@@ -85,7 +85,7 @@ const schemaGateSamplePaths = [
 ];
 const pinnedActions = [
   "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
-  "docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0",
+  "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1",
   "docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0",
   "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0",
   "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2",
@@ -95,7 +95,7 @@ const pinnedZuualletToolchain =
 const pinnedGenericToolchain =
   "dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable";
 const pinnedRustCache =
-  "Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2";
+  "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3";
 const requiredPackages = [
   "bash",
   "binutils",
