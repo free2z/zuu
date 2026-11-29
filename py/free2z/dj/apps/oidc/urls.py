@@ -4,6 +4,7 @@ nginx exact location forwards to Django in production."""
 from django.urls import path
 
 from .ai_reports import DeveloperAppReportsView
+from .transfers import TransferCreateView, TransferListView, TransferResolveView
 from .developer import (
     DeveloperAppDetailView,
     DeveloperAppListView,
@@ -25,7 +26,7 @@ from .views import (
 
 from .mcp_views import (
     MCPRegisterView, MCPLinkView, MCPLinkEvaluateView, MCPConnectionsView,
-    MCPConnectionRevokeView, MCPAccountRevokeView,
+    MCPConnectionRevokeView, MCPAccountRevokeView, MCPBrowserLinkView,
 )
 
 urlpatterns = [
@@ -34,6 +35,7 @@ urlpatterns = [
     path("mcp/link/", MCPLinkView.as_view(), name="mcp-link"),
     path("mcp/connections/", MCPConnectionsView.as_view(), name="mcp-connections"),
     path("mcp/connections/<uuid:connection_id>/", MCPConnectionRevokeView.as_view(), name="mcp-connection-revoke"),
+    path("mcp/connections/<uuid:connection_id>/link/", MCPBrowserLinkView.as_view(), name="mcp-connection-link"),
     path("mcp/grants/<uuid:grant_id>/", MCPAccountRevokeView.as_view(), name="mcp-account-revoke"),
     path("authorize", AuthorizeView.as_view(), name="oidc-authorize"),
     path("token", TokenView.as_view(), name="oidc-token"),
@@ -49,6 +51,9 @@ urlpatterns = [
     path("grants/<uuid:application_id>/cap/", GrantCapView.as_view(),
          name="oidc-grant-cap"),
     # The developer console (spec §2): the requester's own apps only.
+    path("app-transfers/", TransferListView.as_view(), name="oidc-app-transfers"),
+    path("app-transfers/<uuid:transfer_id>/<str:action>/", TransferResolveView.as_view(), name="oidc-app-transfer-resolve"),
+    path("apps/<uuid:app_id>/transfer/", TransferCreateView.as_view(), name="oidc-app-transfer-create"),
     path("apps/", DeveloperAppListView.as_view(), name="oidc-developer-apps"),
     path("apps/<uuid:app_id>/", DeveloperAppDetailView.as_view(),
          name="oidc-developer-app"),
