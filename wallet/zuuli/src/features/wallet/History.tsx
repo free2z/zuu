@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MESSAGE_KEYS } from "@/i18n/messages";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
