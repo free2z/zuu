@@ -1802,7 +1802,7 @@
                 }
               }
             },
-            "description": "`earnings_owed`, `app_has_users` or `staff_account` (see the preview's `blockers`), or `inactive` (the account is already deleted or deactivated). Nothing was changed."
+            "description": "`earnings_owed`, `app_has_users` or `staff_account` (see the preview's `blockers`), or `inactive` (the account is already deleted or deactivated), or `app_busy` (an app is changing; retry). Nothing was changed."
           }
         }
       }
@@ -8352,6 +8352,122 @@
         }
       }
     },
+    "/api/oauth/app-transfers/": {
+      "get": {
+        "operationId": "oidc_app_transfers_list",
+        "summary": "List app ownership offers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque continuation from the previous page."
+          }
+        ],
+        "tags": [
+          "oauth"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "knoxApiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPage"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "description": "Invalid cursor."
+          }
+        }
+      }
+    },
+    "/api/oauth/app-transfers/{transfer_id}/{action}/": {
+      "post": {
+        "operationId": "oidc_app_transfer_resolve",
+        "summary": "Accept or cancel an app offer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "oauth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferResolveInput"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferResolveInput"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferResolveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "knoxApiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOffer"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "description": "Offer not found."
+          },
+          "409": {
+            "description": "Offer is no longer valid or work is in flight."
+          }
+        }
+      }
+    },
     "/api/oauth/apps/": {
       "get": {
         "operationId": "oidc_developer_apps_list",
@@ -8649,6 +8765,75 @@
           },
           "404": {
             "description": "No such app."
+          }
+        }
+      }
+    },
+    "/api/oauth/apps/{app_id}/transfer/": {
+      "post": {
+        "operationId": "oidc_app_transfer_create",
+        "summary": "Offer an app to a recipient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "oauth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOfferInput"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOfferInput"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOfferInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "knoxApiToken": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOffer"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "description": "Invalid recipient."
+          },
+          "404": {
+            "description": "App or recipient not found."
+          },
+          "409": {
+            "description": "Offer cannot be made."
           }
         }
       }
@@ -9197,6 +9382,48 @@
         "responses": {
           "204": {
             "description": "No response body"
+          }
+        }
+      }
+    },
+    "/api/oauth/mcp/connections/{connection_id}/link/": {
+      "post": {
+        "operationId": "mcp_connection_link",
+        "description": "Request independent account consent for a connection owned by this session.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "oauth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MCPBrowserLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPLinkIntentResult"
+                }
+              }
+            },
+            "description": ""
           }
         }
       }
@@ -15985,10 +16212,12 @@
           "mcp:media",
           "mcp:live",
           "mcp:spend",
-          "mcp:delete"
+          "mcp:delete",
+          "mcp:transfer",
+          "mcp:renew"
         ],
         "type": "string",
-        "description": "* `openid` - openid\n* `profile` - profile\n* `email` - email\n* `offline_access` - offline_access\n* `balance:read` - balance:read\n* `purchase:create` - purchase:create\n* `ai:invoke` - ai:invoke\n* `mcp:read` - mcp:read\n* `mcp:write` - mcp:write\n* `mcp:publish` - mcp:publish\n* `mcp:uploads` - mcp:uploads\n* `mcp:ai` - mcp:ai\n* `mcp:social` - mcp:social\n* `mcp:account` - mcp:account\n* `mcp:media` - mcp:media\n* `mcp:live` - mcp:live\n* `mcp:spend` - mcp:spend\n* `mcp:delete` - mcp:delete"
+        "description": "* `openid` - openid\n* `profile` - profile\n* `email` - email\n* `offline_access` - offline_access\n* `balance:read` - balance:read\n* `purchase:create` - purchase:create\n* `ai:invoke` - ai:invoke\n* `mcp:read` - mcp:read\n* `mcp:write` - mcp:write\n* `mcp:publish` - mcp:publish\n* `mcp:uploads` - mcp:uploads\n* `mcp:ai` - mcp:ai\n* `mcp:social` - mcp:social\n* `mcp:account` - mcp:account\n* `mcp:media` - mcp:media\n* `mcp:live` - mcp:live\n* `mcp:spend` - mcp:spend\n* `mcp:delete` - mcp:delete\n* `mcp:transfer` - mcp:transfer\n* `mcp:renew` - mcp:renew"
       },
       "ApiStyleEnum": {
         "enum": [
@@ -18292,6 +18521,17 @@
             "nullable": true,
             "readOnly": true
           },
+          "zcash_identity_linked": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "social_identities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true
+          },
           "avatar_image": {
             "allOf": [
               {
@@ -18325,6 +18565,7 @@
           "fans_count",
           "id",
           "is_verified",
+          "social_identities",
           "star_ids",
           "stars",
           "total",
@@ -18332,6 +18573,7 @@
           "twitter",
           "username",
           "welcome_grant",
+          "zcash_identity_linked",
           "zpages"
         ]
       },
@@ -18449,6 +18691,17 @@
             "nullable": true,
             "readOnly": true
           },
+          "zcash_identity_linked": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "social_identities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true
+          },
           "avatar_image": {
             "type": "integer",
             "nullable": true
@@ -18463,12 +18716,14 @@
           "fans_count",
           "id",
           "is_verified",
+          "social_identities",
           "star_ids",
           "stars",
           "total",
           "tuzis",
           "twitter",
           "username",
+          "zcash_identity_linked",
           "zpages"
         ]
       },
@@ -20735,6 +20990,25 @@
           "name"
         ]
       },
+      "MCPBrowserLink": {
+        "type": "object",
+        "properties": {
+          "expected_username": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "expected_username",
+          "scopes"
+        ]
+      },
       "MCPClientRegistration": {
         "type": "object",
         "properties": {
@@ -20781,7 +21055,7 @@
           },
           "scope": {
             "type": "string",
-            "default": "mcp:read mcp:write mcp:publish mcp:uploads mcp:ai mcp:social mcp:account mcp:media mcp:live mcp:spend mcp:delete offline_access"
+            "default": "mcp:read mcp:write mcp:publish mcp:uploads mcp:ai mcp:social mcp:account mcp:media mcp:live mcp:spend mcp:delete mcp:transfer mcp:renew offline_access"
           }
         },
         "required": [
@@ -20956,6 +21230,27 @@
           "scope_descriptions",
           "scopes",
           "signed_in_username"
+        ]
+      },
+      "MCPLinkIntentResult": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expected_username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_username",
+          "expires_at",
+          "url"
         ]
       },
       "MCPLinkResult": {
@@ -22127,6 +22422,17 @@
               }
             ],
             "nullable": true,
+            "readOnly": true
+          },
+          "zcash_identity_linked": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "social_identities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
             "readOnly": true
           },
           "avatar_image": {
@@ -23778,10 +24084,12 @@
           "mcp:media",
           "mcp:live",
           "mcp:spend",
-          "mcp:delete"
+          "mcp:delete",
+          "mcp:transfer",
+          "mcp:renew"
         ],
         "type": "string",
-        "description": "* `openid` - openid\n* `profile` - profile\n* `email` - email\n* `offline_access` - offline_access\n* `balance:read` - balance:read\n* `purchase:create` - purchase:create\n* `ai:invoke` - ai:invoke\n* `mcp:read` - mcp:read\n* `mcp:write` - mcp:write\n* `mcp:publish` - mcp:publish\n* `mcp:uploads` - mcp:uploads\n* `mcp:ai` - mcp:ai\n* `mcp:social` - mcp:social\n* `mcp:account` - mcp:account\n* `mcp:media` - mcp:media\n* `mcp:live` - mcp:live\n* `mcp:spend` - mcp:spend\n* `mcp:delete` - mcp:delete"
+        "description": "* `openid` - openid\n* `profile` - profile\n* `email` - email\n* `offline_access` - offline_access\n* `balance:read` - balance:read\n* `purchase:create` - purchase:create\n* `ai:invoke` - ai:invoke\n* `mcp:read` - mcp:read\n* `mcp:write` - mcp:write\n* `mcp:publish` - mcp:publish\n* `mcp:uploads` - mcp:uploads\n* `mcp:ai` - mcp:ai\n* `mcp:social` - mcp:social\n* `mcp:account` - mcp:account\n* `mcp:media` - mcp:media\n* `mcp:live` - mcp:live\n* `mcp:spend` - mcp:spend\n* `mcp:delete` - mcp:delete\n* `mcp:transfer` - mcp:transfer\n* `mcp:renew` - mcp:renew"
       },
       "SdkGrant": {
         "type": "object",
@@ -25081,6 +25389,111 @@
           "usage_credited_m2z",
           "usage_debt_repaid_m2z",
           "user"
+        ]
+      },
+      "TransferOffer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "application_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "application_name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "sender": {
+            "type": "string",
+            "readOnly": true
+          },
+          "recipient": {
+            "type": "string",
+            "readOnly": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "readOnly": true
+          },
+          "role": {
+            "type": "string",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "application_id",
+          "application_name",
+          "expires_at",
+          "id",
+          "recipient",
+          "role",
+          "sender",
+          "state"
+        ]
+      },
+      "TransferOfferInput": {
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "expected_actor_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "expected_actor_id",
+          "recipient"
+        ]
+      },
+      "TransferPage": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferOffer"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "next_cursor",
+          "results"
+        ]
+      },
+      "TransferResolveInput": {
+        "type": "object",
+        "properties": {
+          "expected_actor_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "expected_actor_id"
         ]
       },
       "TranslationBatchError": {
@@ -27435,7 +27848,9 @@
               "mcp:media": "Download, edit and delete your stored files",
               "mcp:live": "Read and manage your livestream host session",
               "mcp:spend": "Spend 2Z on comments, votes and translations within each explicit limit",
-              "mcp:delete": "Permanently delete your pages, translations, comments, conversations, collections and files"
+              "mcp:delete": "Permanently delete your pages, translations, comments, conversations, collections and files",
+              "mcp:transfer": "Donate 2Z and buy memberships within each explicit immediate charge limit",
+              "mcp:renew": "Authorize future membership renewals up to an explicit cap, update caps and cancel renewals"
             }
           }
         }

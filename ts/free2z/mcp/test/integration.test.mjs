@@ -880,3 +880,18 @@ test("private account exports are absent and rejected before any transport", asy
   assert.equal(f.received.length, 2);
   assert.equal(f.received[1].url, "/api/exports/publications/");
 });
+
+test("app ownership transfer stays unavailable through MCP", async (t) => {
+  const f = await fixture(t);
+  for (const operation_id of [
+    "oidc_app_transfers_list",
+    "oidc_app_transfer_create",
+    "oidc_app_transfer_resolve",
+  ]) {
+    await assert.rejects(
+      execute(f.config, { operation_id }),
+      /unavailable through MCP/,
+    );
+  }
+  assert.equal(f.received.length, 0);
+});
