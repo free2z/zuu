@@ -24,14 +24,23 @@ export function createLiveDiscoveryOptions(baseURL) {
 export function liveStatusFromStreams(streams) {
   return {
     is_live: true,
-    streams: streams.map((stream) => ({
-      type: stream.meeting_type,
-      participant_count: freshParticipantCount(stream),
-      participant_count_as_of: stream.participant_count_as_of ?? null,
-      ...(stream.price_per_minute == null
-        ? {}
-        : { price_per_minute: Number(stream.price_per_minute) }),
-    })),
+    streams: streams.map((stream) => {
+      const participantCount = freshParticipantCount(stream);
+      return {
+        type: stream.meeting_type,
+        // An unknown count is absent. Publishing undefined or null makes a
+        // missing snapshot look like a counted stream.
+        ...(participantCount === undefined
+          ? {}
+          : {
+              participant_count: participantCount,
+              participant_count_as_of: stream.participant_count_as_of,
+            }),
+        ...(stream.price_per_minute == null
+          ? {}
+          : { price_per_minute: Number(stream.price_per_minute) }),
+      };
+    }),
   };
 }
 
