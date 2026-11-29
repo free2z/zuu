@@ -180,36 +180,60 @@ class VectorSearchFilter(filters.BaseFilterBackend):
             output_field=FloatField(),
         )
 
-    def filter_queryset(self, request, queryset, view):
+    def _prepared_search(self, request, queryset):
+        """Classify ``?search=`` without admitting or embedding.
+
+        Returns ``(kind, queryset, query, vector)``. ``kind`` is
+        ``passthrough`` (no query), ``empty`` (nothing to search),
+        ``full_text``, ``semantic`` (a cached vector), or ``cold`` (a cache
+        miss that still needs a provider call). Only ``cold`` writes.
+        """
         raw = request.query_params.get(self.search_param, '')
         if not raw.replace('\x00', ''):
-            return queryset
+            return ("passthrough", queryset, None, None)
         query = normalize_search_query(raw)
         if not query:
             # Whitespace only: there is nothing to search for, and nothing
             # worth a provider call.
-            return queryset.none()
+            return ("empty", queryset.none(), None, None)
 
         # If no OpenAI API key, use PostgreSQL full text search
         if not os.getenv('OPENAI_API_KEY'):
-            return self._full_text(queryset, query)
+            return ("full_text", queryset, query, None)
 
         # A repeated query (the next page of results, the same search again,
         # an SSR render and the browser's own fetch) reuses its embedding and
         # spends neither a provider call nor an admission unit.
         query_vector = cached_query_embedding(query)
         if query_vector is not None:
-            return self._semantic(queryset, query_vector)
+            return ("semantic", queryset, query, query_vector)
 
         # Hosted MCP holds account/connection lifecycle locks through native
         # view execution. Cached vectors are safe; a cold embedding request
         # must not hold those shared locks during provider I/O.
         if getattr(request, 'mcp_actor', None) is not None:
+            return ("full_text", queryset, query, None)
+        return ("cold", queryset, query, None)
+
+    def _finish_prepared(self, kind, queryset, query, vector):
+        if kind in ("passthrough", "empty"):
+            return queryset
+        if kind == "full_text":
             return self._full_text(queryset, query)
+        if kind == "semantic":
+            return self._semantic(queryset, vector)
+        raise RuntimeError(f"unexpected search kind {kind}")
+
+    def filter_queryset(self, request, queryset, view):
+        kind, queryset, query, vector = self._prepared_search(request, queryset)
+        if kind != "cold":
+            return self._finish_prepared(kind, queryset, query, vector)
 
         # A fresh query is a paid provider call made while holding this
         # pod's worker. Admission bounds it per caller and fleet-wide; past
         # either budget the search is answered from full text, never a 429.
+        # This is a write (cache.add, embeddings.create, and the retired-model
+        # log line). Safe methods must call filter_queryset_readonly instead.
         if SearchEmbeddingAdmission().refusal(request) is not None:
             return self._full_text(queryset, query)
 
@@ -244,6 +268,20 @@ class VectorSearchFilter(filters.BaseFilterBackend):
             return self._full_text(queryset, query)
         store_query_embedding(query, query_vector)
         return self._semantic(queryset, query_vector)
+
+    def filter_queryset_readonly(self, request, queryset):
+        """The same ranking as ``filter_queryset`` when it does not write.
+
+        A cached embedding is semantic search. No key, an MCP actor, or a
+        cache miss answers from full text. A safe method cannot admit a
+        provider call, create an embedding, store one, or emit the
+        retired-model log line, so a cold query does not become semantic
+        until some other request has already stored the vector.
+        """
+        kind, queryset, query, vector = self._prepared_search(request, queryset)
+        if kind == "cold":
+            return self._full_text(queryset, query)
+        return self._finish_prepared(kind, queryset, query, vector)
 
     def _full_text(self, queryset, query):
         search_query = SearchQuery(query)
