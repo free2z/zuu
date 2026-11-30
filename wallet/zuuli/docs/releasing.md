@@ -592,6 +592,16 @@ allowed to execute in a credential-bearing job.
    requires to run. Do not start promotion with a stale commit/date or an
    undispositioned non-ready row.
 
+   Also re-derive the [#396 product readiness audit](product-readiness-396.md)
+   for the candidate, target and owning app. A visible known broken path is a
+   release stop until fixed and evidenced or removed/disabled on that target;
+   an internal-test disposition does not make it ready. The checked Zuuli
+   inventory blocks promotion for every visible `blocked` or `unverified` row;
+   `disabled` is reserved for a path hidden or disabled on every target.
+   Current authenticated, production and signed-device evidence must cover
+   each claimed operation; an anonymous read or mocked contract cannot
+   establish it.
+
    The recorded `origin/main` SHA is the exact candidate tree against which the
    evidence was re-derived, immediately before committing the `STATUS.md`
    update. It is deliberately not the commit containing that update (a commit
