@@ -420,6 +420,11 @@ export const ApiStyleEnum = {
   anthropic_messages: 'anthropic_messages',
 } as const;
 
+export interface AppleUnlinkRequest {
+  /** @maxLength 191 */
+  provider_uid: string;
+}
+
 /**
  * `{"status":...}` from `POST /api/kyc/change-status`.
  */
@@ -1295,6 +1300,10 @@ export interface CheckoutSessionResponse {
   /** @maxLength 2048 */
   url: string;
   quote: CheckoutQuote;
+  /** @minimum 1 */
+  expires_at?: number;
+  /** @maxLength 1024 */
+  status_token?: string;
 }
 
 export interface ClientSecret {
@@ -2935,6 +2944,29 @@ export interface HostSessionStatus {
   last_seen_at: string | null;
   /** How long a seat survives without a heartbeat. */
   ttl_seconds: number;
+}
+
+/**
+ * * `available` - available
+ * * `unavailable` - unavailable
+ */
+export type HostUsageStatusEnum = typeof HostUsageStatusEnum[keyof typeof HostUsageStatusEnum];
+
+
+export const HostUsageStatusEnum = {
+  available: 'available',
+  unavailable: 'unavailable',
+} as const;
+
+/**
+ * Usage settled for the current provider session; never historical.
+ */
+export interface HostUsage {
+  /** @nullable */
+  amount_2z: number | null;
+  complete: boolean;
+  as_of: string;
+  status: HostUsageStatusEnum;
 }
 
 /**
@@ -5047,6 +5079,7 @@ export interface SocialProviderAvailability {
   provider: string;
   configured: boolean;
   web_reauthentication?: boolean;
+  web_only?: boolean;
 }
 
 export interface SocialProviderDiscovery {
@@ -6401,7 +6434,7 @@ export type AuthSocialStartRetrieveParams = {
    * @pattern ^[A-Za-z0-9_-]{43}$
    */
   code_challenge?: string;
-  /** Exact configured web redirect, strict ZUULI desktop loopback URI, or cash.free2z.zuuli://oauth/callback. */
+  /** Apple requires an exact registered HTTPS web callback (code in fragment, no scopes). Other providers: configured web redirect, strict ZUULI desktop loopback URI, or cash.free2z.zuuli://oauth/callback. */
   redirect_uri: string;
 };
 

@@ -572,7 +572,7 @@ function walletProjectBoundaryInputs(repoRoot) {
 const REQUIRED_FRONTEND_PACKAGE_SCRIPTS = new Map([
   [
     "test",
-    "vitest run && node --test scripts/safe-area-contract.node-test.mjs scripts/android-device-catalog.node-test.mjs scripts/media-permission-manifests.node-test.mjs scripts/android-release-artifact.node-test.mjs scripts/aab-payload-digest.node-test.mjs scripts/auth-session-boundary.node-test.mjs scripts/mermaid-security.node-test.mjs scripts/send-review-boundary.node-test.mjs scripts/mobile-webview-authority.node-test.mjs scripts/surface-capability-authority.node-test.mjs scripts/seed-capture-boundary.node-test.mjs scripts/ui-copy-truncation.node-test.mjs scripts/csp-policy.node-test.mjs scripts/fixture-privacy.node-test.mjs scripts/apple-credential-boundary.node-test.mjs scripts/macos-keychain-entitlements.node-test.mjs scripts/artifact-sbom.node-test.mjs scripts/release-tag-identity.node-test.mjs scripts/status-freshness.node-test.mjs scripts/wasm-boundary.node-test.mjs scripts/messaging-contract.node-test.mjs scripts/rtl-source-policy.node-test.mjs scripts/app-link-association.node-test.mjs && node scripts/app-link-association.mjs && node scripts/surface-capability-authority.mjs && node scripts/apple-credential-boundary.mjs && node scripts/macos-keychain-entitlements.mjs && node scripts/rtl-source-policy.mjs && node scripts/check-mermaid-security.mjs && node scripts/csp-policy.mjs --self-test && playwright test",
+    "vitest run && node --test scripts/safe-area-contract.node-test.mjs scripts/android-device-catalog.node-test.mjs scripts/media-permission-manifests.node-test.mjs scripts/android-release-artifact.node-test.mjs scripts/aab-payload-digest.node-test.mjs scripts/auth-session-boundary.node-test.mjs scripts/mermaid-security.node-test.mjs scripts/send-review-boundary.node-test.mjs scripts/mobile-webview-authority.node-test.mjs scripts/surface-capability-authority.node-test.mjs scripts/seed-capture-boundary.node-test.mjs scripts/ui-copy-truncation.node-test.mjs scripts/csp-policy.node-test.mjs scripts/fixture-privacy.node-test.mjs scripts/apple-credential-boundary.node-test.mjs scripts/macos-keychain-entitlements.node-test.mjs scripts/artifact-sbom.node-test.mjs scripts/macho-cargo-runtime.node-test.mjs scripts/release-tag-identity.node-test.mjs scripts/status-freshness.node-test.mjs scripts/wasm-boundary.node-test.mjs scripts/messaging-contract.node-test.mjs scripts/rtl-source-policy.node-test.mjs scripts/app-link-association.node-test.mjs && node scripts/app-link-association.mjs && node scripts/surface-capability-authority.mjs && node scripts/apple-credential-boundary.mjs && node scripts/macos-keychain-entitlements.mjs && node scripts/rtl-source-policy.mjs && node scripts/check-mermaid-security.mjs && node scripts/csp-policy.mjs --self-test && playwright test",
   ],
   [
     "build",
@@ -1723,6 +1723,39 @@ function requiredChangesControlFailures(relativeFile, lines, changes) {
   ) {
     failures.push(
       `${relativeFile}:${policy.start + 1}: changes policy step must exactly self-test and enforce the current-source policy`,
+    );
+  }
+
+  const sdkSteps = steps.filter(
+    (step) =>
+      step.properties.get("name")?.value ===
+      "Verify wallet Android compile SDK inventory",
+  );
+  const sdk = sdkSteps[0];
+  const checkout = steps.find(
+    (step) => step.properties.get("uses")?.value === GATE_CHECKOUT_REFERENCE,
+  );
+  const selector = steps.find(
+    (step) =>
+      step.properties.get("name")?.value ===
+      "Detect release-impacting ZUULI changes",
+  );
+  if (
+    sdkSteps.length !== 1 ||
+    !checkout ||
+    !selector ||
+    sdk.start <= checkout.start ||
+    sdk.start >= selector.start ||
+    exactStepSource(lines, sdk) !==
+      [
+        "      - name: Verify wallet Android compile SDK inventory",
+        "        run: |",
+        "          node scripts/check-wallet-android-sdk.mjs --self-test",
+        "          node scripts/check-wallet-android-sdk.mjs",
+      ].join("\n")
+  ) {
+    failures.push(
+      `${relativeFile}: changes must run the exact Android SDK inventory after checkout and before selection`,
     );
   }
 
@@ -5433,6 +5466,55 @@ function runCurrentWorkflowMutationTests(repoRoot) {
         "changes policy step must exactly self-test and enforce the current-source policy",
       source: source.replace(`          ${POW_POLICY_COMMAND}\n`, ""),
     },
+    ...[
+      ["deletion", ""],
+      ["skip", "        if: false\n"],
+      ["soft failure", "        continue-on-error: true\n"],
+    ].map(([name, addition]) => ({
+      name: `real workflow rejects Android SDK inventory ${name}`,
+      needle: "changes must run the exact Android SDK inventory",
+      source: source.replace(
+        "      - name: Verify wallet Android compile SDK inventory\n        run: |\n          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs\n",
+        name === "deletion"
+          ? ""
+          : `      - name: Verify wallet Android compile SDK inventory\n${addition}        run: |\n          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs\n`,
+      ),
+    })),
+    {
+      name: "real workflow rejects Android SDK inventory after selection",
+      needle: "changes must run the exact Android SDK inventory",
+      source: (() => {
+        const block =
+          "      - name: Verify wallet Android compile SDK inventory\n        run: |\n          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs\n";
+        const without = source.replace(block, "");
+        const selector = without.indexOf(
+          "      - name: Detect release-impacting ZUULI changes",
+        );
+        const next = without.indexOf("      - name:", selector + 1);
+        if (selector < 0 || next < 0) {
+          throw new Error(
+            "SDK ordering fixture cannot find selector boundary",
+          );
+        }
+        return without.slice(0, next) + block + without.slice(next);
+      })(),
+    },
+    {
+      name: "real workflow rejects Android SDK command reordering",
+      needle: "changes must run the exact Android SDK inventory",
+      source: source.replace(
+        "          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs",
+        "          node scripts/check-wallet-android-sdk.mjs\n          node scripts/check-wallet-android-sdk.mjs --self-test",
+      ),
+    },
+    {
+      name: "real workflow rejects soft-failing Android SDK verdict",
+      needle: "changes must run the exact Android SDK inventory",
+      source: source.replace(
+        "          node scripts/check-wallet-android-sdk.mjs\n",
+        "          node scripts/check-wallet-android-sdk.mjs || true\n",
+      ),
+    },
     {
       name: "real workflow rejects a missing WASM boundary policy",
       needle: "changes must contain exactly one Rust/WASM boundary policy step",
@@ -6189,6 +6271,18 @@ function runFrontendBuildContractMutationTests(repoRoot) {
     },
     'package script "test" must equal',
   );
+  for (const [name, change] of [
+    ["dropped Mach-O evidence suite", (command) => command.replace(" scripts/macho-cargo-runtime.node-test.mjs", "")],
+    ["filtered Mach-O evidence suite", (command) => command.replace("node --test scripts/safe-area-contract", "node --test --test-name-pattern=unrelated scripts/safe-area-contract")],
+    ["soft-failed Mach-O evidence suite", (command) => command.replace(" && node scripts/app-link-association.mjs", " || true && node scripts/app-link-association.mjs")],
+  ]) {
+    addMutation(
+      `live frontend package contract rejects ${name}`,
+      "wallet/zuuli/package.json",
+      (manifest) => { manifest.scripts.test = change(manifest.scripts.test); },
+      'package script "test" must equal',
+    );
+  }
   addMutation(
     "live classic package contract rejects a no-op mounted route test",
     "wallet/zuuallet/package.json",
@@ -6415,6 +6509,15 @@ function runSelfTest(repoRoot) {
     `          ${LIBRUSTZCASH_POLICY_COMMAND}`,
     `          ${POW_POLICY_SELF_TEST_COMMAND}`,
     `          ${POW_POLICY_COMMAND}`,
+    `      - uses: ${GATE_CHECKOUT_REFERENCE} # reviewed`,
+    "      - name: Verify wallet Android compile SDK inventory",
+    "        run: |",
+    "          node scripts/check-wallet-android-sdk.mjs --self-test",
+    "          node scripts/check-wallet-android-sdk.mjs",
+    "      - name: Detect release-impacting ZUULI changes",
+    "        env:",
+    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+    "        run: true",
     "      - name: Verify the required Rust/WASM build boundary",
     "        run: |",
     `          ${WASM_POLICY_SELF_TEST_COMMAND}`,

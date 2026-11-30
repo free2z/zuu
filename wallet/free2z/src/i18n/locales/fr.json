@@ -197,6 +197,14 @@
       "refreshingTicket": "Obtention d'un nouvel accès…",
       "tryAgain": "Réessayer",
       "waitingForConnection": "En attente de connexion"
+    },
+    "usage": {
+      "title": "Frais d’hébergement enregistrés · cette diffusion",
+      "unavailable": "Utilisation indisponible",
+      "partial": "Frais d’hébergement enregistrés jusqu’ici. Le règlement peut être différé ; ce total n’est pas définitif.",
+      "updated": "Mis à jour à {time}",
+      "refreshFailed": "Impossible d’actualiser l’utilisation.",
+      "loading": "Chargement de l’utilisation enregistrée…"
     }
   },
   "navigation": {
@@ -314,5 +322,7 @@
     "copied": "Rapport copié.",
     "failed": "Action impossible. Vous pouvez sélectionner le rapport ci-dessous.",
     "nativeFree2z": "La capture des paniques natives utilise un fichier local limité si le stockage est disponible. Leur lecture est volontairement indisponible dans Free2Z pour protéger cette interface de contenu. Ce rapport ne contient que les données du frontend."
-  }
+  },
+  "purchase.unavailable": "Les achats numériques ne sont pas disponibles dans cette application Android.",
+  "navigation.tuzisBalance": "Solde 2Z"
 }
