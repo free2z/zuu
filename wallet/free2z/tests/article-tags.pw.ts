@@ -60,6 +60,8 @@ test("authored tags autocomplete and round-trip into reader filter links", async
     page.getByText("1 article tagged c++", { exact: true }),
   ).toBeVisible();
 
+  // The topic control starts collapsed. Open it before typing.
+  await page.getByRole("button", { name: /Filter by topic/ }).click();
   const topicFilter = page.getByRole("combobox", { name: "Filter by topic" });
   await topicFilter.fill("privacy");
   await page.getByRole("option", { name: /#privacy/ }).click();
