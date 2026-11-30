@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { ignoredBrowserNoise } from "./browser-noise.mjs";
 
 test("renders concurrent remote/self shares and cleans up late owned subscriptions", async ({
   page,
@@ -24,22 +25,27 @@ test("renders concurrent remote/self shares and cleans up late owned subscriptio
     "data-ready",
     "true",
   );
-  // The signed-out landing page intentionally receives /api/auth/user/ 401.
-  // Begin strict browser-error capture only after the fixture has mounted.
+  // The signed-out landing page probes /api/auth/user/ and gets 401. That
+  // response can land after the fixture mounts, so ignore only that probe.
   page.on("requestfailed", (request) =>
     browserErrors.push(
       `REQUEST FAILED ${request.url()}: ${request.failure()?.errorText}`,
     ),
   );
   page.on("response", (response) => {
-    if (response.status() >= 400)
-      browserErrors.push(`HTTP ${response.status()} ${response.url()}`);
+    if (response.status() < 400) return;
+    const hit = { status: response.status(), url: response.url() };
+    if (ignoredBrowserNoise("http", hit)) return;
+    browserErrors.push(`HTTP ${hit.status} ${hit.url}`);
   });
   page.on("pageerror", (error) =>
     browserErrors.push(error.stack ?? error.message),
   );
   page.on("console", (message) => {
-    if (message.type() === "error") browserErrors.push(message.text());
+    if (message.type() !== "error") return;
+    const text = message.text();
+    if (ignoredBrowserNoise("console", text)) return;
+    browserErrors.push(text);
   });
   await expect(page.getByTestId("concurrent-screen-shares")).toBeVisible();
   await expect(
