@@ -57,6 +57,11 @@ const RUST_REQUIRED_JOB_IDS = new Set([
 // This package job intentionally runs on every PR, independently of the wallet
 // selectors. Its success must never be mistaken for an illegitimate selected skip.
 const ALWAYS_REQUIRED_JOB_IDS = new Set(["free2z_sdk_typescript", "svelte_advisory"]);
+// Every dependency of the wallet gate must have an explicit selection authority.
+const GATE_REQUIRED_JOB_IDS = new Set([
+  "changes", "frontend", "surfaces", "zuuallet_schema",
+  ...RUST_REQUIRED_JOB_IDS, ...ALWAYS_REQUIRED_JOB_IDS,
+]);
 const POLICED_RUST_ROOTS = ["wallet", "rs"];
 const RUST_ROOT_CONTRACTS = [
   {
@@ -3168,6 +3173,22 @@ function gatePolicyFailures(repoRoot, relativeFile, lines) {
     relativeFile.split(path.sep).join("/") === REQUIRED_WORKFLOW_PATH;
   const enforceWasmBoundary = enforceNativeClippy;
   if (enforceNativeClippy) {
+    for (const job of GATE_REQUIRED_JOB_IDS) {
+      if (!parsedNeeds.values.includes(job)) {
+        failures.push(`${relativeFile}: classified gate dependency ${job} is missing from gate needs`);
+      }
+    }
+    for (const job of parsedNeeds.values) {
+      if (!GATE_REQUIRED_JOB_IDS.has(job)) {
+        failures.push(`${relativeFile}: unclassified gate dependency ${job}`);
+      }
+    }
+    for (const job of ["sdk_native", "sdk_mobile"]) {
+      if (jobs.get(job)?.properties.get("if")?.value !== "needs.changes.outputs.rust == 'true'" ||
+          jobs.get(job)?.properties.get("needs")?.value !== "changes") {
+        failures.push(`${relativeFile}: ${job} must depend on changes and use its exact Rust selector`);
+      }
+    }
     failures.push(...librustzcashScopeFailures());
     failures.push(
       ...requiredProtectedPullRequestTriggerFailures(relativeFile, lines),
@@ -3515,8 +3536,16 @@ function verifyGateResults(policyOutcome, serializedNeeds) {
       throw new Error(`always-required job ${job} is missing from required jobs context`);
     }
   }
+  for (const job of GATE_REQUIRED_JOB_IDS) {
+    if (!Object.hasOwn(needs, job)) {
+      throw new Error(`required job ${job} is missing from required jobs context`);
+    }
+  }
   const verdicts = [];
   for (const [job, state] of entries) {
+    if (!GATE_REQUIRED_JOB_IDS.has(job)) {
+      throw new Error(`unclassified required job ${job}`);
+    }
     if (
       !state ||
       typeof state !== "object" ||
@@ -4849,6 +4878,19 @@ function runCurrentWorkflowMutationTests(repoRoot) {
   const verdictName =
     "      - name: Verify required jobs succeeded or legitimately skipped";
   const mutations = [
+    ...["sdk_native", "sdk_mobile"].flatMap((job) => [
+      { name: `${job} cannot leave gate needs`, needle: `classified gate dependency ${job} is missing`,
+        source: source.replace(`, ${job},`, ",") },
+      { name: `${job} cannot follow the frontend selector`, needle: `${job} must depend on changes and use its exact Rust selector`,
+        source: source.replace(new RegExp(`(  ${job}:\\n[\\s\\S]*?    if: )needs.changes.outputs.rust == 'true'`),
+          "$1needs.changes.outputs.zuuli == 'true'") },
+    ]),
+    ...["sdk_native", "sdk_mobile"].map((job) => ({
+      name: `${job} must consume changes directly`, needle: `${job} must depend on changes and use its exact Rust selector`,
+      source: source.replace(new RegExp(`(  ${job}:\\n[\\s\\S]*?    needs: )changes`), "$1frontend"),
+    })),
+    { name: "unknown gate dependency fails classification", needle: "unclassified gate dependency unknown_job",
+      source: source.replace("needs: [changes, frontend,", "needs: [unknown_job, changes, frontend,") },
     {
       name: "protected Zuuallet audit rejects deleting the pull-request trigger",
       needle:
@@ -7373,7 +7415,7 @@ jobs:
           result: "success",
           outputs: { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
         },
-        build: { result: "success", outputs: {} },
+        frontend: { result: "success", outputs: {} },
         rust_android_32: { result: "success", outputs: {} },
         zuuallet_schema: { result: "skipped", outputs: {} },
       },
@@ -7386,7 +7428,7 @@ jobs:
           result: "success",
           outputs: { zuuli: "false", rust: "false", zuuallet_schema: "true", surfaces: "false" },
         },
-        build: { result: "skipped", outputs: {} },
+        frontend: { result: "skipped", outputs: {} },
         rust_native_clippy: { result: "success", outputs: {} },
         zuuallet_schema: { result: "success", outputs: {} },
       },
@@ -7451,13 +7493,13 @@ jobs:
     {
       name: "failed ordinary dependency is rejected",
       policyOutcome: "success",
-      needle: "required job build must be success, got failure",
+      needle: "required job frontend must be success, got failure",
       needs: {
         changes: {
           result: "success",
           outputs: { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
         },
-        build: { result: "failure", outputs: {} },
+        frontend: { result: "failure", outputs: {} },
       },
     },
     {
@@ -7585,14 +7627,66 @@ jobs:
     },
   ];
 
+  // Keep this inventory independent of the production classification sets.
+  const frontendNeeds = {
+    changes: { result: "success", outputs: { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" } },
+    frontend: { result: "success", outputs: {} },
+    surfaces: { result: "success", outputs: {} },
+    rust_fmt: { result: "skipped", outputs: {} },
+    rust_deny: { result: "skipped", outputs: {} },
+    rust_clippy: { result: "skipped", outputs: {} },
+    rust_native_clippy: { result: "skipped", outputs: {} },
+    rust_native_tests: { result: "skipped", outputs: {} },
+    rust_plugin: { result: "skipped", outputs: {} },
+    rust_msg_plugin: { result: "skipped", outputs: {} },
+    rust_android_32: { result: "skipped", outputs: {} },
+    rust_app: { result: "skipped", outputs: {} },
+    zuuallet_schema: { result: "skipped", outputs: {} },
+    rust_crypto_targets: { result: "skipped", outputs: {} },
+    sdk_native: { result: "skipped", outputs: {} },
+    sdk_mobile: { result: "skipped", outputs: {} },
+    free2z_sdk_typescript: { result: "success", outputs: {} },
+    svelte_advisory: { result: "success", outputs: {} },
+  };
+  const workflowLines = fs.readFileSync(path.join(repoRoot, REQUIRED_WORKFLOW_PATH), "utf8").split(/\r?\n/);
+  const workflowGate = policyWorkflowJobs(REQUIRED_WORKFLOW_PATH, workflowLines, []).get("gate");
+  const declaredIds = parseGateNeeds(workflowLines, workflowGate.properties.get("needs").index, 4).values;
+  if (JSON.stringify([...declaredIds].sort()) !== JSON.stringify(Object.keys(frontendNeeds).sort())) {
+    throw new Error("gate verdict fixture must cover every declared gate dependency exactly");
+  }
+  gateResultCases.push({ name: "actual frontend gate inventory", policyOutcome: "success", needs: structuredClone(frontendNeeds), complete: true });
+  {
+    const missingSdk = structuredClone(frontendNeeds);
+    delete missingSdk.sdk_native;
+    gateResultCases.push({
+      name: "sdk_native cannot disappear from a complete gate context",
+      policyOutcome: "success",
+      needs: missingSdk,
+      complete: true,
+      needle: "required job sdk_native is missing from required jobs context",
+    });
+    gateResultCases.push({
+      name: "an unclassified job cannot satisfy the gate",
+      policyOutcome: "success",
+      needs: { ...structuredClone(frontendNeeds), unknown_job: { result: "success", outputs: {} } },
+      complete: true,
+      needle: "unclassified required job unknown_job",
+    });
+  }
+
   for (const testCase of gateResultCases) {
     const outputs = testCase.needs.changes?.outputs ?? {};
-    for (const job of RUST_REQUIRED_JOB_IDS) {
-      const native = job === "rust_native_clippy" || job === "rust_native_tests";
-      testCase.needs[job] ??= { result: outputs.rust === "true" || (native && outputs.zuuallet_schema === "true") ? "success" : "skipped" };
-    }
-    for (const job of ALWAYS_REQUIRED_JOB_IDS) {
-      testCase.needs[job] ??= { result: "success" };
+    if (!testCase.complete) {
+      for (const [job, state] of Object.entries(frontendNeeds)) {
+        if (job === "changes") continue;
+        const native = job === "rust_native_clippy" || job === "rust_native_tests";
+        const selected = job === "frontend" || job === "surfaces"
+          ? outputs.zuuli === "true" || outputs.surfaces === "true"
+          : job === "zuuallet_schema" ? outputs.zuuallet_schema === "true"
+          : job === "free2z_sdk_typescript" || job === "svelte_advisory" ? true
+          : outputs.rust === "true" || (native && outputs.zuuallet_schema === "true");
+        testCase.needs[job] ??= { ...state, result: selected ? "success" : "skipped" };
+      }
     }
     if (testCase.omitJob) delete testCase.needs[testCase.omitJob];
     let error = null;
