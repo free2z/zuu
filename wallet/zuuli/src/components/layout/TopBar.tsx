@@ -102,9 +102,9 @@ export function TopBar() {
             void changeAppLocale(i18n, locale).catch(() => setLanguageError(true));
           }
         }} className="min-tap cursor-pointer rounded-md bg-background text-foreground">
-          <option value="en" lang="en">English</option>
-          <option value="es" lang="es">Español</option>
-          <option value="fr" lang="fr">Français</option>
+          <option value="en" lang="en">{t(MESSAGE_KEYS.navLanguageEnglish)}</option>
+          <option value="es" lang="es">{t(MESSAGE_KEYS.navLanguageSpanish)}</option>
+          <option value="fr" lang="fr">{t(MESSAGE_KEYS.navLanguageFrench)}</option>
         </select>
       </label>
       {languageError && <p role="alert" className="absolute end-0 top-full z-50 w-56 rounded-md border border-border bg-background p-2 text-sm shadow-md">{t(MESSAGE_KEYS.navLanguageError)}</p>}

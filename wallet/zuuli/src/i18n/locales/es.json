@@ -44,7 +44,10 @@
     "walletAccessible": "Billetera Zcash",
     "zcashLogin": "Inicio de sesión con Zcash",
     "language": "Idioma",
-    "languageError": "No se pudo cambiar el idioma. Inténtalo de nuevo."
+    "languageEnglish": "English",
+    "languageError": "No se pudo cambiar el idioma. Inténtalo de nuevo.",
+    "languageFrench": "Français",
+    "languageSpanish": "Español"
   },
   "shell": {
     "legacyWallet": {

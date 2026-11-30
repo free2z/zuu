@@ -44,7 +44,10 @@
     "walletAccessible": "Zcash wallet",
     "zcashLogin": "Zcash login",
     "language": "Language",
-    "languageError": "Language could not be changed. Please try again."
+    "languageEnglish": "English",
+    "languageError": "Language could not be changed. Please try again.",
+    "languageFrench": "Français",
+    "languageSpanish": "Español"
   },
   "shell": {
     "legacyWallet": {
