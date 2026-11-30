@@ -114,7 +114,9 @@ async function start() {
   await act(async () =>
     button.dispatchEvent(new window.Event("click", { bubbles: true }))
   );
-  expect(controls.start).toHaveBeenCalledWith("broadcast", undefined);
+  expect(controls.start).toHaveBeenCalledWith("broadcast", {
+    title: "Test stream",
+  });
 }
 it("hands the exact returned seat to Room and leaves ownership there after dialog unmount", async () => {
   await start();
