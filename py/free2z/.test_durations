@@ -6788,7 +6788,7 @@
     "dj/apps/g12f/test_zpage_variants.py::test_the_admin_form_refuses_a_colliding_relabel": 0.019454966764897108,
     "dj/apps/g12f/test_zpage_variants.py::test_the_guard_covers_every_reader_the_read_switch_covers": 0.0016380427405238152,
     "dj/apps/g12f/test_zpage_variants.py::test_the_kill_switch_stops_mirroring": 0.01507912715896964,
-    "dj/apps/g12f/test_zpage_variants.py::test_the_migration_series_runs_on_a_realistic_corpus": 55.85954413423315,
+    "dj/apps/g12f/test_zpage_variants.py::test_the_migration_series_runs_on_a_realistic_corpus": 158.89,
     "dj/apps/g12f/test_zpage_variants.py::test_the_mirror_costs_a_bounded_number_of_queries": 0.030468634329736233,
     "dj/apps/g12f/test_zpage_variants.py::test_the_startup_check_reports_the_ignored_switch": 0.0016096485778689384,
     "dj/apps/g12f/test_zpage_variants.py::test_the_switch_is_still_honoured_in_the_documented_rollback_state": 0.003692540805786848,
