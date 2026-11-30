@@ -1,5 +1,6 @@
 import DiagnosticsFeature from "../diagnostics";
 import { useTranslation as useUiTranslation } from "react-i18next";
+import { TorCard } from "./TorCard";
 import { useState } from "react";
 import { Check, Clipboard, Info } from "lucide-react";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -183,6 +184,7 @@ export default function AboutFeature() {
       />
       <AboutBuildCard messages={messages} />
       <DiagnosticsFeature />
+      <TorCard />
       <div className="mt-6 px-4 sm:px-0">
         <FeedbackComposer
           minimalBuildBlock={formatBuildInfoMinimal(BUILD_INFO, messages)}

@@ -1,3 +1,5 @@
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
+import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -82,6 +84,7 @@ export function Room() {
   const privateInviteAttempt = location.hash.startsWith("#private=");
 
   const tuzis = useSession((s) => s.tuzis);
+  const adjustTuzis = useSession((s) => s.adjustTuzis);
   const setUser = useSession((s) => s.setUser);
   const joinedActor = useRef<{
     id?: number;
@@ -454,6 +457,9 @@ export function Room() {
                     : null;
                 setActiveJoinSecret(secret);
                 setTicket(t);
+                if (stream.kind === "ppv" && stream.price_tuzis > 0) {
+                  adjustTuzis(-stream.price_tuzis);
+                }
               }}
             />
           )}
@@ -734,6 +740,8 @@ function JoinPanel({
       });
     }
   }
+
+  if (digitalPurchasesUnavailable() && (stream.kind === "ppv" || (stream.kind === "subscriber" && !membership))) return <PurchaseUnavailable />;
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -1207,6 +1215,51 @@ function HostControls({
   inviteSecret?: string;
   onEnd: () => void;
 }) {
+  const { t } = useTranslation();
+  const [usage, setUsage] = useState<{
+    amount2z: number | null;
+    asOf: string;
+  } | null>(null);
+  const [usageFailed, setUsageFailed] = useState(false);
+  useEffect(() => {
+    let stopped = false;
+    let busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const result = await live.broadcastUsage(stream.username);
+        if (!stopped) {
+          setUsage(
+            result.status === "available"
+              ? { amount2z: result.amount2z, asOf: result.asOf }
+              : null,
+          );
+          setUsageFailed(result.status === "unavailable");
+        }
+      } catch {
+        if (!stopped) {
+          setUsage(null);
+          setUsageFailed(true);
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    setUsage(null);
+    setUsageFailed(false);
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 15_000);
+    const visible = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [stream.username]);
   const inviteInput = useRef<HTMLInputElement>(null);
   const participants = participantCountCopy(stream.participants);
   const inviteUrl =
@@ -1255,6 +1308,34 @@ function HostControls({
         <span className="font-medium text-foreground">@{stream.username}</span>.
         Manage your broadcast below.
       </p>
+      <div
+        className="mt-3 rounded-lg border border-border/60 bg-background/40 p-3"
+        aria-label="Current broadcast 2Z usage"
+      >
+        <div className="text-xs font-medium text-foreground">
+          {t(MESSAGE_KEYS.liveUsageTitle)}
+        </div>
+        <p
+          className="mt-1 text-sm font-semibold text-foreground"
+          aria-live="polite"
+        >
+          {usage?.amount2z == null
+            ? t(MESSAGE_KEYS.liveUsageUnavailable)
+            : `${usage.amount2z.toLocaleString()} 2Z`}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t(MESSAGE_KEYS.liveUsagePartial)}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {usage
+            ? t(MESSAGE_KEYS.liveUsageUpdated, {
+                time: new Date(usage.asOf).toLocaleTimeString(),
+              })
+            : usageFailed
+              ? t(MESSAGE_KEYS.liveUsageRefreshFailed)
+              : t(MESSAGE_KEYS.liveUsageLoading)}
+        </p>
+      </div>
       <Separator className="my-3" />
       {inviteUrl ? (
         <div className="mb-3 space-y-2">

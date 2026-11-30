@@ -169,6 +169,11 @@ def gap(operation):
             "This native live-status probe calls the provider on a cache miss and cannot run while hosted account authorization locks are held.",
             "Use public meeting discovery for stored live state; add an authorized cached snapshot or a probe outside lifecycle locks before enabling this provider-backed status route.",
         )
+    if operation == "dyte_broadcast_usage_retrieve":
+        return (
+            "Settled hosting-fee reads are the caller's financial record and are not a hosted live control.",
+            "Read this on the signed-in broadcast screen. Add a reviewed account-finance adapter before an assistant can call it.",
+        )
     if operation.startswith("dyte_"):
         return (
             "This live operation can mint participant credentials, perform provider I/O or incur ongoing recording/PPV charges.",
