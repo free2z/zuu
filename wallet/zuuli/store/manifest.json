@@ -82,28 +82,28 @@
           "id": "01-vault-home",
           "path": "store/media/en-US/apple-iphone-6.9-portrait/01-vault-home.png",
           "sha256": "7db9622034fe7807f655cb92c13ec96017c64e770be8dd33b30afe5d7ff030d9",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "02-wallet-send",
           "path": "store/media/en-US/apple-iphone-6.9-portrait/02-wallet-send.png",
           "sha256": "d0dfe79fa220f764688a5d6acbbadea4a60a67188a0059e751906d8f69ca3dfd",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "03-wallet-history",
           "path": "store/media/en-US/apple-iphone-6.9-portrait/03-wallet-history.png",
           "sha256": "1badcc8d7705ed4bd444766eb1045a7c11faabfc239112cb42cc84c51eb4f493",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "04-about",
           "path": "store/media/en-US/apple-iphone-6.9-portrait/04-about.png",
           "sha256": "82f9397b5ad9fd44e4f94d3795a99128cc64d31108488f6aeb44487b0f8a3ee2",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         }
       ]
@@ -123,28 +123,28 @@
           "id": "01-vault-home",
           "path": "store/media/en-US/apple-ipad-13-portrait/01-vault-home.png",
           "sha256": "429fc9892b7c278261e56b3097923de3fdbed644d2fc63f503241038ba6d7bf8",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "02-wallet-send",
           "path": "store/media/en-US/apple-ipad-13-portrait/02-wallet-send.png",
           "sha256": "fd6d394ebc05d6f94010989fcf14422feb4c937521f59cb7ffbb7422655b5316",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "03-wallet-history",
           "path": "store/media/en-US/apple-ipad-13-portrait/03-wallet-history.png",
           "sha256": "93bf2cc15610a6db4395833a58dbea42ba638baf7768ba8d49c64c2de68b5989",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "04-about",
           "path": "store/media/en-US/apple-ipad-13-portrait/04-about.png",
           "sha256": "6277ebfc5f37cb2c9c9eb0b3e498d7e5e95f6fd91f4fdc4c37c427aedc9070d8",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         }
       ]
@@ -164,28 +164,28 @@
           "id": "01-vault-home",
           "path": "store/media/en-US/play-phone-portrait/01-vault-home.png",
           "sha256": "3758a2ce0a13a19e795f20b0850a4cf63d3099b1eaff5eab5e3037c91612086d",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "02-wallet-send",
           "path": "store/media/en-US/play-phone-portrait/02-wallet-send.png",
           "sha256": "9af30498fbef43c166f2caedce599c6b5eb55e1ecf26d0d799ba4e0325a55755",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "03-wallet-history",
           "path": "store/media/en-US/play-phone-portrait/03-wallet-history.png",
           "sha256": "4addfaf1450baed8aff65d382fc98b6ea2a58e57d1d1152ab8f8c6395ca59c8b",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "04-about",
           "path": "store/media/en-US/play-phone-portrait/04-about.png",
           "sha256": "bd2fa350d80243d129d2828355903bd492a7083d623751a007d3722d6f52838a",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         }
       ]
@@ -205,28 +205,28 @@
           "id": "01-vault-home",
           "path": "store/media/en-US/play-7-inch-tablet-portrait/01-vault-home.png",
           "sha256": "816409662bfad3870b0b958272055daeda784189505aa7705f9dd19938f7727d",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "02-wallet-send",
           "path": "store/media/en-US/play-7-inch-tablet-portrait/02-wallet-send.png",
           "sha256": "82a72846fc059abf29676a8e9d68aa5a3afdc6e7957bcc87a9e65266d9e77900",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "03-wallet-history",
           "path": "store/media/en-US/play-7-inch-tablet-portrait/03-wallet-history.png",
           "sha256": "a9e4340c44d2341e4d0889ae136c60699c854b8be73d061cadc84d6c621c117a",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "04-about",
           "path": "store/media/en-US/play-7-inch-tablet-portrait/04-about.png",
           "sha256": "7f29887b1c9843fff3e3d360f8fb203fe242d52ff3c6027a4ded49ab77be11a7",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         }
       ]
@@ -246,28 +246,28 @@
           "id": "01-vault-home",
           "path": "store/media/en-US/play-10-inch-tablet-portrait/01-vault-home.png",
           "sha256": "2d602c430a0e5853f8ab3d31b4845f9a9b7af4eb016c94641317f7c32fa8891c",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "02-wallet-send",
           "path": "store/media/en-US/play-10-inch-tablet-portrait/02-wallet-send.png",
           "sha256": "27a86ae0b9f0b3de272134a5fdd98f832ccc7ba96d097adedf8d9eb51bc89ba1",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "03-wallet-history",
           "path": "store/media/en-US/play-10-inch-tablet-portrait/03-wallet-history.png",
           "sha256": "ba38f1c95b55c9e98a336c3ade86985c9916b99ef047de1cdf9828c567013e10",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         },
         {
           "id": "04-about",
           "path": "store/media/en-US/play-10-inch-tablet-portrait/04-about.png",
           "sha256": "fd4d06681fcd56ad07fb64be2154b3f32f6f6035afbd179dc249a465ef5a26c5",
-          "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
+          "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
           "reviewIssue": 387
         }
       ]
@@ -286,9 +286,9 @@
     "testerIdentityAllowed": false,
     "debugOrMockDisclosureAllowed": false,
     "reviewRequired": true,
-    "sourceSha": "d02dbee755b240aa0b0f02015c934f96062844e3",
-    "sourceDigest": "c51e85e2cd1b4744a55e19a1315803b708fc1db70e8ee78d03db34f326e35e4a",
-    "contractDigest": "a44e027906f38f56bcee615f2882db7dcf87b2525cf9e1115dbf43d49da849a6",
+    "sourceSha": "32e5066144b8a1131d350b70862b5099fb100f08",
+    "sourceDigest": "500cc14330ba59d0c94307c4f32b51795474829d3adfd3b2424771c4a2a32ffc",
+    "contractDigest": "731c3620f7748296830119989edc6e1c99ebdb31d5c4291d4d6a6febddc46b3b",
     "captureConfig": "store/capture.json",
     "captureRecord": "store/capture-record.json",
     "forbiddenEmbeddedText": [
