@@ -40,6 +40,17 @@ class CIContract(unittest.TestCase):
         self.assertIn('free2z-task-registry-${{ github.sha }}-${{ github.run_attempt }}', registry_download['with']['name'])
         self.assertIn('--run-attempt "$GITHUB_RUN_ATTEMPT"', next(s['run'] for s in release if 'release-manifest.py create' in s.get('run', '')))
 
+    def test_eight_way_backend_split_is_rejected(self):
+        command = self.ci['jobs']['backend']['env']['BACKEND_TEST_COMMAND']
+        self.assertIn('--splits 9', command)
+        self.assertEqual(self.ci['jobs']['backend']['env']['BACKEND_BUDGET_SECONDS'], 600)
+        self.assertEqual(self.ci['jobs']['backend']['strategy']['matrix']['group'], list(range(1, 10)))
+        self.ci['jobs']['backend']['env']['BACKEND_TEST_COMMAND'] = command.replace('--splits 9', '--splits 8')
+        self.ci['jobs']['backend']['strategy']['matrix']['group'] = list(range(1, 9))
+        self.ci['jobs']['backend']['env']['BACKEND_TEST_LABEL'] = 'Backend pytest shard ${{ matrix.group }}/8'
+        with self.assertRaisesRegex(ValueError, '9 duration splits'):
+            self.check()
+
     def test_omitted_shard_fails(self):
         for job,key in [('backend','group'),('ui-browser','shard')]:
             with self.subTest(job=job):
