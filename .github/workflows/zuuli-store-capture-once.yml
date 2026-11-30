@@ -1,0 +1,32 @@
+name: ZUULI store capture once
+on:
+  pull_request:
+    paths:
+      - .github/workflows/zuuli-store-capture-once.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: wallet/zuuli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # reviewed immutable repository pin
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
+        with:
+          node-version: 26.13.1
+          cache: npm
+          cache-dependency-path: wallet/zuuli/package-lock.json
+      - run: npm ci
+      - run: node scripts/store-screenshot-capture.mjs --write
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # reviewed immutable repository pin
+        with:
+          name: zuuli-store-capture
+          path: wallet/zuuli/store
+          if-no-files-found: error
+          retention-days: 7

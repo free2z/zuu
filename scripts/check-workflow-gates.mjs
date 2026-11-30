@@ -286,6 +286,12 @@ const UNGATED_WORKFLOWS = new Map([
       "scripts/check-zuuli-store-capture-image.mjs inside the wallet/zuuli gate.",
   ],
   [
+    ".github/workflows/zuuli-store-capture-once.yml",
+    "One Linux run of the pinned store-capture image, path-filtered to this workflow file. " +
+      "It writes candidate screenshots as an artifact and does not publish them. The required " +
+      "zuuli frontend gate still validates the committed capture record.",
+  ],
+  [
     ".github/workflows/free2z-release.yml",
     "Release pipeline for cash.free2z.free2z: `push` to main on wallet/free2z/release.json, plus " +
       "manual dispatch. Like zuuli-release.yml and e2e2z-release.yml it runs after a merge, never " +
