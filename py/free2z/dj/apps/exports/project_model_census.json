@@ -62,7 +62,13 @@
       "e2ee": null,
       "handshake_managed": null,
       "host_evictions": null,
+      "host_joined_at": null,
+      "host_left_at": null,
       "host_participant_id": null,
+      "host_peer_id": null,
+      "host_presence_participant_id": null,
+      "host_presence_session_id": null,
+      "host_presence_session_started_at": null,
       "host_session_id": null,
       "host_session_seen_at": null,
       "host_start_claim": null,
@@ -87,6 +93,74 @@
     },
     "ownership": "creator -> Creator",
     "treatment": "activity.jsonl: own role/status and timestamps; other-party targets, provider IDs, secrets and delivery internals excluded"
+  },
+  "dyte.PpvCreditAdmission": {
+    "fields": {
+      "admitted_at": null,
+      "app_id": null,
+      "creator_meeting_id": null,
+      "host": "g12f.Creator",
+      "host_session_id": null,
+      "id": null,
+      "idempotency_key": null,
+      "meeting_id": null,
+      "price_per_minute": null,
+      "pricing_version": null,
+      "provider_session_id": null,
+      "provider_session_started_at": null,
+      "viewer": "g12f.Creator",
+      "viewer_account_epoch": null
+    },
+    "ownership": "host and viewer -> Creator; two independent parties",
+    "treatment": "omitted: immutable PPV credit-sharing offer, provider session identifiers and pricing snapshot"
+  },
+  "dyte.PpvCreditDelivery": {
+    "fields": {
+      "admission": "dyte.PpvCreditAdmission",
+      "cohort": null,
+      "created_at": null,
+      "creator_collected_m2z": null,
+      "creator_credited_m2z": null,
+      "creator_debt_repaid_m2z": null,
+      "evidence": null,
+      "id": null,
+      "interval": null,
+      "platform_collected_m2z": null,
+      "provider_key": null
+    },
+    "ownership": "admission.host and admission.viewer -> Creator; two independent parties",
+    "treatment": "omitted: collected credit amounts, ledger references and provider-interval evidence"
+  },
+  "dyte.PpvCreditObservation": {
+    "fields": {
+      "admission": "dyte.PpvCreditAdmission",
+      "attempts": null,
+      "completed_at": null,
+      "created_at": null,
+      "evidence": null,
+      "last_error": null,
+      "next_retry_at": null,
+      "provider_key": null,
+      "review_required_at": null
+    },
+    "ownership": "admission.host and admission.viewer -> Creator; two independent parties",
+    "treatment": "omitted: authenticated delivery evidence and operational retry state, independent of credit issuance"
+  },
+  "dyte.ProviderParticipantBinding": {
+    "fields": {
+      "actor": "g12f.Creator",
+      "app_id": null,
+      "created_at": null,
+      "creator": "g12f.Creator",
+      "custom_participant_id": null,
+      "id": null,
+      "meeting_id": null,
+      "participant_id": null,
+      "role": null,
+      "start_claim": null
+    },
+    "ownership": "creator and actor -> Creator; actor may be a distinct party",
+    "treatment": "omitted: immutable provider participant attribution, custom participant id and start claim"
   },
   "dyte.ProviderRoomCleanup": {
     "fields": {
@@ -622,6 +696,12 @@
       "kt_account_epoch": null,
       "last_login": null,
       "last_name": null,
+      "low_balance_notice_attempted_at": null,
+      "low_balance_notice_enabled": null,
+      "low_balance_notice_generation": null,
+      "low_balance_notice_locale": null,
+      "low_balance_notice_pending": null,
+      "low_balance_notice_pending_epoch": null,
       "member_price": null,
       "mention_notifications_enabled": null,
       "p2paddr": null,
@@ -762,6 +842,20 @@
     "ownership": "fan or star -> Creator; two independent parties",
     "treatment": "relationships.jsonl: fan-owned subscriptions and active subscriber records permitted by the subscriber API; unrelated parties excluded"
   },
+  "g12f.SubscriptionContinuation": {
+    "fields": {
+      "id": null,
+      "period_end": null,
+      "period_start": null,
+      "reason": null,
+      "recorded_at": null,
+      "recurring_ceiling": null,
+      "refused_price": null,
+      "subscription": "g12f.Subscription"
+    },
+    "ownership": "subscription.fan or subscription.star -> Creator; two independent parties",
+    "treatment": "omitted: non-financial audit of membership terms granted after a funding refusal"
+  },
   "g12f.Transaction": {
     "fields": {
       "action": null,
@@ -858,6 +952,7 @@
       "is_published": null,
       "is_subscriber_only": null,
       "is_verified": null,
+      "language_detection_path": null,
       "language_source": null,
       "mention_notifications_processed_at": null,
       "p2paddr": null,
@@ -904,6 +999,7 @@
       "credential_kind": null,
       "expires_at": null,
       "id": null,
+      "otp_binding": null,
       "updated_at": null
     },
     "ownership": "user or creator -> Creator according to fields",
@@ -1396,6 +1492,23 @@
     },
     "ownership": "user -> Creator is grantor; application.user is separate developer",
     "treatment": "connected_apps.jsonl: own grant metadata; tokens excluded"
+  },
+  "oidc.AppOwnershipTransfer": {
+    "fields": {
+      "application_id": null,
+      "application_name": null,
+      "created_at": null,
+      "expires_at": null,
+      "id": null,
+      "recipient_epoch": null,
+      "recipient_id": null,
+      "resolved_at": null,
+      "sender_epoch": null,
+      "sender_id": null,
+      "state": null
+    },
+    "ownership": "sender_id and recipient_id are scalar Creator identifiers; the two parties are independent and survive account deletion",
+    "treatment": "omitted: application ownership-transfer offer and account-epoch audit"
   },
   "oidc.AudienceChange": {
     "fields": {

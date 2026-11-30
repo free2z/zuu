@@ -131,6 +131,12 @@ PROFILE_EXCLUSIONS = {
     "purge_after": "Deletion lifecycle state.", "deletion_cancelled_at": "Deletion lifecycle state.",
     "username_released_at": "Username reservation lifecycle state.",
     "username_ci_legacy": "Internal uniqueness migration marker.",
+    "low_balance_notice_enabled": "Operational notice preference, not portable profile content.",
+    "low_balance_notice_locale": "Operational notice locale, not portable profile content.",
+    "low_balance_notice_generation": "Internal low-balance notice delivery cursor.",
+    "low_balance_notice_pending": "Internal low-balance notice delivery state.",
+    "low_balance_notice_pending_epoch": "Internal low-balance notice delivery cursor.",
+    "low_balance_notice_attempted_at": "Internal low-balance notice delivery cursor.",
 }
 
 

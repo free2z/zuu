@@ -11,6 +11,14 @@
   "dyte.CreatorMeeting": [
     "creator"
   ],
+  "dyte.PpvCreditAdmission": [
+    "host",
+    "viewer"
+  ],
+  "dyte.ProviderParticipantBinding": [
+    "actor",
+    "creator"
+  ],
   "dyte.ProviderRoomCleanup": [
     "creator"
   ],
