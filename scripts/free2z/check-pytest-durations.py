@@ -56,10 +56,52 @@ def load_duration_map(path: Path) -> dict[str, int | float]:
                 f"duration for {node_id!r} must be finite and greater than zero"
             )
 
-    # Intentionally do not compare these keys with pytest's current
+    # Intentionally do not compare the whole map with pytest's current
     # collection: new tests are valid and pytest-split gives them the average
-    # measured duration until the next successful refresh.
+    # measured duration until the next successful refresh. The migration floor
+    # below only rejects weights that CI has already shown are too small.
+    _reject_underweighted_migrations(data)
     return data
+
+
+# These schema-rebuild tests measured about a minute on CI (setup, call, and
+# teardown). least_duration stacks them on one 600s shard when the file still
+# says they take under 15s. The floor is below every recorded measurement.
+MEASURED_MIGRATION_FLOOR_SECONDS = 40.0
+MEASURED_MIGRATION_TESTS = (
+    "dj/apps/dyte/test_migrations.py::test_lifecycle_schema_migrates_both_ways_and_old_inserts_get_db_defaults",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_a_duplicate_fails_the_index_build_and_leaves_no_invalid_index",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_a_held_table_lock_is_retried_then_fails_without_half_applying",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_a_non_owner_is_refused_before_any_ddl",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_a_row_an_old_pod_has_locked_makes_one_batch_retry",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_an_invalid_index_left_by_an_earlier_run_is_rebuilt",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_forward_backfills_every_existing_row_in_batches",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_forwards_is_idempotent",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_negative_control_without_the_db_default_an_old_pod_breaks_the_deploy",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_old_code_keeps_working_against_the_new_schema",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_reverse_drops_the_column_trigger_and_function",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_rows_an_old_pod_inserts_while_the_migration_runs_all_get_one",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_set_not_null_is_proven_by_the_validated_check_not_a_scan",
+    "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_the_same_interleaving_with_the_real_phase_one_succeeds",
+    "dj/apps/handles/tests/test_migrations.py::test_a_plain_case_insensitive_index_cannot_be_built_over_this_fixture",
+    "dj/apps/handles/tests/test_migrations.py::test_after_forward_the_database_refuses_new_case_duplicates",
+    "dj/apps/handles/tests/test_migrations.py::test_an_emptied_table_rolls_back_and_forward_again_identically",
+    "dj/apps/handles/tests/test_migrations.py::test_forward_resolves_collisions_without_touching_a_username",
+    "dj/apps/handles/tests/test_migrations.py::test_rollback_refuses_to_drop_bindings",
+    "dj/apps/handles/tests/test_migrations.py::test_rolling_back_the_reservation_keeps_every_row",
+    "dj/apps/handles/tests/test_migrations.py::test_the_documented_residuals_of_the_username_index",
+    "dj/apps/handles/tests/test_migrations.py::test_the_reservation_is_idempotent",
+)
+
+
+def _reject_underweighted_migrations(durations: dict[str, int | float]) -> None:
+    low = [
+        f"{node_id} is {durations[node_id]}s, below the {MEASURED_MIGRATION_FLOOR_SECONDS}s floor"
+        for node_id in MEASURED_MIGRATION_TESTS
+        if node_id in durations and durations[node_id] < MEASURED_MIGRATION_FLOOR_SECONDS
+    ]
+    if low:
+        raise InvalidDurationFile("migration tests are under-weighted:\n" + "\n".join(low))
 
 
 def main() -> int:
