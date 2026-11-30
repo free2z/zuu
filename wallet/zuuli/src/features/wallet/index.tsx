@@ -3,12 +3,7 @@ import { useTranslation } from "react-i18next";
 import { MESSAGE_KEYS } from "@/i18n/messages";
 import { PhoneMigration } from "./PhoneMigration";
 import { useEffect } from "react";
-import {
-  NavLink,
-  Route,
-  Routes,
-  useLocation,
-} from "react-router";
+import { NavLink, Route, Routes, useLocation } from "react-router";
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -44,10 +39,15 @@ function WalletNav() {
   const { t } = useTranslation();
   return (
     <nav
-      className="mb-6 grid w-full grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 sm:inline-flex sm:w-auto sm:items-center"
+      className="mb-6 grid w-full min-w-0 max-w-full grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 sm:inline-flex sm:w-auto sm:max-w-full sm:flex-wrap sm:items-center"
       aria-label="Wallet sections"
     >
-      <NavLink to="/wallet/move" className="min-tap inline-flex items-center rounded-md px-3 py-1.5 text-sm">{t(MESSAGE_KEYS.phoneTitle)}</NavLink>
+      <NavLink
+        to="/wallet/move"
+        className="min-tap inline-flex items-center rounded-md px-3 py-1.5 text-sm"
+      >
+        {t(MESSAGE_KEYS.phoneTitle)}
+      </NavLink>
       {NAV.map(({ to, label, icon: Icon, end }) => (
         <NavLink
           key={to}
@@ -104,12 +104,14 @@ function CleanupNotice() {
             {cleanup.blockedOperations > 0
               ? cleanup.diagnostics[0]
               : cleanup.pendingOperations > 0
-              ? `${cleanup.pendingOperations} operation${cleanup.pendingOperations === 1 ? "" : "s"} and ${cleanup.pendingStages} stage${cleanup.pendingStages === 1 ? "" : "s"} remain safely journaled.`
-              : cleanup.diagnostics[0]}
+                ? `${cleanup.pendingOperations} operation${cleanup.pendingOperations === 1 ? "" : "s"} and ${cleanup.pendingStages} stage${cleanup.pendingStages === 1 ? "" : "s"} remain safely journaled.`
+                : cleanup.diagnostics[0]}
           </p>
           {cleanup.diagnostics.length > 0 && cleanup.pendingOperations > 0 && (
             <details className="mt-2 text-xs text-muted-foreground">
-              <summary className="min-tap inline-flex cursor-pointer items-center">Technical details</summary>
+              <summary className="min-tap inline-flex cursor-pointer items-center">
+                Technical details
+              </summary>
               <ul className="mt-1 list-disc space-y-1 ps-5">
                 {cleanup.diagnostics.map((diagnostic) => (
                   <li key={diagnostic}>{diagnostic}</li>
@@ -117,7 +119,9 @@ function CleanupNotice() {
               </ul>
             </details>
           )}
-          {retryError && <p className="mt-2 text-sm text-destructive">{retryError}</p>}
+          {retryError && (
+            <p className="mt-2 text-sm text-destructive">{retryError}</p>
+          )}
         </div>
         {(cleanup.pendingOperations > 0 || cleanup.blockedOperations > 0) && (
           <Button
@@ -127,7 +131,10 @@ function CleanupNotice() {
             disabled={retrying}
             onClick={() => void retryCleanup()}
           >
-            <RefreshCw className={cn("h-4 w-4", retrying && "animate-spin")} aria-hidden />
+            <RefreshCw
+              className={cn("h-4 w-4", retrying && "animate-spin")}
+              aria-hidden
+            />
             {retrying ? "Retrying" : "Retry now"}
           </Button>
         )}
@@ -152,7 +159,11 @@ export default function WalletFeature() {
     if (!status) void bootstrap();
   }, [status, bootstrap]);
 
-  if (location.pathname === "/wallet/move" || (status?.custodyState && !["none", "unchecked", "present"].includes(status.custodyState))) {
+  if (
+    location.pathname === "/wallet/move" ||
+    (status?.custodyState &&
+      !["none", "unchecked", "present"].includes(status.custodyState))
+  ) {
     return <PhoneMigration />;
   }
 
@@ -160,7 +171,10 @@ export default function WalletFeature() {
   if (!isFunding && loading && !status) {
     return (
       <div>
-        <PageHeader title="Wallet" description="Your Zcash, shielded by default." />
+        <PageHeader
+          title="Wallet"
+          description="Your Zcash, shielded by default."
+        />
         <Skeleton className="mb-6 h-10 w-72 rounded-lg" />
         <div className="grid gap-6 lg:grid-cols-3">
           <Skeleton className="h-64 rounded-xl lg:col-span-2" />
@@ -171,10 +185,7 @@ export default function WalletFeature() {
   }
 
   // No wallet yet → create/restore flow (no sub-nav).
-  if (
-    !isFunding &&
-    (!status || !status.initialized || status.backupRequired)
-  ) {
+  if (!isFunding && (!status || !status.initialized || status.backupRequired)) {
     return <Onboarding />;
   }
 
@@ -184,10 +195,7 @@ export default function WalletFeature() {
     <div>
       {!isFunding ? (
         <>
-          <PageHeader
-            title={title.heading}
-            description={title.description}
-          />
+          <PageHeader title={title.heading} description={title.description} />
           <CleanupNotice />
         </>
       ) : null}
@@ -205,29 +213,30 @@ export default function WalletFeature() {
   );
 }
 
-const SECTION_TITLES: Record<
-  string,
-  { heading: string; description: string }
-> = {
-  "/wallet": { heading: "Wallet", description: "Your Zcash, shielded by default." },
-  "/wallet/send": {
-    heading: "Send",
-    description: "Send shielded ZEC with an optional encrypted memo.",
-  },
-  "/wallet/send/creator-tip": {
-    heading: "Tip with ZEC",
-    description: "Review a creator payment through Wallet Send.",
-  },
-  "/wallet/receive": {
-    heading: "Receive",
-    description: "Share your unified address to get paid privately.",
-  },
-  "/wallet/history": {
-    heading: "History",
-    description: "Every payment in and out of this wallet.",
-  },
-  "/wallet/fund": {
-    heading: "Fund",
-    description: "Add 2Zs for tips, AI, and memberships.",
-  },
-};
+const SECTION_TITLES: Record<string, { heading: string; description: string }> =
+  {
+    "/wallet": {
+      heading: "Wallet",
+      description: "Your Zcash, shielded by default.",
+    },
+    "/wallet/send": {
+      heading: "Send",
+      description: "Send shielded ZEC with an optional encrypted memo.",
+    },
+    "/wallet/send/creator-tip": {
+      heading: "Tip with ZEC",
+      description: "Review a creator payment through Wallet Send.",
+    },
+    "/wallet/receive": {
+      heading: "Receive",
+      description: "Share your unified address to get paid privately.",
+    },
+    "/wallet/history": {
+      heading: "History",
+      description: "Every payment in and out of this wallet.",
+    },
+    "/wallet/fund": {
+      heading: "Fund",
+      description: "Add 2Zs for tips, AI, and memberships.",
+    },
+  };
