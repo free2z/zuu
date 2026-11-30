@@ -238,7 +238,11 @@ export function useZcashChallengeFlow(
             status.activeWalletId !== expectedWalletId ||
             status.backupRequired
           ) {
-            throw new UiError(MESSAGE_KEYS.errorWalletIdentity);
+            throw new UiError(
+              usernameChoice
+                ? MESSAGE_KEYS.usernameIdentityInactive
+                : MESSAGE_KEYS.errorWalletIdentity,
+            );
           }
         }
 
@@ -264,7 +268,11 @@ export function useZcashChallengeFlow(
             status.activeWalletId !== expectedWalletId ||
             status.backupRequired
           ) {
-            throw new UiError(MESSAGE_KEYS.errorWalletIdentity);
+            throw new UiError(
+              usernameChoice
+                ? MESSAGE_KEYS.usernameIdentityInactive
+                : MESSAGE_KEYS.errorWalletIdentity,
+            );
           }
         }
         setAddress(addr);
