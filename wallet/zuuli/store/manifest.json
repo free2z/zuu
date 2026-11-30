@@ -279,7 +279,7 @@
       371,
       373
     ],
-    "fixtureProfile": "store-v1",
+    "fixtureProfile": "vault-empty-v1",
     "releaseEquivalentBuildRequired": true,
     "safeAreasRequired": true,
     "realSeedOrPrivateDataAllowed": false,
