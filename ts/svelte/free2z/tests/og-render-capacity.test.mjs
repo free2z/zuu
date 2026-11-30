@@ -17,6 +17,8 @@ let healthGet;
 let OgArticleLookupLimiter;
 let OgRenderRateLimiter;
 let resetOgRenderRateLimiterForTest;
+let tryAdmitOgArticleLookup;
+let tryAdmitOgRender;
 let coverBytes;
 let server;
 
@@ -36,6 +38,8 @@ before(async () => {
     OgArticleLookupLimiter,
     OgRenderRateLimiter,
     resetOgRenderRateLimiterForTest,
+    tryAdmitOgArticleLookup,
+    tryAdmitOgRender,
   } = await server.ssrLoadModule("/src/lib/server/og-render-gate.ts"));
   const { Resvg } = await import("@resvg/resvg-js");
   coverBytes = Uint8Array.from(
@@ -221,6 +225,33 @@ test("a slow noisy client leaves a lookup for a legitimate client and releases a
   assert.equal(noisyRetry.headers["cache-control"], CARD_CACHE);
   assert.equal(legitimateResult.response.status, 200);
   assert.equal(legitimateResult.headers["cache-control"], CARD_CACHE);
+});
+
+test("a lookup refusal advertises the longer render cooldown", async () => {
+  resetOgRenderRateLimiterForTest();
+  const render = tryAdmitOgRender();
+  assert.equal(render.admitted, true);
+  render.complete(600);
+  const firstLookup = tryAdmitOgArticleLookup("198.51.100.10");
+  const secondLookup = tryAdmitOgArticleLookup("198.51.100.11");
+  assert.equal(firstLookup.admitted, true);
+  assert.equal(secondLookup.admitted, true);
+  firstLookup.release();
+  secondLookup.release();
+  let fetched = 0;
+  const limited = await requestCard({
+    clientAddress: "203.0.113.80",
+    onArticleFetch: () => {
+      fetched += 1;
+    },
+  });
+  assert.equal(limited.response.status, 503);
+  assert.equal(fetched, 0, "a lookup refusal returns before the article fetch");
+  const retryAfterSeconds = Number(limited.headers["retry-after"]);
+  assert.ok(
+    retryAfterSeconds >= 3,
+    `fresh client was told to retry in ${retryAfterSeconds}s while the render budget is still closed`,
+  );
 });
 
 test("sustained valid-card traffic is refused while the SSR health probe stays within deadline", async () => {
