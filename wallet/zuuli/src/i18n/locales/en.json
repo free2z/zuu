@@ -760,6 +760,20 @@
   "home": {
     "walletScope": "Keys, spending and history stay in this app and nowhere else."
   },
+  "username": {
+    "title": "Choose your username",
+    "description": "This will be your public name and profile link.",
+    "label": "Username",
+    "rules": "Letters, numbers and @ . + - _ are allowed. Names are checked without regard to case.",
+    "checking": "Checking…",
+    "available": "Available",
+    "taken": "That username is taken.",
+    "invalid": "That username is invalid or reserved.",
+    "unavailable": "Could not check availability. Try again.",
+    "continue": "Continue with username",
+    "skip": "Use a generated username",
+    "sessionChanged": "The session changed. Start again."
+  },
   "tor": {
     "title": "Tor for wallet connections",
     "scope": "Wallet RPCs use your local Tor service. Free2Z API, enrollment, parameter downloads and external links are blocked while enabled. Other apps are not covered.",
