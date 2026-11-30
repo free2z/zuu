@@ -59,6 +59,7 @@ class CreatorMeetingSerializer(serializers.ModelSerializer):
             'last_seen_at',
             'created_at',
             'price_per_minute',
+            'title',
             'e2ee',
             'participant_count',
             'participant_count_as_of',
@@ -76,6 +77,7 @@ class PublicMeetingListSerializer(serializers.ModelSerializer):
     )
     participant_count = serializers.SerializerMethodField()
     participant_count_as_of = serializers.SerializerMethodField()
+    admission_minimum_tuzis = serializers.SerializerMethodField()
 
     def _snapshot(self, obj):
         snapshots = self.context.setdefault('participant_snapshots', {})
@@ -96,6 +98,15 @@ class PublicMeetingListSerializer(serializers.ModelSerializer):
         snapshot = self._snapshot(obj)
         return snapshot['observed_at'] if snapshot else None
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_admission_minimum_tuzis(self, obj):
+        if obj.meeting_type != 'ppv':
+            return None
+        # This is the backend's admission balance threshold, not a debit or
+        # provider authorization. Keep the formula shared with join admission.
+        from .views import ppv_join_threshold
+        return ppv_join_threshold(obj.price_per_minute)
+
     class Meta:
         model = CreatorMeeting
         fields = [
@@ -103,6 +114,8 @@ class PublicMeetingListSerializer(serializers.ModelSerializer):
             'avatar',
             'meeting_type',
             'price_per_minute',
+            'title',
+            'admission_minimum_tuzis',
             'participant_count',
             'participant_count_as_of',
         ]
@@ -138,6 +151,8 @@ class MeetingJoinRequestSerializer(serializers.Serializer):
     """Body of a start/join POST to a public meeting."""
 
     expected_actor_id = ActorIDField(required=False, help_text='Original viewer account ID; required for a first-party paid PPV join under the active economic policy.')
+    title = serializers.CharField(required=False, max_length=255, allow_blank=False, trim_whitespace=True)
+    price_per_minute = serializers.DecimalField(max_digits=6, decimal_places=2, required=False, min_value=0)
     admission_idempotency_key = serializers.UUIDField(
         required=False,
         help_text=(

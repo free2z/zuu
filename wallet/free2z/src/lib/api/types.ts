@@ -367,13 +367,18 @@ export interface Livestream {
   username: string;
   creator: SimpleCreator;
   title: string;
+  /** Authoritative host-supplied room title; empty only for legacy rooms. */
   kind: StreamKind;
   live: boolean;
   /** Authoritative hydrated count, or null while the count is unavailable. */
   participants: number | null;
   participants_as_of?: string | null;
-  /** 2Z price to join (0 for free broadcast). */
+  /** Compatibility alias for the authoritative admission minimum; never a charge. */
   price_tuzis: number;
+  /** Creator's actual PPV rate, in 2Z per minute. */
+  price_per_minute?: string;
+  /** Backend reported minimum balance for PPV admission; not a debit. */
+  admission_minimum_tuzis: number | null;
   thumbnail?: string | null;
   started_at?: string;
   category?: string;
