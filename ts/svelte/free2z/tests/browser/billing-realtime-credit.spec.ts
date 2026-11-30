@@ -1784,10 +1784,12 @@ test("unread metadata retries after a long mixed-version rollout", async ({
     route.fulfill({ status: 401, json: { detail: "Anonymous fixture" } }),
   );
   await page.goto("/search");
-  await expect.poll(() => expiryActorState(page)).toEqual({
-    status: "anonymous",
-    username: null,
-  });
+  await expect
+    .poll(() => expiryActorState(page))
+    .toEqual({
+      status: "anonymous",
+      username: null,
+    });
   let legacyResponse = false;
   let retryReads = 0;
   let validReads = 0;
