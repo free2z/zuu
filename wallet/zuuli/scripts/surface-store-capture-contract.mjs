@@ -31,7 +31,7 @@ export function renderInputs(app) {
     'e2e2z/src-tauri/src', 'e2e2z/src-tauri/Cargo.toml', 'e2e2z/src-tauri/tauri.conf.json',
     'plugins/tauri-plugin-f2zmsg/src', 'plugins/tauri-plugin-f2zmsg/Cargo.toml',
     'plugins/tauri-plugin-f2zmsg/build.rs', 'plugins/tauri-plugin-f2zmsg/internal-directory.conf',
-  ]), 'shared/package.json', 'shared/src'];
+  ]), 'shared/package.json', 'shared/src', 'shared/tailwind-v3-colors.json'];
 }
 export function contractInputs(app) {
   return [`${app}/${CONFIG}`, 'zuuli/package.json', 'zuuli/package-lock.json',
