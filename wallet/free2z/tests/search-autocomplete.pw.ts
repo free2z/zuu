@@ -7,6 +7,11 @@ function globalSearch(page: Page) {
   return page.getByRole("combobox", { name: SEARCH_NAME });
 }
 
+async function openArticleTopicFilter(page: Page) {
+  // Closed <details> keeps the combobox out of the accessibility tree.
+  await page.getByRole("button", { name: /Filter by topic/ }).click();
+}
+
 test("global Search offers mixed keyboard and screen-reader suggestions", async ({
   page,
 }) => {
@@ -134,6 +139,8 @@ test("Articles replaces the topic wall with a quiet removable autocomplete", asy
 
   await expect(page.locator('[aria-label="Filter by tag"]')).toHaveCount(0);
   const input = page.getByRole("combobox", { name: "Filter by topic" });
+  await expect(input).toHaveCount(0);
+  await openArticleTopicFilter(page);
   await expect(input).toBeVisible();
   await expect(input).toHaveAttribute("aria-expanded", "false");
   await expect(
@@ -181,6 +188,7 @@ test("Articles exposes a retryable topic failure instead of misreporting an empt
   });
   await page.goto("/articles");
 
+  await openArticleTopicFilter(page);
   const input = page.getByRole("combobox", { name: "Filter by topic" });
   await input.fill("pri");
   await expect(

@@ -210,5 +210,8 @@ test("installed Core surfaces a mocked participant-token rejection before join",
   });
   expect(attempts).toBe(1);
   expect(failure?.code).toBe("0004");
-  expect(failure?.message).toContain("Unauthorized");
+  // realtimekit 2.1.0 reports an invalid participant token directly. A 401
+  // is no longer wrapped as the older "Unauthorized" string.
+  expect(failure?.message).toContain("Invalid auth token");
+  expect(failure?.message).toContain("invalid, expired, or not yet valid");
 });
