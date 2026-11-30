@@ -512,6 +512,8 @@ export interface KycProfile {
   is_us: boolean | null;
   is_individual: boolean | null;
   application_status: KycApplicationStatus;
+  tax_form_classification: KycTaxFormKind | "";
+  tax_form_version: number;
 }
 
 /** Fields the applicant sets in the "basic info" step — POST /api/kyc/user-profile. */
@@ -540,6 +542,12 @@ export interface KycTaxFormFile {
 /** POST /api/kyc/upload-tax-form (multipart, field `file`) response. */
 export interface KycTaxFormUploadResult {
   file_url: string;
+  tax_form_version: number;
+}
+
+export interface KycTaxFormPrecondition {
+  tax_form_version: number;
+  tax_form_classification: KycTaxFormKind;
 }
 
 /** GET/POST /api/kyc/tax-form-signature. */
