@@ -6273,7 +6273,7 @@ export type AuthSocialMobileCallbackRetrieveParams = {
 };
 
 export type AuthZcashUsernameAvailableRetrieveParams = {
-username: string;
+  username: string;
 };
 
 export type CommentsListParams = {

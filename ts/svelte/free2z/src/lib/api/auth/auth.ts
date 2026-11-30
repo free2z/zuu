@@ -1441,14 +1441,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AuthZcashLoginCreateMutationError = ZcashAuthError | ZcashConflict
     export type AuthZcashLoginCreateMutationVariables = {data: ZcashLoginRequest}
 
-    /**
- * POST {address, challenge, signature, pubkey?, otp_token?} -> knox token.
- *
- * If the request carries a valid knox token (authenticated Creator),
- * the verified address is linked to THAT account (associate flow)
- * instead of creating a new one. An existing Creator's active TOTP is
- * required for both login and association before a token is minted.
- */
+    /** A verified address logs in or creates an account, or links to the authenticated account. Existing accounts require their active TOTP. A username choice or refusal consumes the signed challenge; obtain and sign a fresh challenge before retrying. Returning identities keep their username. */
 export const createAuthZcashLoginCreate = <TError = ZcashAuthError | ZcashConflict,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof authZcashLoginCreate>>, TError,AuthZcashLoginCreateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
@@ -1507,7 +1500,7 @@ export type AuthZcashUsernameAvailableRetrieveQueryResult = NonNullable<Awaited<
 export type AuthZcashUsernameAvailableRetrieveQueryError = ZcashAuthError
 
 
-
+/** Anonymous, throttled, no-store advisory check. Availability is not a reservation; creation validates again. */
 export function createAuthZcashUsernameAvailableRetrieve<TData = Awaited<ReturnType<typeof authZcashUsernameAvailableRetrieve>>, TError = ZcashAuthError>(
  params: AuthZcashUsernameAvailableRetrieveParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof authZcashUsernameAvailableRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
