@@ -22,6 +22,19 @@
     "tryAgain": "Try again."
   },
   "creator": {
+    "follow": {
+      "action": "Follow",
+      "actionAccessible": "Follow {name}",
+      "following": "Following",
+      "unfollow": "Unfollow {name}",
+      "retry": "Retry follow status",
+      "unavailable": "Membership price unavailable",
+      "readError": "Could not read follow status. Retry to check it.",
+      "mutationError": "Could not update your free follow. Check your connection before trying again.",
+      "unknown": "We couldn't confirm whether your free follow change was applied. Check follow status before trying again.",
+      "success": "You're following {name}. This free follow does not start a paid membership or renewal.",
+      "unfollowSuccess": "You unfollowed {name}. This free follow does not change any paid membership or renewal."
+    },
     "chat": {
       "trigger": "Start encrypted chat",
       "triggerAccessible": "Start encrypted chat with @{username}",
@@ -138,6 +151,17 @@
     "title": "Add 2Zs"
   },
   "live": {
+    "balanceRefreshed": "Balance refreshed from your account. PPV settlement can take a little time to post.",
+    "balanceRefreshPending": "You left the stream. Balance refresh failed; PPV settlement may still be processing.",
+    "joinTicketIssued": "Join accepted. Metered PPV settlement is processed after the provider reports you left.",
+    "ppv": {
+      "rate": "Rate",
+      "rateUnit": "2Z / minute",
+      "join": "Join (minimum balance {reserve})",
+      "confirm": "Joining checks a minimum balance of {minimum}; it does not debit that amount. Actual metered usage is settled after the provider reports you left, which may be delayed.",
+      "minimumBalance": "Minimum balance to join",
+      "confirmButton": "Join stream"
+    },
     "failure": {
       "endedRoom": "This stream has ended or is no longer accepting viewers.",
       "expiredTicket": "The join ticket expired before the connection started. Try again.",

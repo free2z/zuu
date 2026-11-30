@@ -62,6 +62,7 @@ import {
   mockComments,
   mockCreatePersonality,
   mockCreatorDetail,
+  mockCreatorFollow,
   mockCreators,
   mockDeletePersonality,
   mockKycIdentityDocuments,
@@ -92,6 +93,7 @@ import type {
   CommentInput,
   CommentVote,
   CreatorDetail,
+  CreatorFollowState,
   CreatorPagesPage,
   DyteJoinTicket,
   KycIdentityDocType,
@@ -223,12 +225,14 @@ interface RawZPage {
   get_url?: string;
 }
 interface RawDyteMeeting {
+  title?: string;
   id: number;
   creator: RawCreator;
   meeting_id: string;
   meeting_type: unknown;
   live_now: boolean;
   price_per_minute?: unknown;
+  admission_minimum_tuzis?: unknown;
 }
 
 // ─── Mappers ────────────────────────────────────────────────────────────────
@@ -240,8 +244,45 @@ function parsePrice(v: string | null | undefined): number | null {
   return Number.isFinite(n) ? Math.round(n) : null;
 }
 
+/** Creator profiles treat absent/null as free, but preserve malformed wire prices as invalid. */
+export function parseCreatorMembershipPrice(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return Math.round(value);
+  }
+  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value)) {
+    return Number.NaN;
+  }
+  const price = Number(value);
+  return Number.isFinite(price) ? Math.round(price) : Number.NaN;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseCreatorFollowState(
+  value: unknown,
+  expectedUsername: string,
+): CreatorFollowState {
+  if (
+    !isRecord(value) ||
+    typeof value.username !== "string" ||
+    value.username.toLowerCase() !== expectedUsername.toLowerCase() ||
+    typeof value.following !== "boolean" ||
+    !Number.isSafeInteger(value.follower_count) ||
+    Number(value.follower_count) < 0 ||
+    !Number.isSafeInteger(value.following_count) ||
+    Number(value.following_count) < 0
+  ) {
+    throw new Error("Malformed creator follow response.");
+  }
+  return {
+    username: value.username,
+    following: value.following,
+    follower_count: value.follower_count as number,
+    following_count: value.following_count as number,
+  };
 }
 
 function parseDecimalString(value: unknown, field: string): string {
@@ -453,7 +494,7 @@ function mapCreatorDetail(c: RawCreator): CreatorDetail {
     // the creator screen can fall back to a live-status probe only when the
     // payload genuinely can't tell it.
     is_live: c.is_live,
-    member_price: parsePrice(c.member_price),
+    member_price: parseCreatorMembershipPrice(c.member_price),
     zpages: typeof c.zpages === "number" ? c.zpages : 0,
     total: c.total != null ? Math.round(Number(c.total)) || 0 : 0,
     p2paddr: c.p2paddr ?? null,
@@ -730,22 +771,45 @@ export function ppvPrice(pricePerMinute: unknown): number {
 function mapLivestream(m: RawDyteMeeting): Livestream {
   const kind = streamKindFromType(m.meeting_type);
   const creator = mapCreator(m.creator);
+  const rate = kind === "ppv" ? parsePpvRate(m.price_per_minute) : undefined;
+  const admissionMinimum =
+    kind === "ppv" ? parseAdmissionMinimum(m.admission_minimum_tuzis) : null;
   return {
     id: String(m.id),
     meetingId: m.meeting_id,
     username: m.creator.username,
     creator,
-    title: `${creator.display_name} is live`,
+    title: m.title?.trim() || `${creator.display_name} is live`,
     kind,
     live: !!m.live_now,
     // The public meeting listing does not carry an authoritative count. #265
     // will hydrate one; until then the only truthful client value is unknown.
     participants: null,
-    price_tuzis: kind === "ppv" ? ppvPrice(m.price_per_minute) : 0,
+    price_tuzis: admissionMinimum ?? 0,
+    ...(rate !== undefined ? { price_per_minute: rate } : {}),
+    admission_minimum_tuzis: admissionMinimum,
     thumbnail: creator.image ?? null,
     started_at: undefined,
     category: undefined,
   };
+}
+
+function parsePpvRate(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    !/^\d{1,4}\.\d{2}$/.test(value) ||
+    Number(value) <= 0
+  ) {
+    throw new LivestreamPriceContractError();
+  }
+  return value;
+}
+
+function parseAdmissionMinimum(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    throw new LivestreamPriceContractError();
+  }
+  return value;
 }
 
 function inferProvider(model: string): AIModel["provider"] {
@@ -1948,7 +2012,18 @@ export const live = {
   },
 
   /** Creator starts/ensures their stream and receives its host ticket. */
-  async start(kind: StreamKind, pricePerMinute?: number): Promise<LiveStartResult> {
+  async start(
+    kind: StreamKind,
+    priceOrMetadata?: number | { title?: string; pricePerMinute?: number | string },
+  ): Promise<LiveStartResult> {
+    const metadata =
+      typeof priceOrMetadata === "object" && priceOrMetadata !== null
+        ? priceOrMetadata
+        : undefined;
+    const rawPrice =
+      typeof priceOrMetadata === "number" ? priceOrMetadata : metadata?.pricePerMinute;
+    const pricePerMinute = typeof rawPrice === "string" ? Number(rawPrice) : rawPrice;
+    const title = metadata?.title?.trim();
     const meetingType = typeFromStreamKind(kind);
     if (kind === "ppv" && (!Number.isSafeInteger(pricePerMinute) || !pricePerMinute ||
       pricePerMinute < 1 || pricePerMinute > MAX_PPV_PRICE_TUZIS))
@@ -1995,6 +2070,7 @@ export const live = {
         `/api/dyte/${encodeURIComponent(me.username)}/${meetingType}`,
         { method: "POST", authToken: originalAuth.token, signal: controller.signal,
           body: { role: "host", host_session: hostSeat.session, expected_actor_id: me.id,
+            ...(title ? { title } : {}),
             ...(kind === "ppv" ? { price_per_minute: `${pricePerMinute}.00` } : {}) } },
       );
       if (!isCurrentHostSeat(hostSeat) || r.host_session !== hostSeat.session)
@@ -2030,6 +2106,8 @@ export const live = {
       expectedMeetingId?: string;
       expectedEnvironmentId?: string;
       previousAuthToken?: string;
+      expectedActorId?: number;
+      admissionIdempotencyKey?: string;
     } = {},
   ): Promise<DyteJoinTicket> {
     const meetingType = typeFromStreamKind(kind);
@@ -2058,7 +2136,26 @@ export const live = {
     try {
       const r = await request<unknown>(path, {
         method: "POST",
-        ...(kind !== "private" ? { body: { role: "viewer" } } : {}),
+        ...(kind !== "private"
+          ? {
+              body: {
+                role: "viewer",
+                ...(kind === "ppv" && as === "participant"
+                  ? {
+                      ...(constraints.expectedActorId !== undefined
+                        ? { expected_actor_id: constraints.expectedActorId }
+                        : {}),
+                      ...(constraints.admissionIdempotencyKey
+                        ? {
+                            admission_idempotency_key:
+                              constraints.admissionIdempotencyKey,
+                          }
+                        : {}),
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       });
       return parseJoinTicketResponse(r, {
         as,
@@ -2358,6 +2455,30 @@ export const tuzi = {
         cache: "no-store",
       }),
     );
+  },
+
+  /** Read or change the independent, unpaid creator-follow relationship. */
+  async creatorFollow(
+    username: string,
+    action: "state" | "follow" | "unfollow" = "state",
+  ): Promise<CreatorFollowState> {
+    if (useMock()) {
+      await delay(100);
+      const following = mockCreatorFollow(mockUser.username, username, action);
+      return {
+        username,
+        following,
+        follower_count: 0,
+        following_count: 0,
+      };
+    }
+    const method =
+      action === "state" ? "GET" : action === "follow" ? "PUT" : "DELETE";
+    const response = await request<unknown>(
+      `/api/creator/${encodeURIComponent(username)}/follow/`,
+      { method, cache: "no-store" },
+    );
+    return parseCreatorFollowState(response, username);
   },
 
   /**
