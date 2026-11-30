@@ -525,7 +525,9 @@ test("native fixture permits exact empty reads and refuses all other bridge auth
   runInNewContext(`(${installVaultNativeFixture.toString()})({fixture, action: "wallet-send"})`, { window, fixture, structuredClone });
   const invoke = window.__TAURI_INTERNALS__.invoke;
   assert.deepEqual(await invoke("plugin:zcash|get_wallet_status"), fixture.status);
-  assert.deepEqual(await invoke("tor_status"), { enabled: false, suspended: false, epoch: 0, state: "direct" });
+  // The fixture runs in a vm realm. Compare a structured clone so the
+  // assertion checks the snapshot values, not the foreign prototype.
+  assert.deepEqual(structuredClone(await invoke("tor_status")), { enabled: false, suspended: false, epoch: 0, state: "direct" });
   await assert.rejects(() => invoke("tor_set", { enabled: true }), /refused/);
   assert.equal(await invoke("plugin:zcash|get_pending_send"), null);
   await assert.rejects(() => invoke("plugin:zcash|start_sync"), /unavailable/);
