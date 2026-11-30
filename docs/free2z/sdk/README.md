@@ -31,14 +31,18 @@ Tagged releases and the gateway compatibility matrix are in
 [RELEASES.md](./RELEASES.md). Package maintainers can use the
 [release verification guide](./RELEASING.md).
 The preview, mock flows, implementation work, proposals, and live prerequisites
-are identified separately below and in the linked guides.
+are identified separately below and in the linked guides. Implemented
+source/package checks are separate from pending registry publication and
+live-platform acceptance. Current-source TypeScript signatures and examples
+are in [REFERENCE.md](./REFERENCE.md) (D3); credential boundaries and recovery
+operations are in [SECURITY.md](./SECURITY.md) (D4).
 
 ## The three capabilities
 
 1. **Sign users in to Free2Z.** Free2Z is an OAuth 2.0 / OpenID Connect
    identity provider. An app gets a short-lived, scoped access token and a
    stable user identity; it never sees a password, a passkey or a linked
-   provider's credential. Users may link Google, GitHub, Apple, X, passkeys
+   provider's credential. Users may link configured Google, GitHub, X and web-only Apple providers, passkeys
    and Zcash to one account, and the app does not need to know which one they
    used. → [`spec/oidc.md`](./spec/oidc.md)
 2. **Show 2Z, and send users to Free2Z to get more.** An app reads the
@@ -70,6 +74,12 @@ are identified separately below and in the linked guides.
    ([`spec/metering.md`](./spec/metering.md#23-splits) §2.3).
    → [`spec/chat-api.md`](./spec/chat-api.md), [`spec/metering.md`](./spec/metering.md), and for function
    calling [`TOOLS.md`](./TOOLS.md)
+
+Apple requires server credentials and a registered HTTPS web callback; native
+loopback/mobile social login does not advertise Apple. Email is optional and
+never the Apple account key. Mobile Google remains disabled until signed-device
+verification and provider-console setup are recorded separately. See the
+[provider setup and availability contract](../app-suite/release/ZUULI-MOBILE-OAUTH.md#apple-web-sign-in-issue-1301).
 
 ## 2Z, in one paragraph
 
@@ -141,8 +151,8 @@ binaries are AGPL.
 | `wallet/plugins/tauri-plugin-f2z` | `tauri-plugin-f2z` (crates.io) + `@free2z/tauri-plugin-f2z-api` (npm) | Tauri 2 plugin (`tauri = "2"`, from 2.5 up; peer `@tauri-apps/api ^2.5`). Tokens stay in Rust; JavaScript never sees them | MIT |
 | `ts/free2z/sdk` | `@free2z/sdk` (npm) | Framework-agnostic TypeScript client. `FetchTransport` for the web, explicit `NativeTransport(nativeBridge)` inside a Tauri webview; same API on both (pre-release source preview) | MIT |
 | `ts/free2z/sdk-ui` | `@free2z/sdk-ui` (npm, later) | Web components `<f2z-sign-in>`, `<f2z-balance>` and a "get 2Z on Free2Z" link | MIT |
-| `wallet/examples/free2z/hello-ai` | — | The reference Tauri app (planned, not in the tree yet): sign in, show the balance and the Free2Z billing link, stream a chat | — |
-| `docs/free2z/sdk/` | — | This contract (D1), later the guides (D2), reference (D3) and security/operations notes (D4) | — |
+| `wallet/examples/free2z/hello-ai` | — | Package-consuming browser app and reusable Tauri frontend: sign-in, balance, billing, chat, cancel and receipt recovery; native host/device setup is separate | — |
+| `docs/free2z/sdk/` | — | Wire contracts (D1), quickstart/integration guides (D2), TypeScript reference (D3) and security/operations notes (D4) | — |
 | `docs/free2z/ai-gateway/` | — | The gateway's architecture decision records | — |
 
 Supported releases use **published packages** from crates.io and npm, never
@@ -200,6 +210,8 @@ Consequences that follow directly:
 
 | Document | Who needs it |
 |---|---|
+| [`REFERENCE.md`](./REFERENCE.md) | Current-source TypeScript API, tagged-version differences and legacy API removal plan |
+| [`SECURITY.md`](./SECURITY.md) | Credential boundaries, operation journals, settlement and independent release evidence |
 | [`QUICKSTART.md`](./QUICKSTART.md) | Everyone, first. A complete first app (TS and Rust), the recovery UX for balance and budget refusals, sessions and multiple accounts |
 | [`spec/oidc.md`](./spec/oidc.md) | Everyone. Registration, redirect rules, PKCE, tokens and claims, refresh rotation, revocation, step-up |
 | [`spec/chat-api.md`](./spec/chat-api.md) | Anyone calling or implementing the gateway. `POST /v1/chat` and the full SSE grammar with examples |

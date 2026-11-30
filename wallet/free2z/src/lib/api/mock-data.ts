@@ -389,6 +389,7 @@ export const mockLivestreams: Livestream[] = [
     live: true,
     participants: 214,
     price_tuzis: 0,
+    admission_minimum_tuzis: null,
     thumbnail: null,
     started_at: new Date(Date.now() - 42 * 60000).toISOString(),
     category: "Technology",
@@ -404,6 +405,8 @@ export const mockLivestreams: Livestream[] = [
     // Count hydration can be unavailable independently of live status.
     participants: null,
     price_tuzis: 250,
+    price_per_minute: "7.83",
+    admission_minimum_tuzis: 250,
     thumbnail: null,
     started_at: new Date(Date.now() - 12 * 60000).toISOString(),
     category: "Education",
@@ -418,6 +421,7 @@ export const mockLivestreams: Livestream[] = [
     live: true,
     participants: 91,
     price_tuzis: 0,
+    admission_minimum_tuzis: null,
     thumbnail: null,
     started_at: new Date(Date.now() - 5 * 60000).toISOString(),
     category: "Zcash",
@@ -432,6 +436,7 @@ export const mockLivestreams: Livestream[] = [
     live: false,
     participants: 0,
     price_tuzis: 0,
+    admission_minimum_tuzis: null,
     thumbnail: null,
     category: "Community",
   },
@@ -766,6 +771,75 @@ export const mockSubscriptions: Subscription[] = [
   },
 ];
 
+/** Mock CreatorFollow rows are scoped to the signed-in viewer and persist across reloads. */
+let mockCreatorFollows: Map<string, Set<string>> | null = null;
+
+function creatorFollowsByViewer(): Map<string, Set<string>> {
+  if (mockCreatorFollows) return mockCreatorFollows;
+  let stored: unknown;
+  try {
+    stored =
+      typeof window === "undefined"
+        ? null
+        : JSON.parse(
+            window.localStorage.getItem("free2z.mock.creator-follows") ??
+              "null",
+          );
+  } catch {
+    stored = null;
+  }
+  mockCreatorFollows = new Map();
+  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
+    for (const [viewer, targets] of Object.entries(stored)) {
+      if (Array.isArray(targets)) {
+        mockCreatorFollows.set(
+          viewer.toLowerCase(),
+          new Set(
+            targets
+              .filter((value): value is string => typeof value === "string")
+              .map((value) => value.toLowerCase()),
+          ),
+        );
+      }
+    }
+  }
+  return mockCreatorFollows;
+}
+
+export function mockCreatorFollow(
+  viewerUsername: string,
+  username: string,
+  action: "state" | "follow" | "unfollow",
+): boolean {
+  const viewer = viewerUsername.toLowerCase();
+  const target = username.toLowerCase();
+  const followsByViewer = creatorFollowsByViewer();
+  const follows = followsByViewer.get(viewer) ?? new Set<string>();
+  if (action === "follow") follows.add(target);
+  if (action === "unfollow") follows.delete(target);
+  if (action !== "state") followsByViewer.set(viewer, follows);
+  if (action !== "state") {
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(
+          "free2z.mock.creator-follows",
+          JSON.stringify(
+            Object.fromEntries(
+              [...followsByViewer].map(([owner, targets]) => [
+                owner,
+                [...targets],
+              ]),
+            ),
+          ),
+        );
+      }
+    } catch {
+      /* The real backend remains authoritative outside mock mode. */
+    }
+  }
+  return follows.has(target);
+}
+
 /**
  * Mock `tuzi.subscribe(username)`. Mirrors `CreatorSubscribeView.post`:
  * get-or-create a `Subscription` for (star, fan) and extend it 30 days from
@@ -1005,6 +1079,8 @@ export function mockCreatorDetail(username: string): CreatorDetail {
 export const mockKycProfile: KycProfile = {
   is_us: null,
   is_individual: null,
+  tax_form_classification: "",
+  tax_form_version: 0,
   application_status: "NEW",
 };
 
