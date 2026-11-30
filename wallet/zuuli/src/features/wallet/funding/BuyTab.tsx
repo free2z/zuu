@@ -282,13 +282,16 @@ function DemoBuyTab() {
         return;
       }
       await openCardCheckout(order.url);
-    } catch {
+    } catch (error) {
       toast.error(
         translate(MESSAGE_KEYS.featuresWalletFundingCardCheckoutCouldnTOpenCheckout),
         {
-          description: translate(
-            MESSAGE_KEYS.featuresWalletFundingBuyTabRetryOriginalPurchase,
-          ),
+          description:
+            error instanceof Error
+              ? error.message
+              : translate(
+                  MESSAGE_KEYS.featuresWalletFundingBuyTabRetryOriginalPurchase,
+                ),
         },
       );
     } finally {
