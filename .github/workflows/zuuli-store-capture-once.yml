@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/zuuli-store-capture-once.yml
+      - wallet/zuuli/store/capture.json
   workflow_dispatch: {}
 permissions:
   contents: read

@@ -287,7 +287,7 @@ const UNGATED_WORKFLOWS = new Map([
   ],
   [
     ".github/workflows/zuuli-store-capture-once.yml",
-    "One Linux run of the pinned store-capture image, path-filtered to this workflow file. " +
+    "One Linux run of the pinned store-capture image, path-filtered to this workflow and the vault capture config. " +
       "It writes candidate screenshots as an artifact and does not publish them. The required " +
       "zuuli frontend gate still validates the committed capture record.",
   ],
