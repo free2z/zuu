@@ -22,6 +22,7 @@ tauri-build = { version = "2", features = [] }
 f2z-diagnostics = { path = "../../../rs/crates/f2z-diagnostics", version = "0.1.0" }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+tauri-plugin-notify = { path = "../../plugins/tauri-plugin-notify" }
 tauri-plugin-dialog = "2"
 tauri-plugin-deep-link = "2.4.9"
 # Native HTTP client used by the frontend (@tauri-apps/plugin-http) to reach the

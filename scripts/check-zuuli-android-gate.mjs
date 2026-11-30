@@ -29,7 +29,7 @@ const cacheKey = `zuuli-plugin-android-armv7-ndk${ndk}-api29`;
 // cannot bypass the independent executable selector and required-job controls.
 // Re-derived after #1556 adds rs/crates/f2z-diagnostics/* to the selector.
 const changeDetectorDigest =
-  "054704f3babe5f5f02b2db485449cff15fa8005824a34b2c60afa5091c526bd3";
+  "70cd646dda9cb6ec4fb987eb4a0f39dad6d1635dac2ea6e8097d84f051ac83bf";
 const toolchainEnvDigest =
   "403f59c58bca0a37b98a3bb0ea0ae7f1c289b3531d6e1eec8496643866ee2013";
 const requiredMessagingSelector = "wallet/zuuli/*";
@@ -251,6 +251,7 @@ function check(
     "          set -euo pipefail",
     "          source wallet/zuuli/scripts/android-toolchain-env.sh",
     `          cargo check --locked --target ${target} --manifest-path wallet/plugins/tauri-plugin-zcash/Cargo.toml`,
+    `          cargo check --locked --target ${target} --manifest-path wallet/plugins/tauri-plugin-notify/Cargo.toml`,
   ].join("\n");
   const typecheckStep = namedStep(android, "Type-check the shared plugin on 32-bit Android");
   if (typecheckStep !== expectedTypecheckStep) {

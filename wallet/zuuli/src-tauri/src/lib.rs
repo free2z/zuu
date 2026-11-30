@@ -5,6 +5,7 @@ mod directory_publish;
 pub mod intent;
 mod messaging;
 mod oauth;
+mod payment_notifications;
 mod session;
 
 fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
@@ -50,6 +51,7 @@ pub fn run() {
     let installed = f2z_diagnostics::install(std::sync::Arc::clone(&diagnostics)).is_ok();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notify::init())
         // Native payment confirmation is intentionally available only to Rust.
         // No dialog permission is granted to the privileged webview.
         .plugin(tauri_plugin_dialog::init())
@@ -161,6 +163,7 @@ pub fn run() {
             }
             app.manage(NativeDiagnostics(installed.then_some(diagnostics)));
             bridge::install(app.handle());
+            payment_notifications::install(app.handle());
             Ok(())
         })
         .run(app_context())
