@@ -61,7 +61,7 @@ test("copy uses the complete stable minimal block and announces completion", asy
     origin: new URL(page.url()).origin,
   });
   await page.getByRole("button", { name: "Copy build info" }).click();
-  await expect(page.getByRole("status")).toHaveText("Build info copied.");
+  await expect(page.locator("[data-about-build-card]").getByRole("status")).toHaveText("Build info copied.");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   // Middle, tail-weighted truncation (see #829) — reuses truncateAddress's
   // default 8-head/10-tail split rather than a head-only prefix.
@@ -105,7 +105,7 @@ test.describe("pseudo-expanded shipping locale", () => {
       origin: new URL(page.url()).origin,
     });
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("status")).toHaveText(
+    await expect(page.locator("[data-about-build-card]").getByRole("status")).toHaveText(
       PSEUDO_ABOUT_MESSAGES.copySuccess,
     );
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
