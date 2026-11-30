@@ -182,7 +182,7 @@ jobs:
   android-sign-upload:
     environment: zuuli-app-stores
     steps:
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           java-version: "21.0.12"
       - name: Verify pinned Android signing JVM
@@ -984,7 +984,7 @@ const androidProtectedMutations = [
   [
     "unpinned protected signing JVM",
     (source) => source.replace(
-      bootstrapStep + "      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n",
+      bootstrapStep + "      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0\n",
       bootstrapStep + "      - uses: actions/setup-java@main\n",
     ),
   ],
