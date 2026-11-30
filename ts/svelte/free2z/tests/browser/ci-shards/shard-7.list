@@ -39,3 +39,5 @@ zpage-hero.spec.ts › cover frames keep the whole artwork and pad the column at
 crawler-null-urls.spec.ts › article: present optional data, SSR through delayed hydration
 crawler-null-urls.spec.ts › conversation: present optional data, SSR through delayed hydration
 crawler-null-urls.spec.ts › detector controls: resolved boundary, transient attributes and actual network
+producer-v1.spec.ts
+producer-lifecycle.spec.ts
