@@ -56,7 +56,9 @@ test("a fifth simultaneous share stays off the four-share grid", () => {
     screenShareTracks: { video: track },
   }));
   assert.deepEqual(
-    limitScreenShares(collectScreenShares(participants), 4).map((item) => item.id),
+    limitScreenShares(collectScreenShares(participants), 4).map(
+      (item) => item.id,
+    ),
     ["a", "b", "c", "d"],
   );
 });

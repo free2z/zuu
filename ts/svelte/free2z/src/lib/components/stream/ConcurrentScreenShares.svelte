@@ -39,7 +39,10 @@
   function refresh() {
     if (disposed) return;
     revision += 1;
-    const all = limitScreenShares(collectScreenShares(participants()), MAX_SHARES);
+    const all = limitScreenShares(
+      collectScreenShares(participants()),
+      MAX_SHARES,
+    );
     shares = all;
     if (!all.some((share) => share.id === selectedId))
       selectedId = all[0]?.id ?? "";
@@ -225,8 +228,9 @@
           ></rtk-screenshare-view>
           <span
             class="absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 text-sm text-white"
-            >{share.label}</span
           >
+            {share.label}
+          </span>
         </div>
       {/each}
     </div>
