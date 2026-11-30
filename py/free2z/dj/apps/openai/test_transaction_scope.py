@@ -633,9 +633,13 @@ def test_every_view_opted_out_of_request_atomicity_is_inventoried():
         # Zcash admission is Redis-first and must reject a full bucket, cache
         # outage, or oversized body without first acquiring a Cloud SQL
         # connection. Challenge issuance performs no DB work; login owns an
-        # explicit inner claim + provisioning + token transaction.
+        # explicit inner claim + provisioning + token transaction. Username
+        # availability is the same public admission class: a throttled GET
+        # that reads after admission and must not open a request-wide
+        # transaction for an anonymous poll.
         "dj.apps.zauth.views.ZcashChallengeView",
         "dj.apps.zauth.views.ZcashLoginView",
+        "dj.apps.zauth.views.UsernameAvailabilityView",
         # Same reason as the two tuzis routes below: the paid AI translation
         # purchase ( P8) claims its idempotency key BEFORE the debit, and
         # that claim only blocks a concurrent duplicate if it is committed by
@@ -718,6 +722,8 @@ def test_every_view_opted_out_of_request_atomicity_is_inventoried():
             "api/auth/zcash/challenge/") in opted_out
     assert ("dj.apps.zauth.views.ZcashLoginView",
             "api/auth/zcash/login/") in opted_out
+    assert ("dj.apps.zauth.views.UsernameAvailabilityView",
+            "api/auth/zcash/username-available/") in opted_out
     assert ("dj.apps.ztripe.views.stripe_webhook",
             "api/stripe/webhook/") in opted_out
 

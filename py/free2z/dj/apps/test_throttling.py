@@ -1074,6 +1074,10 @@ ANON_SCOPE_INVENTORY = {
     # prefix rejection, no global bucket, and independent scopes are in zauth.
     "dj.apps.zauth.views.ZcashChallengeView": {"atomic-zcash-challenge"},
     "dj.apps.zauth.views.ZcashLoginView": {"atomic-zcash-login"},
+    # Username availability is a public GET fired while someone types. It is
+    # not a credential spend, so it uses the polling bucket rather than the
+    # atomic Zcash challenge or login buckets. Creation still validates.
+    "dj.apps.zauth.views.UsernameAvailabilityView": {"anon-poll"},
 
     # -- brute: its own per-second pacer, predates the split --------------
     # UserRateThrottle subclass, so it IS IP-keyed for anonymous callers.
