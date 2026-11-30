@@ -909,6 +909,34 @@ def _historical_private_recording_meeting(meeting_id, session_id=None):
     return None
 
 
+def _historical_producer_projection(meeting_id):
+    """Keep delayed fees/uploads on the original public broadcast owner.
+
+    Only v1 generations or their durable legacy-retirement receipts qualify.
+    The reusable row must still have the same owner and public/free tier;
+    this routing grants no lifecycle or admission authority.
+    """
+    from .models import ProducerStream, ProducerOperation
+    stream = ProducerStream.objects.filter(room_id=meeting_id).first()
+    if stream:
+        cm = stream.meeting
+        owner_id = stream.creator_id
+    else:
+        receipt = ProviderRoomCleanup.objects.filter(
+            provider_meeting_id=str(meeting_id), meeting_type=BROADCAST,
+        ).first()
+        if receipt is None or not ProducerOperation.objects.filter(
+            result__action='provision', result__retired_room_id=receipt.pk,
+            creator_id=receipt.creator_id,
+        ).exists():
+            return None
+        cm = receipt.creator_meeting
+        owner_id = receipt.creator_id
+    if cm and cm.creator_id == owner_id and cm.meeting_type == BROADCAST and cm.is_public:
+        return cm
+    return None
+
+
 def recording_delivery_business_key(meeting_id, recording) -> str:
     """Deduplicate one usable URL delivery without suppressing a refresh.
 
@@ -1052,8 +1080,25 @@ def webhook(request: HttpRequest):
         )
         return Response(status=status.HTTP_400_BAD_REQUEST)
 
+    if event_data.event == 'meeting.participantLeft' and isinstance(event_data.participant.customParticipantId, str) and event_data.participant.customParticipantId.startswith('producer:'):
+        # This reserved provider namespace is never issued to a viewer. Bind
+        # it to the durable host grant and historical room before exempting a
+        # creator's own connection from platform fees, even after rename/end.
+        from .models import ProducerOperation
+        try:
+            grant_key = uuid.UUID(event_data.participant.customParticipantId[9:])
+        except ValueError:
+            return Response({'code': 'producer_identity_unresolved'}, status=503)
+        if not ProducerOperation.objects.filter(key=grant_key,
+                stream__room_id=event_data.meeting.id,
+                result__action__in=['refresh', 'takeover']).exists():
+            return Response({'code': 'producer_identity_unresolved'}, status=503)
+        return HttpResponse('OK')
+
     cm = CreatorMeeting.objects.filter(
         meeting_id=str(event_data.meeting.id)).first()
+    if cm is None and event_data.event in ('meeting.participantLeft', 'recording.statusUpdate'):
+        cm = _historical_producer_projection(event_data.meeting.id)
     if cm is None and event_data.event == 'recording.statusUpdate':
         cm = _historical_private_recording_meeting(
             event_data.meeting.id, getattr(event_data.meeting, 'sessionId', None),
@@ -1264,6 +1309,29 @@ def _acknowledge_unresolved_meeting(
     return HttpResponse("OK")
 
 
+def _producer_owns_room(meeting_id):
+    """True when this provider room belongs to a versioned producer stream."""
+    from .models import ProducerStream
+    try:
+        room_id = uuid.UUID(str(meeting_id))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return ProducerStream.objects.filter(room_id=room_id).exists()
+
+
+def _callback_projection(cm, meeting_id, **fields):
+    """Skip live_now and lifecycle_state when a producer stream owns the room.
+
+    Publish is the only producer write that may list the room. Session ordering
+    and viewer billing still run.
+    """
+    if _producer_owns_room(meeting_id):
+        return []
+    for name, value in fields.items():
+        setattr(cm, name, value)
+    return list(fields)
+
+
 @transaction.atomic
 def _observe_provider_session(*, event_data, cm):
     """Order signed room observations independently of participant billing.
@@ -1299,11 +1367,11 @@ def _observe_provider_session(*, event_data, cm):
             # that time as a high-water mark with explicitly unknown identity;
             # neither session's duplicate callbacks can reopen admission.
             cm.provider_session_id = None
-            cm.live_now = False
-            cm.lifecycle_state = LIFECYCLE_OFFLINE
             clear_host_presence(cm)
-            cm.save(update_fields=['provider_session_id', 'live_now',
-                'lifecycle_state', *HOST_PRESENCE_FIELDS])
+            cm.save(update_fields=['provider_session_id',
+                *_callback_projection(cm, incoming.id, live_now=False,
+                    lifecycle_state=LIFECYCLE_OFFLINE),
+                *HOST_PRESENCE_FIELDS])
             return
     elif current_id is not None:
         # A legacy UUID without its start time cannot order a different one.
@@ -1312,15 +1380,16 @@ def _observe_provider_session(*, event_data, cm):
     cm.provider_session_started_at = incoming.startedAt
     clear_host_presence(cm)
     ended = event_data.event == 'meeting.ended'
-    cm.live_now = not ended
-    cm.lifecycle_state = (LIFECYCLE_STARTING
-        if not ended and cm.host_session_id is not None else LIFECYCLE_OFFLINE)
+    projection = _callback_projection(
+        cm, incoming.id, live_now=not ended,
+        lifecycle_state=(LIFECYCLE_STARTING
+            if not ended and cm.host_session_id is not None else LIFECYCLE_OFFLINE),
+    )
     cm.zero_probe_since = None
     if not ended:
         cm.last_seen_at = timezone.now()
     cm.save(update_fields=['provider_session_id', 'provider_session_started_at',
-        'live_now', 'lifecycle_state', 'zero_probe_since', 'last_seen_at',
-        *HOST_PRESENCE_FIELDS])
+        *projection, 'zero_probe_since', 'last_seen_at', *HOST_PRESENCE_FIELDS])
 
 
 def _record_host_departure(cm, event_data, identity):
@@ -1341,10 +1410,14 @@ def _record_host_departure(cm, event_data, identity):
             session_started_at=event_data.meeting.startedAt) == PresenceUpdate.IGNORED:
         return
     if not cm.live_now:
-        cm.lifecycle_state = LIFECYCLE_OFFLINE
+        lifecycle_state = LIFECYCLE_OFFLINE
     elif cm.lifecycle_state != LIFECYCLE_OFFLINE:
-        cm.lifecycle_state = LIFECYCLE_STARTING
-    cm.save(update_fields=['lifecycle_state', *HOST_PRESENCE_FIELDS])
+        lifecycle_state = LIFECYCLE_STARTING
+    else:
+        lifecycle_state = cm.lifecycle_state
+    projection = _callback_projection(
+        cm, cm.meeting_id, lifecycle_state=lifecycle_state)
+    cm.save(update_fields=[*projection, *HOST_PRESENCE_FIELDS])
 
 
 @transaction.atomic
@@ -1379,6 +1452,11 @@ def _observe_bound_host_departure(cm, event_data):
 @transaction.atomic
 def _process_webhook_event(*, event_data, cm, provider_event_id, payload, identity=None):
     """Apply one validated delivery atomically with its unique claim."""
+    from .models import ProducerStream
+    # Only v1 may change its public projection; callbacks are not publish intent.
+    if event_data.event in ('meeting.started', 'meeting.ended') and ProducerStream.objects.filter(
+            room_id=cm.meeting_id).exists():
+        return
     if event_data.event in ('meeting.started', 'meeting.ended'):
         # The HTTP dispatcher already observed this event. Keep direct callers
         # subject to the same monotonic room-session transition as well.
@@ -1472,18 +1550,18 @@ def _process_webhook_event(*, event_data, cm, provider_event_id, payload, identi
         if presence == PresenceUpdate.IGNORED:
             return
         if presence == PresenceUpdate.AMBIGUOUS:
-            cm.lifecycle_state = LIFECYCLE_STARTING
-            cm.save(update_fields=['lifecycle_state', *HOST_PRESENCE_FIELDS])
+            projection = _callback_projection(
+                cm, cm.meeting_id, lifecycle_state=LIFECYCLE_STARTING)
+            cm.save(update_fields=[*projection, *HOST_PRESENCE_FIELDS])
             return
         cm.provider_session_id = event_data.meeting.sessionId
         cm.provider_session_started_at = started_at
-        cm.lifecycle_state = LIFECYCLE_LIVE
-        cm.live_now = True
+        projection = _callback_projection(
+            cm, cm.meeting_id, lifecycle_state=LIFECYCLE_LIVE, live_now=True)
         cm.last_seen_at = timezone.now()
         cm.zero_probe_since = None
         cm.save(update_fields=['provider_session_id', 'provider_session_started_at',
-            'lifecycle_state', 'live_now', 'last_seen_at', 'zero_probe_since',
-            *HOST_PRESENCE_FIELDS])
+            *projection, 'last_seen_at', 'zero_probe_since', *HOST_PRESENCE_FIELDS])
 
     elif event_data.event == "meeting.participantLeft":
         logger.info(
@@ -1734,6 +1812,8 @@ def webhook_recording_status_update(request: HttpRequest):
 
     cm = CreatorMeeting.objects.filter(
         meeting_id=str(event_data.meeting.id)).first()
+    if cm is None:
+        cm = _historical_producer_projection(event_data.meeting.id)
     if cm is None:
         cm = _historical_private_recording_meeting(
             event_data.meeting.id, getattr(event_data.meeting, 'sessionId', None),
@@ -2702,6 +2782,12 @@ class DyteMeeting(APIView):
             except ProviderError:
                 return _provider_retry_response()
 
+        # Reserve host identity independently of username validation (including
+        # legacy/imported accounts). A viewer must never impersonate a durable
+        # producer grant in a signed participant-left billing callback.
+        if str(request.user.username).startswith('producer:'):
+            return Response({'code': 'participant_identity_unavailable'}, status=409)
+
         # Viewer -- including the creator on their own public stream page.
         # Meeting must exist and be live
         cm = get_object_or_404(
@@ -2879,6 +2965,10 @@ class DyteMeeting(APIView):
                     return Response({'code': str(exc),
                         'error': 'Paid livestream access is temporarily unavailable.'}, status=409)
             _lock_host_seat(creator)
+            from .models import ProducerStream, ProducerActorClaim
+            if (ProducerActorClaim.objects.filter(creator=creator, token__isnull=False).exists()
+                    or ProducerStream.objects.filter(creator=creator).exclude(state='cleaned_up').exists()):
+                return Response({'code': 'versioned_producer_active'}, status=409)
             if (not settings.DYTE_HOST_EVICTION_JOBS_ENABLED
                     and CreatorMeeting.objects.filter(creator=creator).filter(
                         ~Q(host_participant_id='') | ~Q(host_evictions=[])
@@ -2929,7 +3019,16 @@ class DyteMeeting(APIView):
             if meeting_type == PAY_PER_VIEW and ppv_join_threshold(cm.price_per_minute) is None:
                 return Response(status=status.HTTP_400_BAD_REQUEST,
                     data="PPV price must be a positive amount with at most two decimals")
-            rotate = created or not cm.meeting_id or (
+            # A v1 end permanently disabled this historical room. Legacy
+            # hosts must create a fresh generation, never reuse its tokens.
+            try:
+                producer_room_id = uuid.UUID(str(cm.meeting_id))
+            except (ValueError, TypeError):
+                producer_room_id = None
+            retired_producer_room = producer_room_id is not None and ProducerStream.objects.filter(
+                meeting=cm, room_id=producer_room_id, state='cleaned_up',
+            ).exists()
+            rotate = created or not cm.meeting_id or retired_producer_room or (
                 not resumed and not cm.live_now
                 and timezone.now() - cm.created_at > timezone.timedelta(days=1)
             )
