@@ -61,6 +61,46 @@ for line in Path(sys.argv[1]).read_text().splitlines(keepends=True):
     lines.append(line)
 Path(sys.argv[2]).write_text(''.join(lines))
 PY
+# archive.ubuntu.com sometimes accepts the TCP handshake and then never
+# answers. A short probe selects one signed mirror before apt-get update can
+# spend the whole five-minute deadline on that host. Signed-By is unchanged,
+# so a mirror that is not the Ubuntu archive still fails signature checks.
+# UBUNTU_APT_SKIP_PROBE keeps the primary URI for the source-routing control.
+# UBUNTU_APT_ARCHIVE_DOWN forces the fallback without a network probe.
+if grep -q 'https://archive.ubuntu.com/ubuntu' "$work/sources/ubuntu.sources"; then
+  use_fallback=0
+  if [[ -n "${UBUNTU_APT_ARCHIVE_DOWN:-}" ]]; then
+    use_fallback=1
+  elif [[ -z "${UBUNTU_APT_SKIP_PROBE:-}" ]]; then
+    if ! python3 - <<'PY'
+import socket
+import sys
+import urllib.request
+socket.setdefaulttimeout(8)
+url = "https://archive.ubuntu.com/ubuntu/dists/noble/InRelease"
+try:
+    with urllib.request.urlopen(url, timeout=8) as response:
+        response.read(64)
+except Exception:
+    sys.exit(1)
+PY
+    then
+      use_fallback=1
+    fi
+  fi
+  if [[ "$use_fallback" == 1 ]]; then
+    python3 - "$work/sources/ubuntu.sources" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text()
+text = text.replace("https://archive.ubuntu.com/ubuntu", "https://mirrors.kernel.org/ubuntu")
+text = text.replace("https://security.ubuntu.com/ubuntu", "https://mirrors.kernel.org/ubuntu")
+path.write_text(text)
+PY
+    echo 'Ubuntu archive did not answer; using https://mirrors.kernel.org/ubuntu' >&2
+  fi
+fi
 options=(
   -o "Dir::Etc::sourcelist=/dev/null"
   -o "Dir::Etc::sourceparts=$work/sources"

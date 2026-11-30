@@ -103,7 +103,8 @@ with tempfile.TemporaryDirectory(prefix="ubuntu-apt-test-") as tmp:
                       f'Dir::State::lists "{ambient_lists}";\n'
                       f'Dir::Cache::pkgcache "{base / "pkgcache"}";\n'
                       f'Dir::Cache::srcpkgcache "{base / "srcpkgcache"}";\n'
-                      'APT::Update::Error-Mode "any";\n')
+                      'APT::Update::Error-Mode "any";\n'
+                      'APT::Sandbox::User "root";\n')
     bindir = base / "bin"
     bindir.mkdir()
     calls = base / "calls.jsonl"
@@ -178,16 +179,27 @@ with tempfile.TemporaryDirectory(prefix="ubuntu-apt-test-") as tmp:
                                                 'mirror+file:/etc/apt/apt-mirrors.txt\n https://azure.archive.ubuntu.com/ubuntu/')
         (parts / 'ubuntu.sources').write_text(runner_source)
         env['APT_TEST_CAPTURE_ONLY'] = '1'
+        env['UBUNTU_APT_SKIP_PROBE'] = '1'
         try:
             routed = helper()
             assert routed.returncode == 0, routed
             expected = runner_source.replace('mirror+file:/etc/apt/apt-mirrors.txt', 'https://archive.ubuntu.com/ubuntu')
             expected = expected.replace('https://azure.archive.ubuntu.com/ubuntu/', 'https://archive.ubuntu.com/ubuntu')
             assert captured_source.read_text() == expected
+            env['UBUNTU_APT_ARCHIVE_DOWN'] = '1'
+            del env['UBUNTU_APT_SKIP_PROBE']
+            routed = helper()
+            assert routed.returncode == 0, routed
+            fallback = expected.replace('https://archive.ubuntu.com/ubuntu', 'https://mirrors.kernel.org/ubuntu')
+            assert captured_source.read_text() == fallback, captured_source.read_text()
+            assert 'archive.ubuntu.com' not in captured_source.read_text()
+            assert 'Signed-By:' in captured_source.read_text()
         finally:
-            del env['APT_TEST_CAPTURE_ONLY']
+            env.pop('APT_TEST_CAPTURE_ONLY', None)
+            env.pop('UBUNTU_APT_SKIP_PROBE', None)
+            env.pop('UBUNTU_APT_ARCHIVE_DOWN', None)
             (parts / 'ubuntu.sources').write_text(original_source)
-        print('PASS known runner mirrors route to fixed HTTPS Ubuntu archive with all other source bytes preserved')
+        print('PASS known runner mirrors route to the Ubuntu archive, and a dead archive falls back to kernel.org without changing Signed-By')
         env['APT_TEST_HANG'] = '1'
         try:
             for nested_mode in (False, True):
