@@ -94,12 +94,25 @@ MEASURED_MIGRATION_TESTS = (
 )
 
 
+# This corpus migration measured 156s on CI while the file still said 55.86s.
+# least_duration then kept it on a shard whose real runtime crossed 600s.
+MEASURED_CORPUS_MIGRATION_FLOOR_SECONDS = 120.0
+MEASURED_CORPUS_MIGRATION_TEST = (
+    "dj/apps/g12f/test_zpage_variants.py::test_the_migration_series_runs_on_a_realistic_corpus"
+)
+
+
 def _reject_underweighted_migrations(durations: dict[str, int | float]) -> None:
     low = [
         f"{node_id} is {durations[node_id]}s, below the {MEASURED_MIGRATION_FLOOR_SECONDS}s floor"
         for node_id in MEASURED_MIGRATION_TESTS
         if node_id in durations and durations[node_id] < MEASURED_MIGRATION_FLOOR_SECONDS
     ]
+    corpus = durations.get(MEASURED_CORPUS_MIGRATION_TEST)
+    if corpus is not None and corpus < MEASURED_CORPUS_MIGRATION_FLOOR_SECONDS:
+        low.append(
+            f"{MEASURED_CORPUS_MIGRATION_TEST} is {corpus}s, below the {MEASURED_CORPUS_MIGRATION_FLOOR_SECONDS}s floor"
+        )
     if low:
         raise InvalidDurationFile("migration tests are under-weighted:\n" + "\n".join(low))
 
