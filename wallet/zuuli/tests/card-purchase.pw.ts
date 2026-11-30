@@ -142,6 +142,9 @@ test("rendered mobile fallback persists web terms before creation and survives o
           invoke: async (command: string, args: { url?: string }) => {
             if (command === "oauth_callback_transport") return "mobile";
             if (command === "plugin:opener|open_url") {
+              throw new Error("plugin opener bypassed the Tor network policy");
+            }
+            if (command === "network_open") {
               const attempts =
                 Number(localStorage.getItem("opener-attempts") ?? 0) + 1;
               localStorage.setItem("opener-attempts", String(attempts));
