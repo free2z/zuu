@@ -62,6 +62,7 @@ import {
   mockComments,
   mockCreatePersonality,
   mockCreatorDetail,
+  mockCreatorFollow,
   mockCreators,
   mockDeletePersonality,
   mockKycIdentityDocuments,
@@ -92,6 +93,7 @@ import type {
   CommentInput,
   CommentVote,
   CreatorDetail,
+  CreatorFollowState,
   CreatorPagesPage,
   DyteJoinTicket,
   KycIdentityDocType,
@@ -240,8 +242,45 @@ function parsePrice(v: string | null | undefined): number | null {
   return Number.isFinite(n) ? Math.round(n) : null;
 }
 
+/** Creator profiles treat absent/null as free, but preserve malformed wire prices as invalid. */
+export function parseCreatorMembershipPrice(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return Math.round(value);
+  }
+  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value)) {
+    return Number.NaN;
+  }
+  const price = Number(value);
+  return Number.isFinite(price) ? Math.round(price) : Number.NaN;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseCreatorFollowState(
+  value: unknown,
+  expectedUsername: string,
+): CreatorFollowState {
+  if (
+    !isRecord(value) ||
+    typeof value.username !== "string" ||
+    value.username.toLowerCase() !== expectedUsername.toLowerCase() ||
+    typeof value.following !== "boolean" ||
+    !Number.isSafeInteger(value.follower_count) ||
+    Number(value.follower_count) < 0 ||
+    !Number.isSafeInteger(value.following_count) ||
+    Number(value.following_count) < 0
+  ) {
+    throw new Error("Malformed creator follow response.");
+  }
+  return {
+    username: value.username,
+    following: value.following,
+    follower_count: value.follower_count as number,
+    following_count: value.following_count as number,
+  };
 }
 
 function parseDecimalString(value: unknown, field: string): string {
@@ -453,7 +492,7 @@ function mapCreatorDetail(c: RawCreator): CreatorDetail {
     // the creator screen can fall back to a live-status probe only when the
     // payload genuinely can't tell it.
     is_live: c.is_live,
-    member_price: parsePrice(c.member_price),
+    member_price: parseCreatorMembershipPrice(c.member_price),
     zpages: typeof c.zpages === "number" ? c.zpages : 0,
     total: c.total != null ? Math.round(Number(c.total)) || 0 : 0,
     p2paddr: c.p2paddr ?? null,
@@ -1572,6 +1611,7 @@ export const articles = {
   async suggestTags(
     query: string,
     selected: string[] = [],
+    filters: Pick<ArticleFeedParams, "search" | "sort" | "category"> = {},
   ): Promise<ArticleTagSuggestion[]> {
     const selectedTags = normalizeArticleTags(selected);
     if (useMock()) {
@@ -1587,7 +1627,18 @@ export const articles = {
         throw new Error("Mock topic autocomplete unavailable");
       }
       const counts = new Map<string, number>();
-      for (const article of mockArticles) {
+      const corpus = mockArticles.filter((article) => {
+        const articleTags = sanitizeArticleTags(article.tags ?? []);
+        return (
+          (!filters.category || article.category === filters.category) &&
+          selectedTags.every((tag) => articleTags.includes(tag)) &&
+          (!filters.search?.trim() ||
+            `${article.title} ${article.content}`
+              .toLocaleLowerCase("en-US")
+              .includes(filters.search.trim().toLocaleLowerCase("en-US")))
+        );
+      });
+      for (const article of corpus) {
         for (const tag of sanitizeArticleTags(article.tags ?? [])) {
           counts.set(tag, (counts.get(tag) ?? 0) + 1);
         }
@@ -1606,7 +1657,11 @@ export const articles = {
       query: {
         query: query.trim(),
         type: "zpage",
+        article_facets: true,
         selected_tags: selectedTags.join(","),
+        search: filters.search,
+        homeSort: filters.sort,
+        category: filters.category,
         num_results: 10,
       },
       anonymous: true,
@@ -2313,6 +2368,30 @@ export const tuzi = {
         cache: "no-store",
       }),
     );
+  },
+
+  /** Read or change the independent, unpaid creator-follow relationship. */
+  async creatorFollow(
+    username: string,
+    action: "state" | "follow" | "unfollow" = "state",
+  ): Promise<CreatorFollowState> {
+    if (useMock()) {
+      await delay(100);
+      const following = mockCreatorFollow(mockUser.username, username, action);
+      return {
+        username,
+        following,
+        follower_count: 0,
+        following_count: 0,
+      };
+    }
+    const method =
+      action === "state" ? "GET" : action === "follow" ? "PUT" : "DELETE";
+    const response = await request<unknown>(
+      `/api/creator/${encodeURIComponent(username)}/follow/`,
+      { method, cache: "no-store" },
+    );
+    return parseCreatorFollowState(response, username);
   },
 
   /**
