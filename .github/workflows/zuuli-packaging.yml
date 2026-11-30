@@ -619,6 +619,8 @@ jobs:
           if [[ "${{ runner.os }}" == macOS ]]; then
             ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked
           else
+            # linuxdeploy bundles an old strip that rejects Ubuntu 24.04 RELR (.relr.dyn) libraries.
+            export NO_STRIP=true
             scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol
           fi
       - name: Verify generated projects remain clean

@@ -1800,6 +1800,7 @@ export function artifactSbomWorkflowFailures(packaging, release) {
       'if [[ "${{ runner.os }}" == macOS ]]; then',
       "./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
       "else",
+      "export NO_STRIP=true",
       "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol",
       "fi",
     ],

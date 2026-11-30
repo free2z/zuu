@@ -3357,6 +3357,14 @@ test("workflow contract catches removal or weakening of artifact scans", () => {
     ),
     "the policy must require exact AppImage re-extraction before release provenance",
   );
+  const strippedLinuxBuild = packaging.replace("export NO_STRIP=true\n", "");
+  assert.notEqual(strippedLinuxBuild, packaging);
+  assert.ok(
+    artifactSbomWorkflowFailures(strippedLinuxBuild, release).some((failure) =>
+      failure.includes("Build packages executable lines changed"),
+    ),
+    "linuxdeploy must not strip Ubuntu 24.04 RELR libraries",
+  );
   const uninstrumentedBuild = packaging.replace(
     "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol",
     "./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked",
