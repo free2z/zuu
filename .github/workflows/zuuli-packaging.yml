@@ -283,6 +283,20 @@ jobs:
           #                   allowlisted here rather than removed blind. See
           #                   the follow-up issue for the device-verified
           #                   tools:node="remove".
+          #   POST_NOTIFICATIONS
+          #                   tauri-plugin-notify's own manifest. Android 13+
+          #                   requires it before the gated notification UI can
+          #                   post. The plugin does not start Firebase until
+          #                   the user turns notifications on.
+          #   ACCESS_NETWORK_STATE
+          #   WAKE_LOCK
+          #   com.google.android.c2dm.permission.RECEIVE
+          #                   firebase-messaging:26.0.2's own manifest, merged
+          #                   because the notify plugin depends on it. FCM uses
+          #                   them to see connectivity, wake for a
+          #                   high-priority message, and receive that message.
+          #                   They are library-owned; a different permission
+          #                   from that library still fails this list.
           #
           #   cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
           #                   not something we asked for: androidx.core injects
@@ -303,7 +317,7 @@ jobs:
           # androidx.profileinstaller's ProfileInstallReceiver, which is what
           # restricts that receiver to shell/adb. That is a *restriction*, not
           # a grant, and the assertion below requires it to stay exactly that.
-          allowlist=android.permission.INTERNET,android.permission.USE_BIOMETRIC,android.permission.USE_FINGERPRINT,cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+          allowlist=android.permission.ACCESS_NETWORK_STATE,android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.USE_BIOMETRIC,android.permission.USE_FINGERPRINT,android.permission.WAKE_LOCK,cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION,com.google.android.c2dm.permission.RECEIVE
 
           merged=$(find src-tauri/gen/android/app/build/intermediates -type f \
             -name AndroidManifest.xml -path '*merged_manifest*')
