@@ -195,6 +195,9 @@ test("Apple source, generated plist, and project generator declare no capture us
   // usage/identity declarations at all.
   assert.equal(occurrences(source, "<key>NSFaceIDUsageDescription</key>"), 1);
   assert.equal(occurrences(generated, "<key>NSFaceIDUsageDescription</key>"), 1);
+  assert.equal(occurrences(source, "<string>remote-notification</string>"), 1);
+  assert.equal(occurrences(generated, "<key>UIBackgroundModes</key>"), 1);
+  assert.equal(occurrences(generated, "<string>remote-notification</string>"), 1);
   assert.equal(occurrences(project, "NSFaceIDUsageDescription: "), 1);
   assert.equal(occurrences(macos, '<plist version="1.0">'), 1);
 });
