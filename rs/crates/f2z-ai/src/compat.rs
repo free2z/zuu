@@ -227,7 +227,7 @@ pub fn decode_chat_completions(input: &[u8]) -> Result<ChatRequest, DecodeError>
             .get("role")
             .and_then(Value::as_str)
             .ok_or_else(|| DecodeError::new(&format!("{path}/role"), "required"))?;
-        if !["system", "user", "assistant", "tool"].contains(&role) {
+        if !["system", "developer", "user", "assistant", "tool"].contains(&role) {
             return Err(DecodeError::new(&format!("{path}/role"), "unsupported"));
         }
         if m.get("content") == Some(&Value::Null) {
@@ -873,6 +873,25 @@ mod tests {
         }
     }
     #[test]
+    fn leading_system_and_developer_roles_decode() {
+        let request = decode_chat_completions(
+            br#"{"model":"m","messages":[{"role":"system","content":"a"},{"role":"developer","content":"b"},{"role":"user","content":"c"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            request
+                .messages
+                .iter()
+                .map(|message| message.role)
+                .collect::<Vec<_>>(),
+            vec![
+                f2z_ai_proto::chat::Role::System,
+                f2z_ai_proto::chat::Role::Developer,
+                f2z_ai_proto::chat::Role::User,
+            ]
+        );
+    }
+    #[test]
     fn maps_standard_text_request_to_native_chat_request() {
         let request = decode_chat_completions(br#"{"model":"m","messages":[{"role":"user","content":"hello"}],"max_completion_tokens":12,"stream":false}"#).unwrap();
         assert_eq!(request.max_output_tokens, Some(12));
@@ -957,11 +976,6 @@ mod tests {
     #[test]
     fn unrepresentable_native_roles_and_parts_are_addressed() {
         for (message, path, reason) in [
-            (
-                serde_json::json!({"role":"developer","content":"x"}),
-                "/messages/0/role",
-                "unsupported",
-            ),
             (
                 serde_json::json!({"role":"user","name":"x","content":"x"}),
                 "/messages/0/name",

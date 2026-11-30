@@ -38,6 +38,29 @@
         "field": "messages[0].content[0]"
       }
     },
-    "encodings": {}
+    "encodings": {
+      "chat_completions": {
+        "refusal": {
+          "status": 400,
+          "code": "invalid_request",
+          "details": {
+            "field": "/messages/0/content/0/type",
+            "reason": "unsupported"
+          },
+          "body": {
+            "error": {
+              "code": "invalid_request",
+              "details": {
+                "field": "/messages/0/content/0/type",
+                "reason": "unsupported"
+              },
+              "message": "unsupported compatibility request",
+              "param": "/messages/0/content/0/type",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
   }
 }

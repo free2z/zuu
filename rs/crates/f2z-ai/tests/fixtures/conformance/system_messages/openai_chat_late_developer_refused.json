@@ -37,6 +37,29 @@
         "field": "messages[1].role"
       }
     },
-    "encodings": {}
+    "encodings": {
+      "chat_completions": {
+        "refusal": {
+          "status": 400,
+          "code": "invalid_request",
+          "details": {
+            "field": "/messages/1/role",
+            "reason": "position"
+          },
+          "body": {
+            "error": {
+              "code": "invalid_request",
+              "details": {
+                "field": "/messages/1/role",
+                "reason": "position"
+              },
+              "message": "system and developer messages must precede the first user message",
+              "param": "/messages/1/role",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
   }
 }
