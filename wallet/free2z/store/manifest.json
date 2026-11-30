@@ -62,14 +62,14 @@
           "id": "01-articles-fresh",
           "path": "store/media/en-US/play-phone-portrait/01-articles-fresh.png",
           "sha256": "ae24d260144207bf7eeb39b14ef825673ab3347e6b167f7e013572837f60bed7",
-          "sourceSha": "cbe5c14719b26ab253ebdcb8dddb15594b069931",
+          "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
           "reviewIssue": 989
         },
         {
           "id": "02-article-reader",
           "path": "store/media/en-US/play-phone-portrait/02-article-reader.png",
           "sha256": "bdbf7a0f81e4c2c19b37b9dfc1d6f52ca15f41af23dfe717ddbb92bf4043f7f0",
-          "sourceSha": "cbe5c14719b26ab253ebdcb8dddb15594b069931",
+          "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
           "reviewIssue": 989
         }
       ]
@@ -89,14 +89,14 @@
           "id": "01-articles-fresh",
           "path": "store/media/en-US/play-7-inch-tablet-portrait/01-articles-fresh.png",
           "sha256": "48c54c4b7d782a5ef510a0da4978255809b6aa930e0d3f981830c69b71d3bfc7",
-          "sourceSha": "cbe5c14719b26ab253ebdcb8dddb15594b069931",
+          "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
           "reviewIssue": 989
         },
         {
           "id": "02-article-reader",
           "path": "store/media/en-US/play-7-inch-tablet-portrait/02-article-reader.png",
           "sha256": "aa569c9223e201da6a79aedfa2d6f74ca9072705c772a6e18c804a03c7d0028e",
-          "sourceSha": "cbe5c14719b26ab253ebdcb8dddb15594b069931",
+          "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
           "reviewIssue": 989
         }
       ]
@@ -116,14 +116,14 @@
           "id": "01-articles-fresh",
           "path": "store/media/en-US/play-10-inch-tablet-portrait/01-articles-fresh.png",
           "sha256": "aca581b2c841bfda0939ea52bea9cf3da63d6825d836fe2be7186caf7f0d3319",
-          "sourceSha": "cbe5c14719b26ab253ebdcb8dddb15594b069931",
+          "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
           "reviewIssue": 989
         },
         {
           "id": "02-article-reader",
           "path": "store/media/en-US/play-10-inch-tablet-portrait/02-article-reader.png",
           "sha256": "c2673ba7d8828646f79c8bd6c0813a4f106418747a8998fbdecffe811d6c1287",
-          "sourceSha": "cbe5c14719b26ab253ebdcb8dddb15594b069931",
+          "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
           "reviewIssue": 989
         }
       ]
@@ -149,9 +149,9 @@
       "playwright"
     ],
     "runtimeEvidence": "linux-chromium-fixture-render-not-physical-android-device",
-    "sourceSha": "cbe5c14719b26ab253ebdcb8dddb15594b069931",
-    "sourceDigest": "78d022d07994644466969d32bc10b59949a54176bac64fd6d5a274d305391239",
-    "contractDigest": "e63d560dc30ec132e3213d6d37e0c755f6d286303a3d647278b93dac76b943fd",
+    "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
+    "sourceDigest": "0f9ff2eed673ff2407a18cbe059398fc4ee98f664970d19dd743ff10bbeda375",
+    "contractDigest": "b64889636952846b199ada55c1a21f64fa1a1c0008cf381b3dd6b44c8adee0b9",
     "captureConfig": "store/capture.json",
     "captureRecord": "store/capture-record.json"
   }
