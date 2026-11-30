@@ -417,8 +417,16 @@ function collapseGeneratedZuuliUrlTypes(normalized) {
     const scheme = dict.match(
       /<key>CFBundleURLSchemes<\/key>\s*<array>\s*<string>([^<]*)<\/string>\s*<\/array>/,
     )?.[1];
+    // Xcode rewrites the source plist during `tauri ios build`. A correct
+    // substitution leaves the scheme suffix; some runs replace the whole
+    // `$(PRODUCT_BUNDLE_IDENTIFIER).…` value with the bundle id. Both are the
+    // known ZUULI type and are restored to the unexpanded canonical name.
+    const knownName =
+      name === "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli" ||
+      name === "cash.free2z.zuuli" ||
+      name === "cash.free2z.zuuli.cash.free2z.zuuli";
     if (
-      name !== "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli" ||
+      !knownName ||
       scheme !== "cash.free2z.zuuli" ||
       (dict.match(/<string>/g) ?? []).length !== 2
     ) {
@@ -484,6 +492,14 @@ function selfTest() {
     canonicalUrlTypeDictionary,
     reversedUrlTypeDictionary,
   ]);
+  const expandedBundleId = canonicalUrlType.replace(
+    "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli",
+    "cash.free2z.zuuli",
+  );
+  const substitutedBundleId = canonicalUrlType.replace(
+    "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli",
+    "cash.free2z.zuuli.cash.free2z.zuuli",
+  );
   if (
     normalizeInfoPlist(
       `<plist><dict>\n${spacedReversed}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
@@ -492,16 +508,24 @@ function selfTest() {
     normalizeInfoPlist(
       `<plist><dict>\n${mixedOrder}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
       "mixed key ordering fixture",
+    ) !== `${canonicalFixture}\n` ||
+    normalizeInfoPlist(
+      `<plist><dict>\n${expandedBundleId}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
+      "expanded bundle identifier fixture",
+    ) !== `${canonicalFixture}\n` ||
+    normalizeInfoPlist(
+      `<plist><dict>\n${substitutedBundleId}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
+      "substituted bundle identifier fixture",
     ) !== `${canonicalFixture}\n`
   ) {
     throw new Error("iOS generated URL type collapse self-test failed");
   }
   for (const [fixtureLabel, unexpectedUrlType] of [
     [
-      "URL name missing bundle identifier",
+      "unknown URL name",
       canonicalUrlType.replace(
         "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli",
-        "cash.free2z.zuuli",
+        "not.zuuli",
       ),
     ],
     [

@@ -352,12 +352,17 @@ def test_operator_receipt_is_not_printed_before_commit_confirmation(refused_deli
         if after_commit:
             original_commit()
         raw.execute("SET statement_timeout='0'")
-        raw.execute('SELECT pg_sleep(2)')
+        raw.execute('SELECT pg_sleep(8)')
         if not after_commit:
             original_commit()
     output = io.StringIO()
     monkeypatch.setattr(wrapper, '_commit', lose_audit_commit)
-    monkeypatch.setattr(recovery_db, 'CLIENT_TIMEOUT_SECONDS', .25)
+    # The watchdog is armed when the command takes its connection, before the
+    # pre-commit SQL. A 0.25s budget was shorter than that SQL on a loaded CI
+    # shard, so the cut landed before after_commit could commit. The sleep
+    # stays longer than this budget, so the client still gives up during the
+    # sleep and prints no receipt.
+    monkeypatch.setattr(recovery_db, 'CLIENT_TIMEOUT_SECONDS', 5)
     try:
         with pytest.raises((DatabaseError, TimeoutError)):
             call_command('ppv_credit_recovery', key=observation.pk, execute=True, money=True,
