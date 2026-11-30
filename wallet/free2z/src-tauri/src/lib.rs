@@ -99,15 +99,50 @@ mod tests {
             .nth(1)
             .and_then(|rest| rest.split("\n}").next())
             .expect("the run() body");
-        for forbidden in ["initialization_script", ".emit(", ".emit_to("] {
-            assert!(
-                !builder.contains(forbidden),
-                "no diagnostics broadcast into remote frames"
-            );
-        }
+        // The Android purchase notice is a constant fail-closed flag. It is the
+        // only initialization script run() may install. A diagnostic broadcast,
+        // a second script, or a command still fails this test.
+        const NOTICE: &str = "Object.defineProperty(window, '__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__', { value: true, writable: false, configurable: false });";
+        assert!(
+            purchase_notice_is_the_only_remote_injection(builder, NOTICE),
+            "no diagnostics broadcast into remote frames"
+        );
         assert!(
             !builder.contains("invoke_handler"),
             "free2z must register no command: #367 means a remote subframe could call it"
         );
+    }
+
+    fn purchase_notice_is_the_only_remote_injection(builder: &str, notice: &str) -> bool {
+        if builder.contains(".emit(")
+            || builder.contains(".emit_to(")
+            || builder.contains("invoke_handler")
+        {
+            return false;
+        }
+        if builder.matches(notice).count() != 1 || notice.contains("initialization_script") {
+            return false;
+        }
+        let rest = builder.replacen(
+            &format!(".append_invoke_initialization_script(if cfg!(target_os = \"android\") {{\n            \"{notice}\"\n        }} else {{ \"\" }})"),
+            "",
+            1,
+        );
+        !rest.contains("initialization_script") && !rest.contains(notice)
+    }
+
+    #[test]
+    fn a_second_initialization_script_is_rejected() {
+        let source = include_str!("lib.rs");
+        let builder = source
+            .split("pub fn run() {")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}").next())
+            .expect("the run() body");
+        let extra = format!("{builder}\n.append_invoke_initialization_script(\"diagnostics\")");
+        assert!(!purchase_notice_is_the_only_remote_injection(
+            &extra,
+            "Object.defineProperty(window, '__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__', { value: true, writable: false, configurable: false });",
+        ));
     }
 }
