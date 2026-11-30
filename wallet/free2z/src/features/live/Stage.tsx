@@ -67,7 +67,7 @@ function MeetingReactions({ meeting }: { meeting: RealtimeKitClient }) {
   return (
     <div className="absolute inset-0 pointer-events-none">
       <div
-        className="absolute bottom-4 right-4 z-20 flex gap-1 rounded-full bg-black/75 p-1 pointer-events-auto"
+        className="absolute bottom-4 end-4 z-20 flex gap-1 rounded-full bg-black/75 p-1 pointer-events-auto"
         aria-label="Meeting reactions"
       >
         {REACTIONS.map((emoji) => (
@@ -84,7 +84,7 @@ function MeetingReactions({ meeting }: { meeting: RealtimeKitClient }) {
       </div>
       <div
         aria-hidden="true"
-        className="absolute bottom-16 right-6 flex gap-1 text-3xl"
+        className="absolute bottom-16 end-6 flex gap-1 text-3xl"
       >
         {visible.map((item) => (
           <span

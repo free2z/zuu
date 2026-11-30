@@ -70,16 +70,18 @@
           type="button"
           aria-label={`Send ${emoji} reaction`}
           title={`Send ${emoji} reaction`}
-          on:click={() => send(emoji)}>{emoji}</button
+          on:click={() => send(emoji)}
         >
+          {emoji}
+        </button>
       {/each}
     </div>
     <div class="reaction-floats" aria-hidden="true">
       {#each visible as item (item.id)}<span>{item.emoji}</span>{/each}
     </div>
-    <span class="sr-only" aria-live="polite" aria-atomic="true"
-      >{announcement}</span
-    >
+    <span class="sr-only" aria-live="polite" aria-atomic="true">
+      {announcement}
+    </span>
     <span class="sr-only" role="status">{status}</span>
   </div>
 </div>
