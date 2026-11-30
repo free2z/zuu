@@ -174,34 +174,46 @@ def _count_generation(meeting_id):
 
 
 def _write_count_if_current(meeting_id, generation, count, snapshot=None):
-    """Atomically fence counts and their authoritative timestamped snapshot."""
+    """Atomically fence counts and their authoritative timestamped snapshot.
+
+    A cache outage skips the write. It must not abort a sweep that still has
+    to preserve host-eviction obligations.
+    """
     if generation is None:
         return
-    recent_key, stale_key = _count_cache_keys(meeting_id)
-    redis = _raw_redis()
-    if redis is not None:
-        redis.eval(
-            _COUNT_WRITE_LUA, 4,
-            _cache_key(_count_generation_key(meeting_id)),
-            _cache_key(recent_key), _cache_key(stale_key),
-            _cache_key(_count_snapshot_key(meeting_id)), generation,
-            count, PARTICIPANT_COUNT_TTL, PARTICIPANT_COUNT_STALE_TTL,
-            _encode_snapshot(snapshot), PARTICIPANT_COUNT_SNAPSHOT_TTL,
-        )
-        return
-    # LocMemCache is explicitly process-local. The caller still owns its
-    # per-meeting process lock here, so this two-key fallback cannot race or
-    # outlive an expiring distributed lease. Unknown backends fail closed.
-    backend = caches['default'] if cache.__class__.__module__ == 'django.utils.connection' else cache
-    if backend.__class__.__module__.endswith('.locmem'):
-        if cache.get(_count_generation_key(meeting_id)) != generation:
+    try:
+        recent_key, stale_key = _count_cache_keys(meeting_id)
+        redis = _raw_redis()
+        if redis is not None:
+            redis.eval(
+                _COUNT_WRITE_LUA, 4,
+                _cache_key(_count_generation_key(meeting_id)),
+                _cache_key(recent_key), _cache_key(stale_key),
+                _cache_key(_count_snapshot_key(meeting_id)), generation,
+                count, PARTICIPANT_COUNT_TTL, PARTICIPANT_COUNT_STALE_TTL,
+                _encode_snapshot(snapshot), PARTICIPANT_COUNT_SNAPSHOT_TTL,
+            )
             return
-        cache.set(recent_key, count, PARTICIPANT_COUNT_TTL)
-        cache.set(stale_key, count, PARTICIPANT_COUNT_STALE_TTL)
-        if snapshot:
-            cache.set(_count_snapshot_key(meeting_id), snapshot, PARTICIPANT_COUNT_SNAPSHOT_TTL)
-        else:
-            cache.delete(_count_snapshot_key(meeting_id))
+        # LocMemCache is explicitly process-local. The caller still owns its
+        # per-meeting process lock here, so this two-key fallback cannot race or
+        # outlive an expiring distributed lease. Unknown backends fail closed.
+        backend = caches['default'] if cache.__class__.__module__ == 'django.utils.connection' else cache
+        if backend.__class__.__module__.endswith('.locmem'):
+            if cache.get(_count_generation_key(meeting_id)) != generation:
+                return
+            cache.set(recent_key, count, PARTICIPANT_COUNT_TTL)
+            cache.set(stale_key, count, PARTICIPANT_COUNT_STALE_TTL)
+            if snapshot:
+                cache.set(
+                    _count_snapshot_key(meeting_id), snapshot,
+                    PARTICIPANT_COUNT_SNAPSHOT_TTL,
+                )
+            else:
+                cache.delete(_count_snapshot_key(meeting_id))
+    except Exception:
+        logger.warning(
+            "participant count write skipped; cache unavailable", exc_info=True,
+        )
 
 
 def _timeout():
