@@ -7,11 +7,18 @@ import { execFileSync } from "node:child_process";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
+// Rust unit tests restate the freeze string. The alarm has to read run().
+function runBody(native) {
+  const start = native.indexOf("pub fn run() {");
+  if (start < 0) return "";
+  return native.slice(start).split("\n}")[0];
+}
 function bindings(source) {
+  const body = runBody(source.native);
   return [
     /purchase_bridge::restrict\(\s*tauri_plugin_http::init\(\),\s*cfg!\(target_os = "android"\)/.test(source.native),
     /purchase_bridge::restrict\(\s*tauri_plugin_opener::init\(\),\s*cfg!\(target_os = "android"\)/.test(source.native),
-    source.native.includes("__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__") && source.native.includes("writable: false, configurable: false"),
+    body.includes("__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__") && body.includes("writable: false, configurable: false"),
     source.vite.includes('"import.meta.env.TAURI_ENV_PLATFORM": JSON.stringify(process.env.TAURI_ENV_PLATFORM'),
     source.build.includes('include_str!("../src/lib/purchases/policy.json")'),
     source.release.includes("Android digital purchases are unavailable pending release-owner policy review and signed-device acceptance"),
