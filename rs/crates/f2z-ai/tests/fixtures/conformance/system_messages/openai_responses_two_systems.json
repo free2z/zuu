@@ -1,0 +1,431 @@
+{
+  "name": "openai_responses_two_systems",
+  "feature": "system_messages",
+  "source": "OpenAI Responses create API reference, instructions and input messages: https://developers.openai.com/api/reference/resources/responses/methods/create . Synthetic documented shape; no live provider call.",
+  "api_style": "openai_responses",
+  "provider": "openai",
+  "catalog_model": {},
+  "request": {
+    "model": "m-openai_responses",
+    "messages": [
+      {
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "First instruction."
+          }
+        ]
+      },
+      {
+        "role": "developer",
+        "content": [
+          {
+            "type": "text",
+            "text": "Second instruction."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Question?"
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "refusal": null,
+    "encodings": {
+      "chat_completions": {
+        "response": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "The quick brown fox jumps over lazy dogs. The quick brown fox jumps over lazy dogs. ",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "$CREATED",
+          "f2z": {
+            "call_id": "$CALL_ID",
+            "cap_remaining_milli_2z": null,
+            "charged_2z": 1,
+            "collected_milli_2z": 1000,
+            "finish_reason": "stop",
+            "hold_2z": 34,
+            "message": {
+              "content": [
+                {
+                  "text": "The quick brown fox jumps over lazy dogs. The quick brown fox jumps over lazy dogs. ",
+                  "type": "text"
+                }
+              ]
+            },
+            "model": "m-openai_responses",
+            "provider": "openai",
+            "receipt_id": "$RECEIPT_ID",
+            "released_2z": 33,
+            "requested_model": "m-openai_responses",
+            "settlement": "settled",
+            "shortfall_milli_2z": 0,
+            "usage": {
+              "cache_write_tokens": 0,
+              "cached_input_tokens": 0,
+              "images": 0,
+              "input_tokens": 12,
+              "output_tokens": 16,
+              "reasoning_tokens": 0,
+              "tool_calls": 0
+            },
+            "usage_source": "provider"
+          },
+          "id": "$CALL_ID",
+          "model": "m-openai_responses",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": 16,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "prompt_tokens": 12,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 28
+          }
+        },
+        "chunks": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "hold_2z": 34,
+              "input_tokens_estimate": 285,
+              "max_output_tokens": 8192,
+              "model": "m-openai_responses",
+              "provider": "openai",
+              "requested_model": "m-openai_responses"
+            },
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "The "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "quick "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "brown "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "fox "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "jumps "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "over "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "lazy "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "dogs. "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "The "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "quick "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "brown "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "fox "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "jumps "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "over "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "lazy "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "dogs. "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {},
+                "finish_reason": "stop",
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "cap_remaining_milli_2z": null,
+              "charged_2z": 1,
+              "collected_milli_2z": 1000,
+              "finish_reason": "stop",
+              "hold_2z": 34,
+              "input_tokens_estimate": 285,
+              "max_output_tokens": 8192,
+              "model": "m-openai_responses",
+              "provider": "openai",
+              "receipt_id": "$RECEIPT_ID",
+              "released_2z": 33,
+              "requested_model": "m-openai_responses",
+              "settlement": "settled",
+              "shortfall_milli_2z": 0,
+              "usage_source": "provider"
+            },
+            "id": "$CALL_ID",
+            "model": "m-openai_responses",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 16,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "prompt_tokens": 12,
+              "prompt_tokens_details": {
+                "cached_tokens": 0
+              },
+              "total_tokens": 28
+            }
+          }
+        ]
+      }
+    },
+    "provider_request": {
+      "instructions": "First instruction.\n\nSecond instruction.",
+      "input": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Question?"
+            }
+          ]
+        }
+      ]
+    },
+    "hold_extends": 0
+  }
+}
