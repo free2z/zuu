@@ -1767,6 +1767,10 @@ def test_unverified_exit_whose_delete_lands_after_the_decision_leaves_a_lease(
     started = time.monotonic()
     assert lease.release(held) is False
     elapsed = time.monotonic() - started
+    # The late DELETE lands about 9.5s after it starts. Reading the row
+    # after the log scans below let a loaded runner pass that point and
+    # observe the row already gone.
+    row_at_decision = _row(910025)
     assert decision_at - 0.4 < elapsed < 9.5, elapsed
     restart.assert_called_once_with()
     assert held.lost.is_set()
@@ -1778,8 +1782,9 @@ def test_unverified_exit_whose_delete_lands_after_the_decision_leaves_a_lease(
     assert 'LeaseHandoffTimeout' in failed[1]['error']
     assert lease._beater.snapshot() == [], 'nobody beats it any more'
     # The decision was taken with the DELETE still in flight: the row is
-    # still ours right now, and it is about to be removed by us.
-    assert _row(910025)['token'] == held.token
+    # still ours at that moment, and it is about to be removed by us.
+    assert row_at_decision is not None
+    assert row_at_decision['token'] == held.token
 
     # Let the late DELETE (t ~ 9.5s) land, then the re-INSERT behind it.
     deadline = started + 13
