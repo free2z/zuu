@@ -137,6 +137,17 @@ export function cardCheckoutFeedback(error: unknown): CardCheckoutFeedback {
       signIn: false,
     };
   }
+  if (error instanceof ApiError && error.status === 409) {
+    return {
+      title: translate(
+        MESSAGE_KEYS.featuresWalletFundingCardCheckoutKeepOriginalPurchase,
+      ),
+      description: translate(
+        MESSAGE_KEYS.featuresWalletFundingCardCheckoutOriginalCheckoutNeedsReview,
+      ),
+      signIn: false,
+    };
+  }
   if (error instanceof ApiError && error.status === 429) {
     return {
       title: translate(

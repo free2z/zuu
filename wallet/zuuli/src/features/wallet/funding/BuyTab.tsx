@@ -2,7 +2,7 @@ import { translate } from "@/i18n/translate";
 import { useTranslation as useUiTranslation } from "react-i18next";
 import { MESSAGE_KEYS } from "@/i18n/messages";
 import { Trans } from "react-i18next";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   CreditCard,
@@ -34,7 +34,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { pricing, tuzi } from "@/lib/api/free2z";
-import { useSession } from "@/store/session";
+import { captureSessionOwnership, useSession } from "@/store/session";
 import { useWallet } from "@/store/wallet";
 import { cn } from "@/lib/utils";
 import {
@@ -55,12 +55,16 @@ import {
   settleZecTopUpDemo,
   type ZecTopUpDemoRuntime,
 } from "./zec-top-up-demo";
-import {
-  cardCheckoutFeedback,
-  openCardCheckout,
-  startCardCheckout,
-} from "./card-checkout";
+import { cardCheckoutFeedback, openCardCheckout } from "./card-checkout";
 import { AccountBilling } from "./AccountBilling";
+import { getTokenSnapshot } from "@/lib/api/http";
+import {
+  clearCreditedCardPurchase,
+  pendingCardPurchase,
+  persistWebCardPurchase,
+  type CardPurchase,
+  type PendingCardPurchase,
+} from "@/lib/checkout/card-purchase";
 import { checkoutReturnMode } from "@/lib/checkout/native-return";
 
 type QuoteState =
@@ -106,6 +110,27 @@ function DemoBuyTab() {
   const [selected, setSelected] = useState<number>(BUY_PACKS[1]);
   const [custom, setCustom] = useState("");
   const [cardLoading, setCardLoading] = useState(false);
+  const [cardPurchase, setCardPurchase] = useState<{
+    pending: PendingCardPurchase;
+    order: CardPurchase;
+  } | null>(null);
+  const cardBusy = useRef(false);
+  const cardMounted = useRef(false);
+  useEffect(() => {
+    cardMounted.current = true;
+    return () => {
+      cardMounted.current = false;
+    };
+  }, []);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const reviewedCard =
+    cardPurchase?.pending.actorId === user?.id ? cardPurchase : null;
+  const cardExpired =
+    !!reviewedCard && reviewedCard.order.expires_at * 1000 <= now;
   const [zecConfirm, setZecConfirm] = useState(false);
   const [zecLoading, setZecLoading] = useState(false);
   const [quoteState, setQuoteState] = useState<QuoteState>({ status: "idle" });
@@ -162,42 +187,175 @@ function DemoBuyTab() {
     quoteState.status === "error" ||
     (quoteState.status === "ready" && zatoshisNeeded === null);
 
-  async function payWithCard() {
-    if (!valid || amount === null) return;
-    const authenticated = useSession.getState().user !== null;
-    if (authenticated) setCardLoading(true);
+  async function readOriginalCardPurchase(pending: PendingCardPurchase) {
     try {
-      const result = await startCardCheckout({
-        authenticated,
-        amount,
-        // Signed-out taps must route directly to login even if native
-        // transport discovery is temporarily unavailable.
-        returnMode: authenticated ? await checkoutReturnMode() : "web",
-        createCheckout: tuzi.buyCheckout,
-        openCheckout: openCardCheckout,
-      });
-      if (result === "sign-in") {
-        navigate("/login", { state: { returnTo: "/wallet/fund" } });
+      return await tuzi.buyCheckout(
+        pending.quantity,
+        pending.returnMode,
+        pending,
+      );
+    } catch (error) {
+      const { ApiError } = await import("@/lib/api/http");
+      if (
+        !(error instanceof ApiError) ||
+        error.status !== 503 ||
+        !error.body ||
+        typeof error.body !== "object" ||
+        !("code" in error.body) ||
+        error.body.code !== "native_checkout_unavailable" ||
+        pending.returnMode === "web"
+      )
+        throw error;
+      persistWebCardPurchase(pending);
+      return tuzi.buyCheckout(pending.quantity, pending.returnMode, pending);
+    }
+  }
+
+  async function payWithCard() {
+    const actor = useSession.getState().user;
+    if (!actor) {
+      navigate("/login", { state: { returnTo: "/wallet/fund" } });
+      return;
+    }
+    if (
+      cardBusy.current ||
+      !valid ||
+      amount === null ||
+      typeof actor.id !== "number"
+    )
+      return;
+    cardBusy.current = true;
+    setCardLoading(true);
+    const session = getTokenSnapshot();
+    const current = () =>
+      cardMounted.current &&
+      useSession.getState().user?.id === actor.id &&
+      getTokenSnapshot().generation === session.generation;
+    try {
+      const returnMode = await checkoutReturnMode();
+      if (!current()) return;
+      const pending = pendingCardPurchase(actor.id, amount, returnMode);
+      const order = await readOriginalCardPurchase(pending);
+      if (current()) setCardPurchase({ pending, order });
+    } catch (error) {
+      if (!current()) return;
+      const feedback = cardCheckoutFeedback(error);
+      toast.error(feedback.title, { description: feedback.description });
+    } finally {
+      cardBusy.current = false;
+      setCardLoading(false);
+    }
+  }
+
+  async function confirmCard() {
+    if (!reviewedCard || cardBusy.current || cardExpired) return;
+    cardBusy.current = true;
+    setCardLoading(true);
+    const actorId = reviewedCard.pending.actorId;
+    const session = getTokenSnapshot();
+    try {
+      // Re-read the original response, with the original key and terms. Never
+      // create a replacement purchase when resuming a quote or browser return.
+      const order = await readOriginalCardPurchase(reviewedCard.pending);
+      if (
+        !cardMounted.current ||
+        useSession.getState().user?.id !== actorId ||
+        getTokenSnapshot().generation !== session.generation
+      )
+        return;
+      if (
+        JSON.stringify(order.quote) !==
+          JSON.stringify(reviewedCard.order.quote) ||
+        order.id !== reviewedCard.order.id ||
+        order.url !== reviewedCard.order.url ||
+        order.expires_at !== reviewedCard.order.expires_at ||
+        order.expires_at * 1000 <= Date.now()
+      ) {
+        toast.error(
+          translate(MESSAGE_KEYS.featuresWalletFundingCardCheckoutCouldnTOpenCheckout),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabReviewOriginalAgain,
+            ),
+          },
+        );
         return;
       }
-      toast.info(
-        translate(
-          MESSAGE_KEYS.featuresWalletFundingBuyTabOpeningSecureCheckout,
-        ),
+      await openCardCheckout(order.url);
+    } catch {
+      toast.error(
+        translate(MESSAGE_KEYS.featuresWalletFundingCardCheckoutCouldnTOpenCheckout),
         {
           description: translate(
-            MESSAGE_KEYS.featuresWalletFundingBuyTabCompleteYourPurchaseWithStripe,
+            MESSAGE_KEYS.featuresWalletFundingBuyTabRetryOriginalPurchase,
           ),
         },
       );
-    } catch (error) {
-      const feedback = cardCheckoutFeedback(error);
-      toast.error(feedback.title, { description: feedback.description });
-      if (feedback.signIn) {
-        navigate("/login", { state: { returnTo: "/wallet/fund" } });
-      }
     } finally {
-      if (authenticated) setCardLoading(false);
+      cardBusy.current = false;
+      setCardLoading(false);
+    }
+  }
+
+  async function checkCardReceipt() {
+    if (!reviewedCard || cardBusy.current) return;
+    cardBusy.current = true;
+    setCardLoading(true);
+    const ownsSession = captureSessionOwnership();
+    const current = () => cardMounted.current && ownsSession();
+    try {
+      const status = await tuzi.checkoutReturnStatus(
+        reviewedCard.order.status_token,
+      );
+      if (!current()) return;
+      if (status.status === "credited") {
+        if (status.tuzisCredited !== reviewedCard.order.quote.tuzis) {
+          toast.error(
+            translate(MESSAGE_KEYS.featuresWalletFundingBuyTabCouldntVerifyPurchase),
+            {
+              description: translate(
+                MESSAGE_KEYS.featuresWalletFundingBuyTabReceiptMismatch,
+              ),
+            },
+          );
+          return;
+        }
+        clearCreditedCardPurchase(reviewedCard.pending);
+        setCardPurchase(null);
+        await useSession.getState().refresh({ isCurrent: current });
+        if (!current()) return;
+        toast.success(
+          translate(MESSAGE_KEYS.featuresWalletFundingBuyTabPurchaseConfirmed, {
+            value1: formatTuzis(status.tuzisCredited),
+          }),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabVerifiedCreditReceipt,
+            ),
+          },
+        );
+      } else
+        toast.info(
+          translate(MESSAGE_KEYS.featuresWalletFundingBuyTabPaymentProcessing),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabNoCreditReceiptYet,
+            ),
+          },
+        );
+    } catch {
+      if (!current()) return;
+      toast.error(
+        translate(MESSAGE_KEYS.featuresWalletFundingBuyTabCouldntVerifyPurchase),
+        {
+          description: translate(
+            MESSAGE_KEYS.featuresWalletFundingBuyTabRetryReceiptCheck,
+          ),
+        },
+      );
+    } finally {
+      cardBusy.current = false;
+      if (cardMounted.current) setCardLoading(false);
     }
   }
 
@@ -263,7 +421,7 @@ function DemoBuyTab() {
                 }}
                 aria-pressed={active}
                 aria-label={uiT(
-                  MESSAGE_KEYS.featuresWalletFundingBuyTabBuyFor,
+                  MESSAGE_KEYS.featuresWalletFundingBuyTabSelectFaceValue,
                   {
                     value1: formatTuzis(pack),
                     value2: formatUsd(tuzisToUsd(pack)),
@@ -341,15 +499,27 @@ function DemoBuyTab() {
       {/* Checkout panel */}
       <Card className="h-fit min-w-0 lg:sticky lg:top-4">
         <CardHeader className="pb-4">
-          <CardTitle className="flex items-baseline justify-between">
-            <span>{uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabYouPay)}</span>
+          <CardTitle className="flex flex-col items-start gap-2">
+            <span>
+              {reviewedCard
+                ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabCardTotalIncludingFees)
+                : uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabFaceValueBeforeCardFees)}
+            </span>
             <span className="text-2xl font-bold bidi-number tabular-nums">
-              {valid ? formatUsd(usd) : "—"}
+              {reviewedCard
+                ? formatUsd(reviewedCard.order.quote.amount_cents / 100)
+                : valid
+                  ? formatUsd(usd)
+                  : "—"}
             </span>
           </CardTitle>
           <CardDescription className="bidi-number tabular-nums">
             {uiT(MESSAGE_KEYS.fundingForAmount, {
-              amount: valid && amount !== null ? formatTuzis(amount) : "—",
+              amount: reviewedCard
+                ? formatTuzis(reviewedCard.order.quote.tuzis)
+                : valid && amount !== null
+                  ? formatTuzis(amount)
+                  : "—",
             })}
           </CardDescription>
         </CardHeader>
@@ -368,9 +538,44 @@ function DemoBuyTab() {
               <CreditCard className="h-4 w-4" />
             )}
             {user
-              ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabPayWithCard)
+              ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabReviewCardPurchase)
               : uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabLogInToBuy)}
           </Button>
+          {reviewedCard && (
+            <div className="space-y-3" aria-live="polite">
+              <p className="text-sm">
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabExactServerQuote, {
+                  value1: formatTuzis(reviewedCard.order.quote.tuzis),
+                  value2: formatUsd(reviewedCard.order.quote.amount_cents / 100),
+                })}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabKeepOriginalPurchase)}
+              </p>
+              {cardExpired && (
+                <p role="status">
+                  {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabQuoteExpired)}
+                </p>
+              )}
+              <Button
+                className="h-auto w-full whitespace-normal py-3"
+                disabled={cardLoading || cardExpired}
+                onClick={confirmCard}
+              >
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabPayWithCard, {
+                  value1: formatUsd(reviewedCard.order.quote.amount_cents / 100),
+                })}
+              </Button>
+              <Button
+                className="w-full"
+                variant="outline"
+                disabled={cardLoading}
+                onClick={checkCardReceipt}
+              >
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabCheckPaymentReceipt)}
+              </Button>
+            </div>
+          )}
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <ShieldCheck className="h-3.5 w-3.5 text-success" />
             {uiT(

@@ -27,9 +27,9 @@ const cacheKey = `zuuli-plugin-android-armv7-ndk${ndk}-api29`;
 // No Android target, toolchain, build command, cache boundary, or gate needs
 // changed. This digest remains the exact selector tripwire; changing it alone
 // cannot bypass the independent executable selector and required-job controls.
-// Re-derived after #1556 adds rs/crates/f2z-diagnostics/* to the selector.
+// Re-derived for the producer surfaces input and rs/crates/f2z-diagnostics/*.
 const changeDetectorDigest =
-  "054704f3babe5f5f02b2db485449cff15fa8005824a34b2c60afa5091c526bd3";
+  "366ea9b8aaf0a6952bf54cdbbb99153a445f9a04010a737ce294dd9f5d7faf69";
 const toolchainEnvDigest =
   "403f59c58bca0a37b98a3bb0ea0ae7f1c289b3531d6e1eec8496643866ee2013";
 const requiredMessagingSelector = "wallet/zuuli/*";

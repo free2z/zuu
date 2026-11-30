@@ -667,10 +667,6 @@ export const MESSAGE_KEYS = {
     "features.wallet.funding.balanceHero.spendable",
   featuresWalletFundingBalanceHeroFund2ZsInstantly:
     "features.wallet.funding.balanceHero.fund2ZsInstantly",
-  featuresWalletFundingBuyTabOpeningSecureCheckout:
-    "features.wallet.funding.buyTab.openingSecureCheckout",
-  featuresWalletFundingBuyTabCompleteYourPurchaseWithStripe:
-    "features.wallet.funding.buyTab.completeYourPurchaseWithStripe",
   featuresWalletFundingBuyTabDemoAdded:
     "features.wallet.funding.buyTab.demoAdded",
   featuresWalletFundingBuyTabLocalMockBalanceOnlyNoZECWas:
@@ -679,7 +675,8 @@ export const MESSAGE_KEYS = {
     "features.wallet.funding.buyTab.chooseAnAmount",
   featuresWalletFundingBuyTab2ZsNeverExpireAndPowerAITips:
     "features.wallet.funding.buyTab.tuzisNeverExpireAndPowerAITips",
-  featuresWalletFundingBuyTabBuyFor: "features.wallet.funding.buyTab.buyFor",
+  featuresWalletFundingBuyTabSelectFaceValue:
+    "features.wallet.funding.buyTab.selectFaceValue",
   featuresWalletFundingBuyTabCustomAmount2Z:
     "features.wallet.funding.buyTab.customAmount2Z",
   featuresWalletFundingBuyTabEG: "features.wallet.funding.buyTab.eG",
@@ -687,9 +684,40 @@ export const MESSAGE_KEYS = {
     "features.wallet.funding.buyTab.max2ZPerPurchase",
   featuresWalletFundingBuyTabEnterAPositiveWhole2ZAmountE:
     "features.wallet.funding.buyTab.enterAPositiveWhole2ZAmountE",
-  featuresWalletFundingBuyTabYouPay: "features.wallet.funding.buyTab.youPay",
   featuresWalletFundingBuyTabPayWithCard:
     "features.wallet.funding.buyTab.payWithCard",
+  featuresWalletFundingBuyTabCardTotalIncludingFees:
+    "features.wallet.funding.buyTab.cardTotalIncludingFees",
+  featuresWalletFundingBuyTabFaceValueBeforeCardFees:
+    "features.wallet.funding.buyTab.faceValueBeforeCardFees",
+  featuresWalletFundingBuyTabReviewCardPurchase:
+    "features.wallet.funding.buyTab.reviewCardPurchase",
+  featuresWalletFundingBuyTabExactServerQuote:
+    "features.wallet.funding.buyTab.exactServerQuote",
+  featuresWalletFundingBuyTabKeepOriginalPurchase:
+    "features.wallet.funding.buyTab.keepOriginalPurchase",
+  featuresWalletFundingBuyTabQuoteExpired:
+    "features.wallet.funding.buyTab.quoteExpired",
+  featuresWalletFundingBuyTabCheckPaymentReceipt:
+    "features.wallet.funding.buyTab.checkPaymentReceipt",
+  featuresWalletFundingBuyTabReviewOriginalAgain:
+    "features.wallet.funding.buyTab.reviewOriginalAgain",
+  featuresWalletFundingBuyTabRetryOriginalPurchase:
+    "features.wallet.funding.buyTab.retryOriginalPurchase",
+  featuresWalletFundingBuyTabReceiptMismatch:
+    "features.wallet.funding.buyTab.receiptMismatch",
+  featuresWalletFundingBuyTabPurchaseConfirmed:
+    "features.wallet.funding.buyTab.purchaseConfirmed",
+  featuresWalletFundingBuyTabVerifiedCreditReceipt:
+    "features.wallet.funding.buyTab.verifiedCreditReceipt",
+  featuresWalletFundingBuyTabPaymentProcessing:
+    "features.wallet.funding.buyTab.paymentProcessing",
+  featuresWalletFundingBuyTabNoCreditReceiptYet:
+    "features.wallet.funding.buyTab.noCreditReceiptYet",
+  featuresWalletFundingBuyTabCouldntVerifyPurchase:
+    "features.wallet.funding.buyTab.couldntVerifyPurchase",
+  featuresWalletFundingBuyTabRetryReceiptCheck:
+    "features.wallet.funding.buyTab.retryReceiptCheck",
   featuresWalletFundingBuyTabLogInToBuy:
     "features.wallet.funding.buyTab.logInToBuy",
   featuresWalletFundingBuyTabSecuredByStripeWeNeverSeeYour:
@@ -745,6 +773,10 @@ export const MESSAGE_KEYS = {
     "features.wallet.funding.cardCheckout.theSecureCheckoutPageCouldNotBe",
   featuresWalletFundingCardCheckoutLogInAgain:
     "features.wallet.funding.cardCheckout.logInAgain",
+  featuresWalletFundingCardCheckoutKeepOriginalPurchase:
+    "features.wallet.funding.cardCheckout.keepOriginalPurchase",
+  featuresWalletFundingCardCheckoutOriginalCheckoutNeedsReview:
+    "features.wallet.funding.cardCheckout.originalCheckoutNeedsReview",
   featuresWalletFundingCardCheckoutYourSessionExpiredLogInThenRetry:
     "features.wallet.funding.cardCheckout.yourSessionExpiredLogInThenRetry",
   featuresWalletFundingCardCheckoutCheckTheAmount:
