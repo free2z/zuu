@@ -78,3 +78,16 @@ def test_manifest_matches_reviewed_registry():
     account_exports = {row['operation_id']: row for row in manifest['operations'] if row['operation_id'].startswith('account_data_export_')}
     assert set(account_exports) == {'account_data_export_create', 'account_data_export_latest', 'account_data_export_retrieve', 'account_data_export_download'}
     assert all(not row['supported'] for row in account_exports.values())
+
+
+def test_apple_unlink_remains_outside_delegated_mcp_authority():
+    from .catalog import summary
+    from .registry import REGISTRY
+
+    operation = 'auth_social_apple_unlink'
+    assert operation not in REGISTRY
+    row = summary(operation)
+    assert row['supported'] is False
+    assert row['reason'] == (
+        'Identity, credential or account security operation requires its native authentication context.'
+    )
