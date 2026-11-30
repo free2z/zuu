@@ -36,6 +36,7 @@ import {
 } from "@/lib/checkout/native-return";
 
 import { listenForWalletHistoryLinks } from "@/lib/wallet/history-link";
+import { installNetworkLifecycle } from "@/lib/network";
 
 import AuthFeature from "@/features/auth";
 
@@ -264,8 +265,10 @@ export default function App() {
   const bootstrapWallet = useWallet((s) => s.bootstrap);
 
   useEffect(() => {
+    const stopNetworkLifecycle = installNetworkLifecycle();
     void bootstrapSession();
     void bootstrapWallet();
+    return stopNetworkLifecycle;
   }, [bootstrapSession, bootstrapWallet]);
 
   return (
