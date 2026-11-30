@@ -112,6 +112,20 @@
     "disable": "Désactiver et révoquer",
     "test": "Tester cet appareil uniquement"
   },
+  "username": {
+    "title": "Choisissez votre nom d’utilisateur",
+    "description": "Il sera votre nom public et le lien de votre profil.",
+    "label": "Nom d’utilisateur",
+    "rules": "Les lettres, chiffres et @ . + - _ sont autorisés. La casse est ignorée.",
+    "checking": "Vérification…",
+    "available": "Disponible",
+    "taken": "Ce nom d’utilisateur est déjà pris.",
+    "invalid": "Ce nom d’utilisateur est invalide ou réservé.",
+    "unavailable": "Impossible de vérifier la disponibilité. Réessayez.",
+    "continue": "Continuer avec ce nom",
+    "skip": "Utiliser un nom généré",
+    "sessionChanged": "La session a changé. Recommencez."
+  },
   "tor": {
     "title": "Tor pour les connexions du portefeuille",
     "scope": "Les RPC du portefeuille utilisent votre service Tor local. L’API Free2Z, l’inscription, les téléchargements de paramètres et les liens externes sont bloqués quand Tor est activé. Les autres applications ne sont pas couvertes.",

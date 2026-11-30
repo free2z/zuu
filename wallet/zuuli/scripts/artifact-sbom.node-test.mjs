@@ -3194,7 +3194,7 @@ test("workflow contract catches removal or weakening of artifact scans", () => {
   );
   const decorativeScan = packaging.replace(
     "      - name: Scan Linux AppImage shipped artifact\n",
-    "      - name: Decorative Linux scan\n        if: runner.os == 'Linux'\n        uses: anchore/sbom-action@fbfd9c6c189226748411491745178e0c2017392d # v0.20.10\n        with:\n          syft-version: v1.50.0\n          path: wallet/zuuli/decorative\n          config: wallet/zuuli/syft-artifact.yaml\n          format: cyclonedx-json\n          output-file: wallet/zuuli/decorative.cdx.json\n          upload-artifact: false\n      - name: Scan Linux AppImage shipped artifact\n",
+    "      - name: Decorative Linux scan\n        if: runner.os == 'Linux'\n        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3\n        with:\n          syft-version: v1.50.0\n          path: wallet/zuuli/decorative\n          config: wallet/zuuli/syft-artifact.yaml\n          format: cyclonedx-json\n          output-file: wallet/zuuli/decorative.cdx.json\n          upload-artifact: false\n      - name: Scan Linux AppImage shipped artifact\n",
   );
   assert.ok(
     artifactSbomWorkflowFailures(decorativeScan, release).some((failure) =>
@@ -3356,6 +3356,14 @@ test("workflow contract catches removal or weakening of artifact scans", () => {
       failure.includes("release linux artifacts"),
     ),
     "the policy must require exact AppImage re-extraction before release provenance",
+  );
+  const strippedLinuxBuild = packaging.replace("export NO_STRIP=true\n", "");
+  assert.notEqual(strippedLinuxBuild, packaging);
+  assert.ok(
+    artifactSbomWorkflowFailures(strippedLinuxBuild, release).some((failure) =>
+      failure.includes("Build packages executable lines changed"),
+    ),
+    "linuxdeploy must not strip Ubuntu 24.04 RELR libraries",
   );
   const uninstrumentedBuild = packaging.replace(
     "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol",
