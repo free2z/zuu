@@ -79,7 +79,9 @@ function UsernameChoice({ error, onSubmit }: { error: string | null; onSubmit: (
     }, 300);
     return () => { current = false; window.clearTimeout(timer); };
   }, [value]);
-  const status = result?.input === value ? result.status : value.trim() ? "checking" : error === "username_taken" ? "taken" : error === "username_invalid" ? "invalid" : null;
+  const takenMessage = t(MESSAGE_KEYS.usernameTaken);
+  const invalidMessage = t(MESSAGE_KEYS.usernameInvalid);
+  const status = result?.input === value ? result.status : value.trim() ? "checking" : error === takenMessage ? "taken" : error === invalidMessage ? "invalid" : null;
   return <div className="space-y-4">
     <h2 className="text-lg font-semibold">{t(MESSAGE_KEYS.usernameTitle)}</h2>
     <p>{t(MESSAGE_KEYS.usernameDescription)}</p>

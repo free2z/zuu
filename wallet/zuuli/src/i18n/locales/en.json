@@ -772,7 +772,8 @@
     "unavailable": "Could not check availability. Try again.",
     "continue": "Continue with username",
     "skip": "Use a generated username",
-    "sessionChanged": "The session changed. Start again."
+    "sessionChanged": "The session changed. Start again.",
+    "identityInactive": "The selected Zcash identity is no longer active. Try again."
   },
   "tor": {
     "title": "Tor for wallet connections",

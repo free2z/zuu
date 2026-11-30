@@ -77,6 +77,7 @@ export const MESSAGE_KEYS = {
   usernameUnavailable: "username.unavailable",
   usernameContinue: "username.continue",
   usernameSkip: "username.skip",
+  usernameIdentityInactive: "username.identityInactive",
   commonLoading: "common.loading",
   commonPending: "common.pending",
   commonRetry: "common.retry",

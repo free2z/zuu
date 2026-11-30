@@ -772,7 +772,8 @@
     "unavailable": "Impossible de vérifier la disponibilité. Réessayez.",
     "continue": "Continuer avec ce nom",
     "skip": "Utiliser un nom généré",
-    "sessionChanged": "La session a changé. Recommencez."
+    "sessionChanged": "La session a changé. Recommencez.",
+    "identityInactive": "L’identité Zcash sélectionnée n’est plus active. Réessayez."
   },
   "tor": {
     "title": "Tor pour les connexions du portefeuille",

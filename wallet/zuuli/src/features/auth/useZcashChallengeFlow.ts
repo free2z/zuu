@@ -24,8 +24,6 @@ import {
 // Both reuse this exact stepper so the crypto is never duplicated.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { MESSAGE_KEYS } from "@/i18n/messages";
 import { wallet } from "@/lib/wallet/bridge";
 import type { SignedChallenge } from "@/lib/wallet/types";
 import { auth } from "@/lib/api/free2z";
@@ -171,7 +169,6 @@ export function useZcashChallengeFlow(
   config: ChallengeFlowConfig,
 ): ZcashChallengeFlowState {
   const { verify, verifyErrorMessage, onVerified, afterSuccess, usernameChoice } = config;
-  const { t } = useTranslation();
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [steps, setSteps] = useState<Steps>(freshSteps);
@@ -305,22 +302,22 @@ export function useZcashChallengeFlow(
         if (usernameChoice && expectedWalletId) {
           const status = await wallet.getWalletStatus();
           if (!isCurrent()) return;
-          if (!sessionCurrent()) throw new Error(t(MESSAGE_KEYS.usernameSessionChanged));
+          if (!sessionCurrent()) throw new UiError(MESSAGE_KEYS.usernameSessionChanged);
           if (!status.initialized || status.activeWalletId !== expectedWalletId || status.backupRequired) {
-            throw new Error("The selected Zcash identity is no longer active. Try again.");
+            throw new UiError(MESSAGE_KEYS.usernameIdentityInactive);
           }
         }
-        if (usernameChoice && !sessionCurrent()) throw new Error(t(MESSAGE_KEYS.usernameSessionChanged));
+        if (usernameChoice && !sessionCurrent()) throw new UiError(MESSAGE_KEYS.usernameSessionChanged);
         const result = await verify(signed, desiredUsername);
         if (!isCurrent()) return;
         if (usernameChoice && expectedWalletId) {
           const status = await wallet.getWalletStatus();
           if (!isCurrent()) return;
           if (!status.initialized || status.activeWalletId !== expectedWalletId || status.backupRequired) {
-            throw new Error("The selected Zcash identity is no longer active. Try again.");
+            throw new UiError(MESSAGE_KEYS.usernameIdentityInactive);
           }
         }
-        if (usernameChoice && !sessionCurrent()) throw new Error(t(MESSAGE_KEYS.usernameSessionChanged));
+        if (usernameChoice && !sessionCurrent()) throw new UiError(MESSAGE_KEYS.usernameSessionChanged);
         setStep("verify", "done");
 
         // 5 — Land the result and let the caller react.
@@ -333,7 +330,13 @@ export function useZcashChallengeFlow(
         const code = e instanceof ApiError && e.body && typeof e.body === "object" ? (e.body as { code?: string }).code : undefined;
         if (usernameChoice && expectedWalletId && sessionCurrent() && (code === "username_required" || code === "username_taken" || code === "username_invalid")) {
           choiceContext.current = { walletId: expectedWalletId, generation: session.generation };
-          setError(code === "username_required" ? null : code);
+          setError(
+            code === "username_taken"
+              ? MESSAGE_KEYS.usernameTaken
+              : code === "username_invalid"
+                ? MESSAGE_KEYS.usernameInvalid
+                : null,
+          );
           setPhase("usernameChoice");
           return;
         }
@@ -344,7 +347,7 @@ export function useZcashChallengeFlow(
         if (isCurrent()) runningRef.current = false;
       }
     },
-    [afterSuccess, onVerified, setStep, verify, verifyErrorMessage, usernameChoice, t],
+    [afterSuccess, onVerified, setStep, verify, verifyErrorMessage, usernameChoice],
   );
 
   // Step 1 — ensure a wallet exists, then either pause for creation or run.
@@ -552,7 +555,7 @@ export function useZcashChallengeFlow(
     const snapshot = getTokenSnapshot();
     if (snapshot.token || snapshot.generation !== context.generation) {
       choiceContext.current = null;
-      setError(t(MESSAGE_KEYS.usernameSessionChanged));
+      setError(MESSAGE_KEYS.usernameSessionChanged);
       setPhase("error");
       return;
     }
@@ -563,7 +566,7 @@ export function useZcashChallengeFlow(
     setStep("prepare", "done");
     setPhase("running");
     void runCrypto(isCurrent, context.walletId, username);
-  }, [attempt, runCrypto, setStep, t]);
+  }, [attempt, runCrypto, setStep]);
 
   const retry = useCallback(() => {
     void prepareAndRun();
