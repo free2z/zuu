@@ -160,6 +160,12 @@ def test_exact_live_zcash_routes_opt_out_of_request_wide_atomicity(path):
     assert wants_atomic_request(RequestFactory().post(path)) is False
 
 
+def test_username_availability_stays_outside_the_request_wide_transaction():
+    assert wants_atomic_request(
+        RequestFactory().get("/api/auth/zcash/username-available/")
+    ) is False
+
+
 @pytest.mark.parametrize(
     ("path", "admit_target", "unavailable"),
     [
