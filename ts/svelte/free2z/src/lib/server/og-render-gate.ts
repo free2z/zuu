@@ -264,6 +264,20 @@ export class OgRenderRateLimiter {
     };
   }
 
+  /** Milliseconds until tryAcquire can admit, or 0 when it can admit now. */
+  blockedForMs(now = performance.now()): number {
+    if (this.active >= HARD_MAX_CONCURRENT_RENDERS) {
+      return Math.max(1_000, Math.ceil(this.nextAdmissionAt - now));
+    }
+    if (this.active === 0 && now >= this.nextAdmissionAt) {
+      return 0;
+    }
+    if (this.tokens < 1 || now < this.nextAdmissionAt) {
+      return Math.max(1, Math.ceil(this.nextAdmissionAt - now));
+    }
+    return 0;
+  }
+
   /** Reset the isolated instance between repeated handler fixtures. */
   resetForTest() {
     this.nextAdmissionAt = 0;
@@ -280,6 +294,16 @@ let lastRenderLogAt = 0;
 /** Return whether another uncached card render may start in this process. */
 export function tryAdmitOgRender() {
   return renderRateLimiter.tryAcquire();
+}
+
+/**
+ * How long a caller must wait before a render slot can open.
+ * Zero when a render may start now. This does not consume a slot.
+ * A lookup refusal uses it so a short lookup Retry-After cannot invite
+ * a retry that the longer render budget will still reject.
+ */
+export function ogRenderAdmissionDelayMs(now = performance.now()): number {
+  return renderRateLimiter.blockedForMs(now);
 }
 
 /** Test-only seam; production code must never reset either process budget. */

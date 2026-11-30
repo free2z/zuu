@@ -66,6 +66,10 @@ def validate(ci, release, dockerfile, ruff):
         if name=='backend':
             command=env['BACKEND_TEST_COMMAND']
             total=int(re.search(r'--splits\s+(\d+)', command)[1])
+            # Shard 8/8 exceeded the 600s budget. Nine duration splits keep each
+            # group inside that budget. Do not raise the budget instead.
+            if total != 9:
+                raise ValueError('backend must use 9 duration splits; an 8-way shard exceeded the 600s budget')
             if '--group ${{ matrix.group }}' not in command or '--durations-path .test_durations' not in command:
                 raise ValueError('backend must bind its matrix and committed durations')
         else:
@@ -73,6 +77,8 @@ def validate(ci, release, dockerfile, ruff):
         if groups != list(range(1,total+1)):
             raise ValueError('shard matrix must enumerate every test partition exactly once')
         budget=int(env[f'{variable}_BUDGET_SECONDS'])
+        if name=='backend' and budget != 600:
+            raise ValueError('backend budget stays 600 seconds')
         if budget+240 >= int(job['timeout-minutes'])*60:
             raise ValueError('internal timeout must leave setup and diagnostic headroom')
         helper=f'scripts/free2z/ci-{name if name=="backend" else "browser"}-'+('pytest.sh' if name=='backend' else 'shard.sh')
