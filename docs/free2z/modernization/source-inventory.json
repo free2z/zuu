@@ -5683,7 +5683,7 @@
       "path": "py/free2z/dj/apps/g12f/serializers/creator.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "89a5b788ab5ed370a8091c5451d51001384cdd42d98782386dfd6e9a1f4bdf4e",
+      "sha256": "6ef684e2868d6c4b9857694f26fdad66dc6105b4fe3afb3c1bab316adbf57eb3",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -6834,7 +6834,7 @@
       "path": "py/free2z/dj/apps/g12f/test_reserved_names.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "9bf429bc0d5c69676d05b29d49e67560fad066691121be09bf1f233c64af1f84",
+      "sha256": "218cf322fab8c68632a4e412d6ed8f62bb457207d2c586d2927fef4d5ab0c9a9",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -7636,7 +7636,7 @@
       "path": "py/free2z/dj/apps/g12f/usernames.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "941721d0f60bd6bee327a0e29115a5dce6c2c81fb7e0cce23df58276d494c92e",
+      "sha256": "9799ce55d8d8ec598ebfafaa92313abb8ad7664b2a47c361d743d4ddb8b5ddb8",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11818,7 +11818,7 @@
       "path": "py/free2z/dj/apps/openai/test_transaction_scope.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "cb24412bc41aa7d2094b73cc499b3b6348eefd1175b9a0c691d7b09d1b8105a5",
+      "sha256": "514dfa39980372ebcb75f0babb567821ba2aa888da320b62ff98b4a8d52fd8f1",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14354,7 +14354,7 @@
       "path": "py/free2z/dj/apps/test_throttling.py",
       "subsystem": "test_throttling.py",
       "kind": "django-python",
-      "sha256": "328d9add0df965e8e073c4a81f73086357f6875e0ed8f73e5f5f9b0b6f034398",
+      "sha256": "e027f5eaf27d77c4b4298c21813c1aa7aef37aedecedc700f43d780e9a76e052",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -16164,7 +16164,7 @@
       "path": "py/free2z/dj/apps/zauth/serializers.py",
       "subsystem": "zauth",
       "kind": "django-python",
-      "sha256": "892338b60fe3f059aa79728300e3317f0df5cc931e5e5f45c907efd2b78e7995",
+      "sha256": "852428950fd69c144ef743258fcaacbd3fec60ee7bac9c72d04946cedf1ae5c2",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -16177,7 +16177,7 @@
       "path": "py/free2z/dj/apps/zauth/test_authentication_admission.py",
       "subsystem": "zauth",
       "kind": "django-python",
-      "sha256": "d1f285890a34294192bb5d63089c0891899ec4bed86279aee256f90e0e0df1fe",
+      "sha256": "3869e151782025b505f06518e3eac4c5cbae2c3e7bc5d306ff1a0a66f023d74a",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -16229,7 +16229,7 @@
       "path": "py/free2z/dj/apps/zauth/test_zauth.py",
       "subsystem": "zauth",
       "kind": "django-python",
-      "sha256": "60d197e9e73e195b3c514ba061f46fb3f9888fbbbbfadde1ee2062fd89bab1cf",
+      "sha256": "02ee6e787bf0542346387a7944134af9dfbdc1eb87a915f76d2951287708087b",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -16242,7 +16242,7 @@
       "path": "py/free2z/dj/apps/zauth/urls.py",
       "subsystem": "zauth",
       "kind": "django-python",
-      "sha256": "ad5fa2d31445ba11fece3010888b847f3ef1aeb41955e303f698459824ec1f55",
+      "sha256": "f06dffa44d45a10ac3f32fb02c61cc508bc0b6795bcd3a2e14dbcfdec1039dd6",
       "facts": [
         {
           "type": "registration",
@@ -16253,6 +16253,11 @@
           "type": "registration",
           "name": "path",
           "line": 7
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 8
         }
       ],
       "triage": {
@@ -16292,22 +16297,27 @@
       "path": "py/free2z/dj/apps/zauth/views.py",
       "subsystem": "zauth",
       "kind": "django-python",
-      "sha256": "be8c74b41299cbd8f458cad949c747f2ccccb58193ebe5b774a2f59b38d67e14",
+      "sha256": "0f6525bf0d9e7268c4d5a165ec0603bb4cb6f348a6c1af9f6250c0c218fa75cf",
       "facts": [
         {
           "type": "declaration",
           "name": "ZcashAdmissionBeforeAuthenticationAPIView",
-          "line": 119
+          "line": 125
+        },
+        {
+          "type": "declaration",
+          "name": "UsernameAvailabilityView",
+          "line": 186
         },
         {
           "type": "declaration",
           "name": "ZcashChallengeView",
-          "line": 405
+          "line": 433
         },
         {
           "type": "declaration",
           "name": "ZcashLoginView",
-          "line": 450
+          "line": 478
         }
       ],
       "triage": {
@@ -23265,7 +23275,7 @@
       "path": "ts/svelte/free2z/src/lib/api/auth/auth.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "23a7f82e258496de52bf3629ce701fb3e1444a4adf20b95fa54f5226ea8c0dcf",
+      "sha256": "5edb5575f1148d787dbf89f16e22e2172fec3897a9f96e54684c87bd65ef8910",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -23421,7 +23431,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "78c5b7f41723d7f4749813c3eda36d2a97cec417da32e9ebebf33acabc68f2ae",
+      "sha256": "3b241d177e5e3a7cc8266ff833273795b7a10ca71130be9f55b9852e8cbdadec",
       "facts": [],
       "triage": {
         "owner": "free2z",
