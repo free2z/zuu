@@ -273,7 +273,11 @@ test("latest preference read wins within one session", async ({ page }) => {
     },
   );
   const toggle = await openAccount(page);
-  const retry = page.getByRole("button", { name: "Retry" });
+  // "Retry email status" is a different control. A substring match selects both.
+  const retry = page
+    .locator("label[for='low-balance-notice']")
+    .locator("xpath=..")
+    .getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
   await retry.click();
   await retry.click();

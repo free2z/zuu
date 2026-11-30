@@ -492,6 +492,20 @@ export const ApplicationStatusEnum = {
 } as const;
 
 /**
+ * * `public` - public
+ * * `private` - private
+ * * `subscribers` - subscribers
+ */
+export type AudienceEnum = typeof AudienceEnum[keyof typeof AudienceEnum];
+
+
+export const AudienceEnum = {
+  public: 'public',
+  private: 'private',
+  subscribers: 'subscribers',
+} as const;
+
+/**
  * The public half of the handle authority, for configuring a log.
  */
 export interface AuthorityInfo {
@@ -762,6 +776,8 @@ export interface BasicInfo {
   is_individual?: boolean | null;
   readonly application_status: ApplicationStatusEnum;
   readonly rejection_reason: string;
+  readonly tax_form_classification: string;
+  readonly tax_form_version: number;
 }
 
 export type BlankEnum = typeof BlankEnum[keyof typeof BlankEnum];
@@ -1327,6 +1343,10 @@ export interface CheckoutSessionResponse {
   /** @maxLength 2048 */
   url: string;
   quote: CheckoutQuote;
+  /** @minimum 1 */
+  expires_at?: number;
+  /** @maxLength 1024 */
+  status_token?: string;
 }
 
 export interface ClientSecret {
@@ -1959,6 +1979,8 @@ export interface CreatorMeeting {
      * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
      */
   price_per_minute?: string;
+  /** @maxLength 255 */
+  title?: string;
   e2ee?: boolean;
 }
 
@@ -2968,6 +2990,29 @@ export interface HostSessionStatus {
 }
 
 /**
+ * * `available` - available
+ * * `unavailable` - unavailable
+ */
+export type HostUsageStatusEnum = typeof HostUsageStatusEnum[keyof typeof HostUsageStatusEnum];
+
+
+export const HostUsageStatusEnum = {
+  available: 'available',
+  unavailable: 'unavailable',
+} as const;
+
+/**
+ * Usage settled for the current provider session; never historical.
+ */
+export interface HostUsage {
+  /** @nullable */
+  amount_2z: number | null;
+  complete: boolean;
+  as_of: string;
+  status: HostUsageStatusEnum;
+}
+
+/**
  * * `donation` - donation
  * * `ppv` - ppv
  */
@@ -3469,6 +3514,13 @@ export const RoleEnum = {
 export interface MeetingJoinRequestSchema {
   /** Original viewer account ID; required for a first-party paid PPV join under the active economic policy. */
   expected_actor_id?: number;
+  /** @maxLength 255 */
+  title?: string;
+  /**
+     * Host only, PPV only. Ignored when resuming or taking over a live session: a live stream's price never changes mid-session.
+     * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
+     */
+  price_per_minute?: string;
   /** Stable UUID for one paid PPV join attempt. Reuse it when retrying an ambiguous provider response; generate a new one for a new join. */
   admission_idempotency_key?: string;
   /**
@@ -3482,11 +3534,6 @@ export interface MeetingJoinRequestSchema {
   host_session?: string;
   /** Host only. Deliberately move the broadcaster seat to this tab when another tab or device holds it. The other tab is told on its next heartbeat and leaves the room. The live room is kept, so viewers stay connected. */
   takeover?: boolean;
-  /**
-     * Host only, PPV only. Ignored when resuming or taking over a live session: a live stream's price never changes mid-session.
-     * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
-     */
-  price_per_minute?: string;
 }
 
 export interface MeetingJoinResponse {
@@ -4427,6 +4474,135 @@ export interface Pricing {
 }
 
 /**
+ * * `free` - free
+ * * `paid` - paid
+ */
+export type ProducerAccessEnum = typeof ProducerAccessEnum[keyof typeof ProducerAccessEnum];
+
+
+export const ProducerAccessEnum = {
+  free: 'free',
+  paid: 'paid',
+} as const;
+
+export type ProducerErrorOperation = {[key: string]: unknown};
+
+/**
+ * * `draft` - draft
+ * * `provisioning` - provisioning
+ * * `ready` - ready
+ * * `live` - live
+ * * `interrupted` - interrupted
+ * * `ending` - ending
+ * * `ended` - ended
+ * * `failed` - failed
+ * * `cleaned_up` - cleaned_up
+ */
+export type ProducerStateEnum = typeof ProducerStateEnum[keyof typeof ProducerStateEnum];
+
+
+export const ProducerStateEnum = {
+  draft: 'draft',
+  provisioning: 'provisioning',
+  ready: 'ready',
+  live: 'live',
+  interrupted: 'interrupted',
+  ending: 'ending',
+  ended: 'ended',
+  failed: 'failed',
+  cleaned_up: 'cleaned_up',
+} as const;
+
+export interface ProducerStatus {
+  id: string;
+  state: ProducerStateEnum;
+  version: number;
+  title: string;
+  description: string;
+  audience: string;
+  access: string;
+  owner: string;
+  /** @nullable */
+  room_id: string | null;
+  /** @nullable */
+  participants: number | null;
+  error_code: string;
+  /** @nullable */
+  ended_at: string | null;
+  heartbeat_seconds: number;
+  grace_seconds: number;
+}
+
+export interface ProducerError {
+  code: string;
+  stream?: ProducerStatus;
+  operation?: ProducerErrorOperation;
+  /** @nullable */
+  auth_token?: string | null;
+}
+
+/**
+ * * `draft` - draft
+ * * `update` - update
+ * * `provision` - provision
+ * * `refresh` - refresh
+ * * `publish` - publish
+ * * `heartbeat` - heartbeat
+ * * `interrupt` - interrupt
+ * * `takeover` - takeover
+ * * `end` - end
+ */
+export type ProducerInstructionActionEnum = typeof ProducerInstructionActionEnum[keyof typeof ProducerInstructionActionEnum];
+
+
+export const ProducerInstructionActionEnum = {
+  draft: 'draft',
+  update: 'update',
+  provision: 'provision',
+  refresh: 'refresh',
+  publish: 'publish',
+  heartbeat: 'heartbeat',
+  interrupt: 'interrupt',
+  takeover: 'takeover',
+  end: 'end',
+} as const;
+
+export interface ProducerInstruction {
+  action: ProducerInstructionActionEnum;
+  idempotency_key: string;
+  /** @minimum 1 */
+  expected_actor_id: number;
+  owner: string;
+  /** @minimum 1 */
+  version: number;
+  /** @maxLength 120 */
+  title: string;
+  /** @maxLength 2000 */
+  description: string;
+  audience: AudienceEnum;
+  access: ProducerAccessEnum;
+}
+
+export interface ProducerReadiness {
+  eligible: boolean;
+  ready: boolean;
+  provider_configured: boolean;
+  provider_reachable: boolean;
+  supported_audiences: string[];
+  supported_access: string[];
+  contract_version: number;
+}
+
+export type ProducerResultOperation = {[key: string]: unknown};
+
+export interface ProducerResult {
+  stream: ProducerStatus;
+  operation: ProducerResultOperation;
+  /** @nullable */
+  auth_token: string | null;
+}
+
+/**
  * Send a prompt to the conversation's model and get the reply.
  */
 export interface PromptRequest {
@@ -4450,6 +4626,10 @@ export interface PublicMeetingList {
      * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
      */
   price_per_minute?: string;
+  /** @maxLength 255 */
+  title?: string;
+  /** @nullable */
+  readonly admission_minimum_tuzis: number | null;
 }
 
 /**
@@ -5163,11 +5343,36 @@ export interface TagSuggestion {
 }
 
 /**
+ * * `W-9` - W-9
+ * * `W-8BEN` - W-8BEN
+ * * `W-8BEN-E` - W-8BEN-E
+ */
+export type TaxFormClassificationEnum = typeof TaxFormClassificationEnum[keyof typeof TaxFormClassificationEnum];
+
+
+export const TaxFormClassificationEnum = {
+  'W-9': 'W-9',
+  'W-8BEN': 'W-8BEN',
+  'W-8BEN-E': 'W-8BEN-E',
+} as const;
+
+/**
  * `GET /api/kyc/get-tax-form-file` — null when nothing is uploaded yet.
  */
 export interface TaxFormFile {
   /** @nullable */
   file: string | null;
+  /** @minimum 0 */
+  tax_form_version: number;
+}
+
+/**
+ * Required while submitting NEW; omitted only for APPROVED -> NEW.
+ */
+export interface TaxFormPrecondition {
+  /** @minimum 0 */
+  tax_form_version?: number;
+  tax_form_classification?: TaxFormClassificationEnum;
 }
 
 /**
@@ -5178,6 +5383,9 @@ export interface TaxFormFile {
  * file says "send a file here", nothing more.
  */
 export interface TaxFormUploadRequest {
+  /** @minimum 0 */
+  tax_form_version: number;
+  tax_form_classification: TaxFormClassificationEnum;
   /** Completed tax form. PDF only; validated by content, not by the Content-Type the client declares. */
   file: string;
 }
@@ -5189,6 +5397,8 @@ export interface TaxFormUploadResponse {
      * @nullable
      */
   file_url: string | null;
+  /** @minimum 0 */
+  tax_form_version: number;
 }
 
 /**
@@ -5741,6 +5951,8 @@ export interface UserInfo {
 export interface UserProfileSignature {
   /** @maxLength 255 */
   tax_form_signature?: string;
+  tax_form_version: number;
+  tax_form_classification: string;
 }
 
 /**

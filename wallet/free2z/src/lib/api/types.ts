@@ -57,6 +57,14 @@ export interface CreatorDetail {
   p2paddr?: string | null;
 }
 
+/** Viewer-specific state from GET/PUT/DELETE /api/creator/{username}/follow/. */
+export interface CreatorFollowState {
+  username: string;
+  following: boolean;
+  follower_count: number;
+  following_count: number;
+}
+
 export interface AuthUser {
   id?: number;
   username: string;
@@ -358,12 +366,17 @@ export interface Livestream {
   username: string;
   creator: SimpleCreator;
   title: string;
+  /** Authoritative host-supplied room title; empty only for legacy rooms. */
   kind: StreamKind;
   live: boolean;
   /** Authoritative hydrated count, or null while the count is unavailable. */
   participants: number | null;
-  /** 2Z price to join (0 for free broadcast). */
+  /** Compatibility alias for the authoritative admission minimum; never a charge. */
   price_tuzis: number;
+  /** Creator's actual PPV rate, in 2Z per minute. */
+  price_per_minute?: string;
+  /** Backend reported minimum balance for PPV admission; not a debit. */
+  admission_minimum_tuzis: number | null;
   thumbnail?: string | null;
   started_at?: string;
   category?: string;
@@ -497,6 +510,8 @@ export interface KycProfile {
   is_us: boolean | null;
   is_individual: boolean | null;
   application_status: KycApplicationStatus;
+  tax_form_classification: KycTaxFormKind | "";
+  tax_form_version: number;
 }
 
 /** Fields the applicant sets in the "basic info" step — POST /api/kyc/user-profile. */
@@ -525,6 +540,12 @@ export interface KycTaxFormFile {
 /** POST /api/kyc/upload-tax-form (multipart, field `file`) response. */
 export interface KycTaxFormUploadResult {
   file_url: string;
+  tax_form_version: number;
+}
+
+export interface KycTaxFormPrecondition {
+  tax_form_version: number;
+  tax_form_classification: KycTaxFormKind;
 }
 
 /** GET/POST /api/kyc/tax-form-signature. */

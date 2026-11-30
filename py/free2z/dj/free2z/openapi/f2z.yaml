@@ -2592,6 +2592,29 @@ paths:
           description: 'Host start only: another tab or device holds the broadcaster
             seat (`already_live_elsewhere`). Nothing was created, joined or rotated.
             Retry with `takeover: true` to move the broadcast here.'
+  /api/dyte/{username}/broadcast-usage:
+    get:
+      operationId: dyte_broadcast_usage_retrieve
+      description: Settled hosting fees for the caller's active broadcast session
+        only.
+      parameters:
+      - in: path
+        name: username
+        schema:
+          type: string
+        required: true
+      tags:
+      - dyte
+      security:
+      - cookieAuth: []
+      - knoxApiToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostUsage'
+          description: ''
   /api/dyte/{username}/host-session:
     get:
       operationId: dyte_host_session_retrieve
@@ -2972,6 +2995,389 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RecordingStatus'
+          description: ''
+  /api/dyte/producer/v1:
+    get:
+      operationId: dyte_producer_v1_readiness
+      tags:
+      - dyte
+      security:
+      - cookieAuth: []
+      - knoxApiToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerReadiness'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+    post:
+      operationId: dyte_producer_v1_draft
+      tags:
+      - dyte
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProducerInstruction'
+        required: true
+      security:
+      - cookieAuth: []
+      - knoxApiToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerResult'
+          description: ''
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerResult'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+  /api/dyte/producer/v1/{stream_id}:
+    get:
+      operationId: dyte_producer_v1_status
+      parameters:
+      - in: path
+        name: stream_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - dyte
+      security:
+      - cookieAuth: []
+      - knoxApiToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerStatus'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+    post:
+      operationId: dyte_producer_v1_action
+      parameters:
+      - in: path
+        name: stream_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - dyte
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProducerInstruction'
+        required: true
+      security:
+      - cookieAuth: []
+      - knoxApiToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerResult'
+          description: ''
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerResult'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+  /api/dyte/producer/v1/history:
+    get:
+      operationId: dyte_producer_v1_history
+      tags:
+      - dyte
+      security:
+      - cookieAuth: []
+      - knoxApiToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProducerStatus'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProducerError'
           description: ''
   /api/dyte/public/:
     get:
@@ -4830,6 +5236,17 @@ paths:
         REJECTED application answers 400 — only a reviewer moves those.'
       tags:
       - kyc
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaxFormPrecondition'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TaxFormPrecondition'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TaxFormPrecondition'
       security:
       - cookieAuth: []
       - knoxApiToken: []
@@ -4989,6 +5406,7 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/UserProfileSignature'
+        required: true
       security:
       - cookieAuth: []
       - knoxApiToken: []
@@ -7211,6 +7629,17 @@ paths:
   /api/stripe/create-checkout-session/:
     post:
       operationId: stripe_create_checkout_session_create
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: 'Optional legacy-compatible native retry identity: 16-128 ASCII
+          letters, digits, underscores or hyphens. Requires expected_actor_id. Retained
+          permanently per account: same terms replay the original response, changed
+          terms or an unresolved worker return 409. No stale takeover. Returns expires_at
+          and a user-bound status_token; review the exact quote before opening the
+          URL. Never replace an unresolved instruction.'
       tags:
       - stripe
       requestBody:
@@ -11114,6 +11543,16 @@ components:
         * `PENDING` - Pending
         * `APPROVED` - Approved
         * `REJECTED` - Rejected
+    AudienceEnum:
+      enum:
+      - public
+      - private
+      - subscribers
+      type: string
+      description: |-
+        * `public` - public
+        * `private` - private
+        * `subscribers` - subscribers
     AuthorityInfo:
       type: object
       description: The public half of the handle authority, for configuring a log.
@@ -11327,10 +11766,18 @@ components:
         rejection_reason:
           type: string
           readOnly: true
+        tax_form_classification:
+          type: string
+          readOnly: true
+        tax_form_version:
+          type: integer
+          readOnly: true
       required:
       - application_status
       - id
       - rejection_reason
+      - tax_form_classification
+      - tax_form_version
     BlankEnum:
       enum:
       - ''
@@ -12064,6 +12511,12 @@ components:
           maxLength: 2048
         quote:
           $ref: '#/components/schemas/CheckoutQuote'
+        expires_at:
+          type: integer
+          minimum: 1
+        status_token:
+          type: string
+          maxLength: 1024
       required:
       - id
       - quote
@@ -12905,6 +13358,9 @@ components:
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
           description: Optional fee set by Creator
+        title:
+          type: string
+          maxLength: 255
         e2ee:
           type: boolean
       required:
@@ -14516,6 +14972,33 @@ components:
       - last_seen_at
       - meeting_type
       - ttl_seconds
+    HostUsage:
+      type: object
+      description: Usage settled for the current provider session; never historical.
+      properties:
+        amount_2z:
+          type: integer
+          nullable: true
+        complete:
+          type: boolean
+        as_of:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/HostUsageStatusEnum'
+      required:
+      - amount_2z
+      - as_of
+      - complete
+      - status
+    HostUsageStatusEnum:
+      enum:
+      - available
+      - unavailable
+      type: string
+      description: |-
+        * `available` - available
+        * `unavailable` - unavailable
     IdempotentDonationRequest:
       type: object
       properties:
@@ -15292,6 +15775,15 @@ components:
           type: integer
           description: Original viewer account ID; required for a first-party paid
             PPV join under the active economic policy.
+        title:
+          type: string
+          maxLength: 255
+        price_per_minute:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          description: 'Host only, PPV only. Ignored when resuming or taking over
+            a live session: a live stream''s price never changes mid-session.'
         admission_idempotency_key:
           type: string
           format: uuid
@@ -15320,12 +15812,6 @@ components:
             when another tab or device holds it. The other tab is told on its next
             heartbeat and leaves the room. The live room is kept, so viewers stay
             connected.
-        price_per_minute:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          description: 'Host only, PPV only. Ignored when resuming or taking over
-            a live session: a live stream''s price never changes mid-session.'
     MeetingJoinResponse:
       type: object
       properties:
@@ -16867,6 +17353,208 @@ components:
       - usd_per_tuzi
       - zec_promotion
       - zec_usd
+    ProducerAccessEnum:
+      enum:
+      - free
+      - paid
+      type: string
+      description: |-
+        * `free` - free
+        * `paid` - paid
+    ProducerError:
+      type: object
+      properties:
+        code:
+          type: string
+        stream:
+          $ref: '#/components/schemas/ProducerStatus'
+        operation:
+          type: object
+          additionalProperties: {}
+        auth_token:
+          type: string
+          nullable: true
+      required:
+      - code
+    ProducerInstruction:
+      type: object
+      properties:
+        action:
+          $ref: '#/components/schemas/ProducerInstructionActionEnum'
+        idempotency_key:
+          type: string
+          format: uuid
+        expected_actor_id:
+          type: integer
+          minimum: 1
+        owner:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 2000
+        audience:
+          $ref: '#/components/schemas/AudienceEnum'
+        access:
+          $ref: '#/components/schemas/ProducerAccessEnum'
+      required:
+      - access
+      - action
+      - audience
+      - description
+      - expected_actor_id
+      - idempotency_key
+      - owner
+      - title
+      - version
+      additionalProperties: false
+    ProducerInstructionActionEnum:
+      enum:
+      - draft
+      - update
+      - provision
+      - refresh
+      - publish
+      - heartbeat
+      - interrupt
+      - takeover
+      - end
+      type: string
+      description: |-
+        * `draft` - draft
+        * `update` - update
+        * `provision` - provision
+        * `refresh` - refresh
+        * `publish` - publish
+        * `heartbeat` - heartbeat
+        * `interrupt` - interrupt
+        * `takeover` - takeover
+        * `end` - end
+    ProducerReadiness:
+      type: object
+      properties:
+        eligible:
+          type: boolean
+        ready:
+          type: boolean
+        provider_configured:
+          type: boolean
+        provider_reachable:
+          type: boolean
+        supported_audiences:
+          type: array
+          items:
+            type: string
+        supported_access:
+          type: array
+          items:
+            type: string
+        contract_version:
+          type: integer
+      required:
+      - contract_version
+      - eligible
+      - provider_configured
+      - provider_reachable
+      - ready
+      - supported_access
+      - supported_audiences
+    ProducerResult:
+      type: object
+      properties:
+        stream:
+          $ref: '#/components/schemas/ProducerStatus'
+        operation:
+          type: object
+          additionalProperties: {}
+        auth_token:
+          type: string
+          nullable: true
+      required:
+      - auth_token
+      - operation
+      - stream
+    ProducerStateEnum:
+      enum:
+      - draft
+      - provisioning
+      - ready
+      - live
+      - interrupted
+      - ending
+      - ended
+      - failed
+      - cleaned_up
+      type: string
+      description: |-
+        * `draft` - draft
+        * `provisioning` - provisioning
+        * `ready` - ready
+        * `live` - live
+        * `interrupted` - interrupted
+        * `ending` - ending
+        * `ended` - ended
+        * `failed` - failed
+        * `cleaned_up` - cleaned_up
+    ProducerStatus:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/ProducerStateEnum'
+        version:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        audience:
+          type: string
+        access:
+          type: string
+        owner:
+          type: string
+          format: uuid
+        room_id:
+          type: string
+          format: uuid
+          nullable: true
+        participants:
+          type: integer
+          nullable: true
+        error_code:
+          type: string
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+        heartbeat_seconds:
+          type: integer
+        grace_seconds:
+          type: integer
+      required:
+      - access
+      - audience
+      - description
+      - ended_at
+      - error_code
+      - grace_seconds
+      - heartbeat_seconds
+      - id
+      - owner
+      - participants
+      - room_id
+      - state
+      - title
+      - version
     PromptRequest:
       type: object
       description: Send a prompt to the conversation's model and get the reply.
@@ -16982,7 +17670,15 @@ components:
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
           description: Optional fee set by Creator
+        title:
+          type: string
+          maxLength: 255
+        admission_minimum_tuzis:
+          type: integer
+          nullable: true
+          readOnly: true
       required:
+      - admission_minimum_tuzis
       - avatar
       - meeting_type
       - username
@@ -18456,6 +19152,16 @@ components:
         * `comment` - Comment
         * `zpage` - zPage
         * `creator` - Creator
+    TaxFormClassificationEnum:
+      enum:
+      - W-9
+      - W-8BEN
+      - W-8BEN-E
+      type: string
+      description: |-
+        * `W-9` - W-9
+        * `W-8BEN` - W-8BEN
+        * `W-8BEN-E` - W-8BEN-E
     TaxFormFile:
       type: object
       description: '`GET /api/kyc/get-tax-form-file` — null when nothing is uploaded
@@ -18464,8 +19170,21 @@ components:
         file:
           type: string
           nullable: true
+        tax_form_version:
+          type: integer
+          minimum: 0
       required:
       - file
+      - tax_form_version
+    TaxFormPrecondition:
+      type: object
+      description: Required while submitting NEW; omitted only for APPROVED -> NEW.
+      properties:
+        tax_form_version:
+          type: integer
+          minimum: 0
+        tax_form_classification:
+          $ref: '#/components/schemas/TaxFormClassificationEnum'
     TaxFormUploadRequest:
       type: object
       description: |-
@@ -18475,6 +19194,11 @@ components:
         sniffed by `validation.validate_kyc_upload`. Documenting the field as a
         file says "send a file here", nothing more.
       properties:
+        tax_form_version:
+          type: integer
+          minimum: 0
+        tax_form_classification:
+          $ref: '#/components/schemas/TaxFormClassificationEnum'
         file:
           type: string
           format: uri
@@ -18482,6 +19206,8 @@ components:
             the Content-Type the client declares.
       required:
       - file
+      - tax_form_classification
+      - tax_form_version
     TaxFormUploadResponse:
       type: object
       properties:
@@ -18491,9 +19217,13 @@ components:
           type: string
           nullable: true
           description: Authenticated `/uploadz/private/...` path. Never public.
+        tax_form_version:
+          type: integer
+          minimum: 0
       required:
       - file_url
       - message
+      - tax_form_version
     ThreadAccessEnum:
       enum:
       - public
@@ -19592,6 +20322,15 @@ components:
         tax_form_signature:
           type: string
           maxLength: 255
+        tax_form_version:
+          type: integer
+          writeOnly: true
+        tax_form_classification:
+          type: string
+          writeOnly: true
+      required:
+      - tax_form_classification
+      - tax_form_version
     ZPageCreateIdempotencyError:
       type: object
       description: |-

@@ -1620,6 +1620,10 @@ SPECTACULAR_SETTINGS = {
     'ENUM_NAME_OVERRIDES': {
         # Keep the existing publication client enum stable when account exports reuse it.
         'PublicationExportJobStatusEnum': (('queued', 'Queued'), ('running', 'Running'), ('ready', 'Ready'), ('failed', 'Failed'), ('expired', 'Expired')),
+        'AccessEnum': ['private', 'members', 'public'],
+        'ProducerAccessEnum': ['free', 'paid'],
+        'ProducerStateEnum': ['draft', 'provisioning', 'ready', 'live', 'interrupted', 'ending', 'ended', 'failed', 'cleaned_up'],
+        'StateEnum': ['requested', 'approved', 'signing', 'broadcast_unknown', 'broadcast', 'confirmed', 'rejected'],
         'StatusEnum': ('queued', 'delivered', 'refunded'),
         # dj.apps.g12f.account_deletion.BLOCKERS: a named enum rather than
         # the generic `BlockersEnum` drf-spectacular would otherwise derive.
@@ -3346,6 +3350,8 @@ SOCIAL_REDIRECT_URI_ALLOWLIST = [
 EMAIL_BACKEND = "dj.apps.emails.backends.BoundedSendgridBackend"
 EMAIL_SEND_TIMEOUT_SECONDS = _positive_float_env(
     "EMAIL_SEND_TIMEOUT_SECONDS", 10.0)
+if EMAIL_SEND_TIMEOUT_SECONDS > 30:
+    raise ValueError("EMAIL_SEND_TIMEOUT_SECONDS must not exceed 30 seconds")
 
 # THE one From address for every message we send. Until  this literal was
 # copied into three call sites (two in emails/views.py, one in e2ee/tasks.py),
@@ -3394,3 +3400,10 @@ if os.getenv('ENABLE_DEBUG_TOOLBAR', False):
 
 # Enable only after dedicated mcp-ai workers register oidc.invoke_mcp_ai.
 MCP_AI_ENABLED = _boolean_env("MCP_AI_ENABLED", False)
+
+# Versioned producer API uses Cloudflare's current, documented REST surface.
+# Empty by default; compatibility viewer and producer app identities must agree.
+RTK_PRODUCER_ACCOUNT_ID = os.environ.get('RTK_PRODUCER_ACCOUNT_ID', '')
+RTK_PRODUCER_APP_ID = os.environ.get('RTK_PRODUCER_APP_ID', '')
+RTK_PRODUCER_API_TOKEN = os.environ.get('RTK_PRODUCER_API_TOKEN', '')
+RTK_PRODUCER_HOST_PRESET = os.environ.get('RTK_PRODUCER_HOST_PRESET', '')

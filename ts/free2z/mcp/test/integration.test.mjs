@@ -897,6 +897,22 @@ test("private account exports are absent and rejected before any transport", asy
   assert.equal(f.received[1].url, "/api/exports/publications/");
 });
 
+test("producer schema is discoverable but cannot start an MCP broadcast", async (t) => {
+  const f = await fixture(t);
+  const producer = [...operations.values()].filter((op) =>
+    op.id.startsWith("dyte_producer_v1_"),
+  );
+  assert.equal(producer.length, 5);
+  for (const op of producer) {
+    assert.equal(describe(op).supported, false);
+    await assert.rejects(
+      execute(f.config, { operation_id: op.id }),
+      /interactive Free2Z broadcast client/,
+    );
+  }
+  assert.equal(f.received.length, 0);
+});
+
 test("app ownership transfer stays unavailable through MCP", async (t) => {
   const f = await fixture(t);
   for (const operation_id of [

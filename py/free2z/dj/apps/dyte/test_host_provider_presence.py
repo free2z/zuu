@@ -574,6 +574,9 @@ def test_nullable_presence_migration_preserves_old_pod_inserts_without_fabricati
         # An older application omits the new columns during rolling deploys.
         after = OldMeeting.objects.create(creator_id=creator.pk, meeting_type='broadcast',
             meeting_id=str(uuid.uuid4()))
+        # Later columns, including title, exist only at the leaf. The current
+        # model cannot be read against the 0019 schema.
+        MigrationExecutor(connection).migrate(MigrationLoader(connection).graph.leaf_nodes())
         for pk in (before.pk, after.pk):
             meeting = CreatorMeeting.objects.get(pk=pk)
             assert meeting.host_peer_id is None and meeting.host_joined_at is None and meeting.host_left_at is None
