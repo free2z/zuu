@@ -64,7 +64,8 @@
     "tailwind-merge": "^3.4.0",
     "tailwindcss-animate": "^1.0.7",
     "unist-util-visit": "^5.0.0",
-    "zustand": "^5.0.0"
+    "zustand": "^5.0.0",
+    "@free2z/producer": "file:../../ts/free2z/producer"
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",
