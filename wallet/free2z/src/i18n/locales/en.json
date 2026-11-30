@@ -197,6 +197,14 @@
       "refreshingTicket": "Getting a fresh ticket…",
       "tryAgain": "Try again",
       "waitingForConnection": "Waiting for connection"
+    },
+    "usage": {
+      "title": "Recorded hosting fees · this broadcast",
+      "unavailable": "Usage unavailable",
+      "partial": "Recorded hosting fees so far. Settlements may be delayed; this is not a final total.",
+      "updated": "Updated {time}",
+      "refreshFailed": "Usage could not be refreshed.",
+      "loading": "Loading recorded usage…"
     }
   },
   "navigation": {
@@ -314,5 +322,7 @@
     "copied": "Report copied.",
     "failed": "The action could not be completed. You can select the report below.",
     "nativeFree2z": "Native panic capture uses a bounded local file when storage is available. Native readback is intentionally unavailable in Free2Z to protect this content surface. This report contains frontend records only."
-  }
+  },
+  "purchase.unavailable": "Digital purchases are unavailable in this Android app.",
+  "navigation.tuzisBalance": "2Z balance"
 }

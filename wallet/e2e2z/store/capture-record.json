@@ -4,7 +4,7 @@
   "runtimeEvidence": "linux-chromium-fixture-render-not-physical-android-device",
   "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
   "sourceDigest": "9c60907c5cee586056ffd42ca03b44231c9a4d8466b5b82931d72d672fd313c6",
-  "contractDigest": "60de2d2a6b87890860c6c1baa79f6a0b0ec6189d26af3292574b96df1871da50",
+  "contractDigest": "a3a9023686dc08c3a901ca52da7ec2da2dfb6e9f52990bdb89a454ae94a54ede",
   "fixtureProfile": "unenrolled-native-v1",
   "locale": "en-US",
   "fixedTime": "2026-09-07T12:00:00.000Z",

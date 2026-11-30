@@ -1,3 +1,5 @@
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
+import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
 import {
   BlockedContent,
   ModerationControls,
@@ -931,6 +933,8 @@ export function SubscribeButton({
     );
   }
 
+  if (digitalPurchasesUnavailable() && !subscribed) return <PurchaseUnavailable />;
+
   if (subscribed) {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
@@ -999,6 +1003,8 @@ export function SubscribeButton({
                 ) : null}
                 Cancel membership
               </Button>
+            ) : digitalPurchasesUnavailable() ? (
+              <PurchaseUnavailable />
             ) : gate === "ready" ? (
               <Button
                 onClick={resumeRenewal}
@@ -1368,7 +1374,7 @@ function TipButton({
                 </p>
               )}
             </div>
-          ) : (
+          ) : digitalPurchasesUnavailable() ? <PurchaseUnavailable /> : (
             <>
               <div className="grid grid-cols-4 gap-2">
                 {TIP_PRESETS.map((preset) => (
@@ -1457,6 +1463,8 @@ function TipButton({
                 </>
               )}
             </Button>
+          ) : digitalPurchasesUnavailable() ? (
+            <PurchaseUnavailable />
           ) : gate === "loading" ? (
             <Button disabled>
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
