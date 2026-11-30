@@ -354,12 +354,86 @@ function normalizeInfoPlist(contents, label) {
   const matchedUrlTypes = knownUrlTypes.filter(
     (urlTypeShape) => occurrenceCount(normalized, urlTypeShape) === 1,
   );
-  if (matchedUrlTypes.length !== 1) {
-    throw new Error(
-      `refusing to normalize ${label}: expected exactly one known ZUULI URL type, found ${matchedUrlTypes.length}`,
-    );
+  if (matchedUrlTypes.length === 1) {
+    return normalized.replace(matchedUrlTypes[0], canonicalUrlType);
   }
-  return normalized.replace(matchedUrlTypes[0], canonicalUrlType);
+  const collapsed = collapseGeneratedZuuliUrlTypes(normalized);
+  if (collapsed !== null) return collapsed;
+  const start = normalized.indexOf("<key>CFBundleURLTypes</key>");
+  const snippet =
+    start >= 0 ? normalized.slice(start, start + 700) : "(no CFBundleURLTypes)";
+  throw new Error(
+    `refusing to normalize ${label}: expected exactly one known ZUULI URL type, found ${matchedUrlTypes.length}\n${snippet}`,
+  );
+}
+
+function urlTypesBlock(normalized) {
+  const key = "<key>CFBundleURLTypes</key>";
+  const start = normalized.indexOf(key);
+  if (start < 0) return null;
+  const arrayStart = normalized.indexOf("<array>", start);
+  if (arrayStart < 0) return null;
+  let depth = 0;
+  let cursor = arrayStart;
+  let end = -1;
+  while (cursor < normalized.length) {
+    const nextOpen = normalized.indexOf("<array>", cursor);
+    const nextClose = normalized.indexOf("</array>", cursor);
+    if (nextClose < 0) break;
+    if (nextOpen >= 0 && nextOpen < nextClose) {
+      depth += 1;
+      cursor = nextOpen + "<array>".length;
+      continue;
+    }
+    depth -= 1;
+    cursor = nextClose + "</array>".length;
+    if (depth === 0) {
+      end = cursor;
+      break;
+    }
+  }
+  if (end < 0) return null;
+  const lineStart = normalized.lastIndexOf("\n", start) + 1;
+  return normalized.slice(lineStart, end);
+}
+
+function collapseGeneratedZuuliUrlTypes(normalized) {
+  const block = urlTypesBlock(normalized);
+  if (!block) return null;
+  const dicts = block.match(/<dict>[\s\S]*?<\/dict>/g) ?? [];
+  if (dicts.length < 1 || dicts.length > 2) return null;
+  if (dicts.length === 2 && !configuredRoutesGenerateKnownDuplicate()) return null;
+  for (const dict of dicts) {
+    const keys = [...dict.matchAll(/<key>([^<]+)<\/key>/g)].map((item) => item[1]);
+    if (
+      keys.length !== 2 ||
+      keys.some((key) => key !== "CFBundleURLName" && key !== "CFBundleURLSchemes")
+    ) {
+      return null;
+    }
+    const name = dict.match(
+      /<key>CFBundleURLName<\/key>\s*<string>([^<]*)<\/string>/,
+    )?.[1];
+    const scheme = dict.match(
+      /<key>CFBundleURLSchemes<\/key>\s*<array>\s*<string>([^<]*)<\/string>\s*<\/array>/,
+    )?.[1];
+    // Xcode rewrites the source plist during `tauri ios build`. A correct
+    // substitution leaves the scheme suffix; some runs replace the whole
+    // `$(PRODUCT_BUNDLE_IDENTIFIER).…` value with the bundle id. Both are the
+    // known ZUULI type and are restored to the unexpanded canonical name.
+    const knownName =
+      name === "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli" ||
+      name === "cash.free2z.zuuli" ||
+      name === "cash.free2z.zuuli.cash.free2z.zuuli";
+    if (
+      !knownName ||
+      scheme !== "cash.free2z.zuuli" ||
+      (dict.match(/<string>/g) ?? []).length !== 2
+    ) {
+      return null;
+    }
+  }
+  return normalized.replace(block, canonicalUrlType);
 }
 
 function selfTest() {
@@ -413,12 +487,45 @@ function selfTest() {
   ) {
     throw new Error("iOS URL type ordering self-test failed");
   }
+  const spacedReversed = reversedUrlType.replaceAll("\t", "  ");
+  const mixedOrder = urlType([
+    canonicalUrlTypeDictionary,
+    reversedUrlTypeDictionary,
+  ]);
+  const expandedBundleId = canonicalUrlType.replace(
+    "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli",
+    "cash.free2z.zuuli",
+  );
+  const substitutedBundleId = canonicalUrlType.replace(
+    "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli",
+    "cash.free2z.zuuli.cash.free2z.zuuli",
+  );
+  if (
+    normalizeInfoPlist(
+      `<plist><dict>\n${spacedReversed}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
+      "spaced reversed fixture",
+    ) !== `${canonicalFixture}\n` ||
+    normalizeInfoPlist(
+      `<plist><dict>\n${mixedOrder}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
+      "mixed key ordering fixture",
+    ) !== `${canonicalFixture}\n` ||
+    normalizeInfoPlist(
+      `<plist><dict>\n${expandedBundleId}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
+      "expanded bundle identifier fixture",
+    ) !== `${canonicalFixture}\n` ||
+    normalizeInfoPlist(
+      `<plist><dict>\n${substitutedBundleId}\n${exemptEncryptionDeclaration}\n</dict></plist>`,
+      "substituted bundle identifier fixture",
+    ) !== `${canonicalFixture}\n`
+  ) {
+    throw new Error("iOS generated URL type collapse self-test failed");
+  }
   for (const [fixtureLabel, unexpectedUrlType] of [
     [
-      "URL name missing bundle identifier",
+      "unknown URL name",
       canonicalUrlType.replace(
         "$(PRODUCT_BUNDLE_IDENTIFIER).cash.free2z.zuuli",
-        "cash.free2z.zuuli",
+        "not.zuuli",
       ),
     ],
     [
@@ -435,10 +542,6 @@ function selfTest() {
         "<string>cash.free2z.zuuli</string>",
         "<string>attacker.example</string>",
       ),
-    ],
-    [
-      "mixed key ordering",
-      urlType([canonicalUrlTypeDictionary, reversedUrlTypeDictionary]),
     ],
     ["duplicate URL type keys", `${canonicalUrlType}\n${canonicalUrlType}`],
   ]) {
