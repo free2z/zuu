@@ -4,6 +4,8 @@ mod bridge;
 mod directory_publish;
 pub mod intent;
 mod messaging;
+mod navigation;
+mod network;
 mod oauth;
 mod payment_notifications;
 mod session;
@@ -49,7 +51,9 @@ pub fn run() {
     // must not fall back to a hook that formats an unredacted panic payload.
     let diagnostics = std::sync::Arc::new(f2z_diagnostics::Store::memory());
     let installed = f2z_diagnostics::install(std::sync::Arc::clone(&diagnostics)).is_ok();
+    zuuli_transport::global().suspend();
     tauri::Builder::default()
+        .plugin(navigation::plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notify::init())
         // Native payment confirmation is intentionally available only to Rust.
@@ -62,7 +66,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         // Native HTTP client the frontend uses (@tauri-apps/plugin-http) to call
         // the free2z API without browser CORS — required for Login with Zcash.
-        .plugin(tauri_plugin_http::init())
+        // HTTP plugin commands are deliberately unregistered: network::api_request
+        // is the only WebView HTTP authority.
         // The shared Zcash engine — same plugin the zuuallet reference wallet
         // uses (librustzcash path dependency). This is what makes ZUULI a real
         // Zcash wallet on the desktop.
@@ -127,6 +132,11 @@ pub fn run() {
         .manage(oauth::OauthMobileState::default())
         .invoke_handler(tauri::generate_handler![
             native_diagnostics_report,
+            network::tor_status,
+            network::tor_set,
+            network::tor_suspend,
+            network::api_request,
+            network::network_open,
             oauth::oauth_loopback_start,
             oauth::oauth_loopback_wait,
             oauth::oauth_loopback_cancel,
@@ -162,9 +172,23 @@ pub fn run() {
                 });
             }
             app.manage(NativeDiagnostics(installed.then_some(diagnostics)));
+            tauri::async_runtime::block_on(network::initialize(app.handle()));
+            navigation::create_main(app.handle())?;
             bridge::install(app.handle());
             payment_notifications::install(app.handle());
             Ok(())
+        })
+        .on_window_event(|_, event| {
+            if matches!(event, tauri::WindowEvent::Focused(false)) {
+                network::tor_suspend();
+            }
+            #[cfg(mobile)]
+            if matches!(
+                event,
+                tauri::WindowEvent::Suspended | tauri::WindowEvent::Resumed
+            ) {
+                network::tor_suspend();
+            }
         })
         .run(app_context())
         .expect("error while running tauri application");

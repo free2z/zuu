@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { MESSAGE_KEYS } from "@/i18n/messages";
 import { useEffect, useId, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openNetworkUrl as openUrl } from "@/lib/network";
 import { AlertTriangle, Check, Copy, ExternalLink, Mail, MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
