@@ -149,6 +149,10 @@ function mockOtpEnabled(username: string): boolean {
   return MOCK_OTP || username.toLowerCase().includes("otp");
 }
 
+function readMockFlag(name: string): string | null {
+  return localStorage.getItem(name);
+}
+
 export const auth = {
   /**
    * Classic username/password sign-in (a first-class login method, peer to
@@ -305,8 +309,8 @@ export const auth = {
     desired_username?: string;
   }): Promise<AuthenticatedSession> {
     if (useMock()) {
-      await delay(localStorage.getItem("zuuli.mock.slow-zcash-login") === "1" ? 2500 : 400);
-      if (params.choose_username && params.desired_username === undefined && localStorage.getItem("zuuli.mock.username-new") === "1") {
+      await delay(readMockFlag("zuuli.mock.slow-zcash-login") === "1" ? 2500 : 400);
+      if (params.choose_username && params.desired_username === undefined && readMockFlag("zuuli.mock.username-new") === "1") {
         throw new ApiError(409, "Username required", { code: "username_required" });
       }
       return {

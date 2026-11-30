@@ -441,7 +441,9 @@ def test_taken_choice_consumes_proof_and_fresh_proof_can_create(api_client, mock
     body = {"address": TADDR, "challenge": challenge, "signature": "fixture", "choose_username": True, "desired_username": "taken"}
     assert api_client.post("/api/auth/zcash/login/", body, format="json").data["code"] == "username_taken"
     body["desired_username"] = "Fresh"
-    assert api_client.post("/api/auth/zcash/login/", body, format="json").status_code != 200
+    reused = api_client.post("/api/auth/zcash/login/", body, format="json")
+    assert reused.status_code == 400
+    assert reused.data["detail"] == "Challenge is missing, expired or does not match."
     assert _username_login(api_client, choose_username=True, desired_username="Fresh").status_code == 200
 
 
@@ -464,7 +466,9 @@ def test_choice_prompt_consumes_proof(api_client, mocker):
     body = {"address": TADDR, "challenge": challenge, "signature": "fixture", "choose_username": True}
     assert api_client.post("/api/auth/zcash/login/", body, format="json").data["code"] == "username_required"
     body["desired_username"] = "Fresh"
-    assert api_client.post("/api/auth/zcash/login/", body, format="json").status_code != 200
+    reused = api_client.post("/api/auth/zcash/login/", body, format="json")
+    assert reused.status_code == 400
+    assert reused.data["detail"] == "Challenge is missing, expired or does not match."
     assert _username_login(api_client, choose_username=True, desired_username="Fresh").status_code == 200
 
 
