@@ -3,13 +3,13 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 266,
-    "django-python": 971,
+    "django-python": 972,
     "django-template": 20,
     "non-inventory-asset": 122,
     "public-documentation": 53,
     "svelte-route-source": 94,
     "svelte-source": 544,
-    "tests-or-migrations": 535
+    "tests-or-migrations": 537
   },
   "rows": [
     {
@@ -9153,7 +9153,7 @@
       "path": "py/free2z/dj/apps/kyc/models.py",
       "subsystem": "kyc",
       "kind": "django-python",
-      "sha256": "285560c38eb803f390b0581ed957b242770c67d311178da84baafcd56a41a045",
+      "sha256": "645d35e0af2095090a0f89f25d8eede0d75b6d144566b129fdaa48f7d26085f0",
       "facts": [
         {
           "type": "declaration",
@@ -9163,17 +9163,17 @@
         {
           "type": "declaration",
           "name": "W9",
-          "line": 241
+          "line": 252
         },
         {
           "type": "declaration",
           "name": "W8BEN",
-          "line": 285
+          "line": 296
         },
         {
           "type": "declaration",
           "name": "W8BENE",
-          "line": 341
+          "line": 352
         }
       ],
       "triage": {
@@ -9187,7 +9187,7 @@
       "path": "py/free2z/dj/apps/kyc/serializers.py",
       "subsystem": "kyc",
       "kind": "django-python",
-      "sha256": "62a2228135fbe53545b5ddbb06fdc82e0518e12af4ca2f4bb81ea50e7308850b",
+      "sha256": "5beb38f2b841ceb9d967a67cef00ce5816d7d0708e6a986c3a4b22ec384778d9",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -9213,7 +9213,7 @@
       "path": "py/free2z/dj/apps/kyc/test_kyc_intake_state.py",
       "subsystem": "kyc",
       "kind": "django-python",
-      "sha256": "7004f2a095fa91739b1e92e21a6c14ce92619e395c4c6b4f2cfd76315b18618b",
+      "sha256": "938e169181277bc1bb30bd1f7658c39898ecd89c5de17fdcd38a24fdce30804b",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -9226,7 +9226,20 @@
       "path": "py/free2z/dj/apps/kyc/test_kyc_upload_validation.py",
       "subsystem": "kyc",
       "kind": "django-python",
-      "sha256": "9a0417afcfaa6dc6439178c741daba61e2706f72f34fa0b5d74ad59702d8c41f",
+      "sha256": "6616f7bc2daae8009141460edf17fc6d8293968bc55b9bf0fb38bc5bb6acefb0",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/kyc/test_tax_form_classification.py",
+      "subsystem": "kyc",
+      "kind": "django-python",
+      "sha256": "3a994fac615de931754fb5c44a39894c436185ee6defae7475a9df6ef545dd8f",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -9301,42 +9314,42 @@
       "path": "py/free2z/dj/apps/kyc/views.py",
       "subsystem": "kyc",
       "kind": "django-python",
-      "sha256": "828f3a89919e58da97893426e16736a0329c719350f196eccd2421aeebf92412",
+      "sha256": "ec1c6eafb000ca04f9a5c22b6e170fa0776610caa687682a2bcf95d88883cb10",
       "facts": [
         {
           "type": "declaration",
           "name": "UserProfileBasicInfoView",
-          "line": 77
+          "line": 91
         },
         {
           "type": "declaration",
           "name": "TaxFormUploadView",
-          "line": 125
+          "line": 147
         },
         {
           "type": "declaration",
           "name": "TaxFormDeleteView",
-          "line": 180
+          "line": 207
         },
         {
           "type": "declaration",
           "name": "GetTaxFormFileView",
-          "line": 208
+          "line": 235
         },
         {
           "type": "declaration",
           "name": "TaxFormSignatureView",
-          "line": 237
+          "line": 268
         },
         {
           "type": "declaration",
           "name": "IdentityDocumentsView",
-          "line": 273
+          "line": 320
         },
         {
           "type": "declaration",
           "name": "ChangeApplicationStatusView",
-          "line": 405
+          "line": 452
         }
       ],
       "triage": {
@@ -23078,7 +23091,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "a0ef52acfd7847f6b08f88d0142544c61feee7fda1d1e775bb384b05ea011ce9",
+      "sha256": "777d538a3fcfc885ace4765ee2c8919f3b9b11f11e757d6ac5d84d0b3dc2a27a",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -23143,7 +23156,7 @@
       "path": "ts/svelte/free2z/src/lib/api/kyc/kyc.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "72525ef779405153ca6d74b37cf8ab7f85c06f7e20702771aa9ce112e242040b",
+      "sha256": "fcda2b30dfafce69f2eae275e5ccbe13b83d204afccfa670331061613f1138b3",
       "facts": [],
       "triage": {
         "owner": "free2z",
