@@ -48,7 +48,9 @@ test("wallet identifiers remain inspectable, copy whole, and isolate inside RTL"
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
     origin,
   });
-  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Copy unified address", exact: true })
+    .click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(FULL_ADDRESS);
