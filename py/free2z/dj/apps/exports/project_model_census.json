@@ -89,10 +89,11 @@
       "provider_session_started_at": null,
       "secret": null,
       "start_id": null,
+      "title": null,
       "zero_probe_since": null
     },
     "ownership": "creator -> Creator",
-    "treatment": "activity.jsonl: own role/status and timestamps; other-party targets, provider IDs, secrets and delivery internals excluded"
+    "treatment": "activity.jsonl: own role/status, title and timestamps; other-party targets, provider IDs, secrets and delivery internals excluded"
   },
   "dyte.PpvCreditAdmission": {
     "fields": {
@@ -145,6 +146,63 @@
     },
     "ownership": "admission.host and admission.viewer -> Creator; two independent parties",
     "treatment": "omitted: authenticated delivery evidence and operational retry state, independent of credit issuance"
+  },
+  "dyte.ProducerActorClaim": {
+    "fields": {
+      "creator": "g12f.Creator",
+      "expires_at": null,
+      "id": null,
+      "token": null
+    },
+    "ownership": "creator -> Creator",
+    "treatment": "omitted: producer fencing token and expiry"
+  },
+  "dyte.ProducerOperation": {
+    "fields": {
+      "created_at": null,
+      "creator": "g12f.Creator",
+      "fingerprint": null,
+      "id": null,
+      "key": null,
+      "result": null,
+      "status": null,
+      "stream": "dyte.ProducerStream"
+    },
+    "ownership": "creator -> Creator",
+    "treatment": "omitted: producer operation receipts and request fingerprints"
+  },
+  "dyte.ProducerStream": {
+    "fields": {
+      "access": null,
+      "account_epoch": null,
+      "audience": null,
+      "cleanup_attempts": null,
+      "confirmed_at": null,
+      "create_attempted": null,
+      "created_at": null,
+      "creator": "g12f.Creator",
+      "description": null,
+      "ended_at": null,
+      "error_code": null,
+      "heartbeat_at": null,
+      "id": null,
+      "interrupted_at": null,
+      "meeting": "dyte.CreatorMeeting",
+      "next_cleanup_at": null,
+      "owner": null,
+      "participant_id": null,
+      "participants": null,
+      "room_id": null,
+      "session_id": null,
+      "state": null,
+      "title": null,
+      "token_attempted": null,
+      "token_ciphertext": null,
+      "token_expires_at": null,
+      "version": null
+    },
+    "ownership": "creator -> Creator",
+    "treatment": "activity.jsonl: own title, audience, access and state; provider room identifiers, tokens and cleanup internals excluded"
   },
   "dyte.ProviderParticipantBinding": {
     "fields": {
@@ -621,6 +679,7 @@
       "id": null,
       "object_id": null,
       "payee": "g12f.Creator",
+      "provider_session_id": null,
       "read": null,
       "receiving_user": "g12f.Creator",
       "type": null,
@@ -1151,7 +1210,9 @@
       "is_us": null,
       "live_photo": null,
       "rejection_reason": null,
+      "tax_form_classification": null,
       "tax_form_signature": null,
+      "tax_form_version": null,
       "updated_at": null,
       "user": "g12f.Creator"
     },

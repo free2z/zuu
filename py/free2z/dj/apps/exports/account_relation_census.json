@@ -15,6 +15,15 @@
     "host",
     "viewer"
   ],
+  "dyte.ProducerActorClaim": [
+    "creator"
+  ],
+  "dyte.ProducerOperation": [
+    "creator"
+  ],
+  "dyte.ProducerStream": [
+    "creator"
+  ],
   "dyte.ProviderParticipantBinding": [
     "actor",
     "creator"
