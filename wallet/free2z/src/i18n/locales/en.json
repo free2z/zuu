@@ -21,6 +21,12 @@
     "retrying": "Retrying",
     "tryAgain": "Try again."
   },
+  "kyc": {
+    "loadErrorTitle": "Couldn't load your application",
+    "loadErrorBody": "The KYC service could not be reached. Refresh the page to try again.",
+    "classificationRefreshError": "Your answers were saved, but the tax form status could not be refreshed. Reload this page before continuing.",
+    "reviewTaxRemediation": "Your tax form or signature is missing for these answers. Return to the tax form step, upload the currently required form, and sign it again before submitting."
+  },
   "creator": {
     "follow": {
       "action": "Follow",
@@ -151,6 +157,17 @@
     "title": "Add 2Zs"
   },
   "live": {
+    "balanceRefreshed": "Balance refreshed from your account. PPV settlement can take a little time to post.",
+    "balanceRefreshPending": "You left the stream. Balance refresh failed; PPV settlement may still be processing.",
+    "joinTicketIssued": "Join accepted. Metered PPV settlement is processed after the provider reports you left.",
+    "ppv": {
+      "rate": "Rate",
+      "rateUnit": "2Z / minute",
+      "join": "Join (minimum balance {reserve})",
+      "confirm": "Joining checks a minimum balance of {minimum}; it does not debit that amount. Actual metered usage is settled after the provider reports you left, which may be delayed.",
+      "minimumBalance": "Minimum balance to join",
+      "confirmButton": "Join stream"
+    },
     "failure": {
       "endedRoom": "This stream has ended or is no longer accepting viewers.",
       "expiredTicket": "The join ticket expired before the connection started. Try again.",
@@ -180,6 +197,14 @@
       "refreshingTicket": "Getting a fresh ticket…",
       "tryAgain": "Try again",
       "waitingForConnection": "Waiting for connection"
+    },
+    "usage": {
+      "title": "Recorded hosting fees · this broadcast",
+      "unavailable": "Usage unavailable",
+      "partial": "Recorded hosting fees so far. Settlements may be delayed; this is not a final total.",
+      "updated": "Updated {time}",
+      "refreshFailed": "Usage could not be refreshed.",
+      "loading": "Loading recorded usage…"
     }
   },
   "navigation": {
@@ -238,6 +263,54 @@
     "violence": "Violence",
     "spam": "Spam or scam",
     "other": "Other"
+  },
+  "producer": {
+    "heading": "Producer controls",
+    "guidance": "Check your media and backend before preparing. Preparing is not going live. Closing or backgrounding interrupts the stream; only End stream requests a durable end.",
+    "title": "Title",
+    "description": "Description",
+    "audience": "Audience",
+    "access": "Access",
+    "public": "Public",
+    "private": "Private (unavailable)",
+    "subscribers": "Subscribers (unavailable)",
+    "free": "Free to watch",
+    "paid": "Paid (unavailable)",
+    "preview": "Camera preview",
+    "backendReady": "Backend ready",
+    "backendUnavailable": "Backend unavailable — check again or contact support.",
+    "noStream": "No stream",
+    "participants": "Participants",
+    "unknown": "Unavailable",
+    "check": "Check readiness and status",
+    "capture": "Set up camera and microphone",
+    "camera": "Camera",
+    "microphone": "Microphone",
+    "videoinput": "Camera device",
+    "audioinput": "Microphone device",
+    "prepare": "Prepare stream",
+    "publish": "Confirm go live",
+    "reconnect": "Reconnect",
+    "takeover": "Take over here",
+    "end": "End stream",
+    "retry": "Retry pending request",
+    "accessUnavailable": "Paid and restricted audiences are unavailable. Choose public and free.",
+    "permissionDenied": "Allow camera and microphone access in settings, then set up again.",
+    "noDevice": "Connect a camera and microphone, then set up again.",
+    "authChanged": "Your account or authentication changed. Sign in again.",
+    "recovery": "The operation could not be confirmed. Check status. Retry a pending request with its original key, or explicitly end to request cleanup.",
+    "draft": "Draft",
+    "provisioning": "Provisioning",
+    "ready": "Ready — not live",
+    "live": "Live (server confirmed)",
+    "interrupted": "Interrupted — reconnect during the grace period",
+    "ending": "Ending — cleanup pending",
+    "ended": "Ended",
+    "failed": "Failed — cleanup required",
+    "cleaned_up": "Ended — cleanup confirmed",
+    "creatorIneligible": "You are not eligible to host. Check your creator balance and account status before trying again.",
+    "unsupportedMedia": "Camera and microphone capture is unavailable here. Use a supported device or browser. No stream was started.",
+    "offline": "You are offline. Restore the connection and check server status before continuing."
   },
   "diagnostics": {
     "title": "Diagnostics",

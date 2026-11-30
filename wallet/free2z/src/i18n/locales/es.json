@@ -21,6 +21,12 @@
     "retrying": "Reintentando",
     "tryAgain": "Inténtalo de nuevo."
   },
+  "kyc": {
+    "loadErrorTitle": "No se pudo cargar tu solicitud",
+    "loadErrorBody": "No se pudo conectar con el servicio KYC. Actualiza la página para intentarlo de nuevo.",
+    "classificationRefreshError": "Se guardaron tus respuestas, pero no se pudo actualizar el estado del formulario fiscal. Vuelve a cargar esta página antes de continuar.",
+    "reviewTaxRemediation": "Falta el formulario fiscal o la firma correspondiente a estas respuestas. Vuelve al paso del formulario, sube el formulario requerido y fírmalo de nuevo antes de enviar."
+  },
   "creator": {
     "follow": {
       "action": "Seguir",
@@ -151,6 +157,17 @@
     "title": "Añadir 2Zs"
   },
   "live": {
+    "balanceRefreshed": "Saldo actualizado desde tu cuenta. La liquidación PPV puede tardar en aparecer.",
+    "balanceRefreshPending": "Saliste de la transmisión. No se pudo actualizar el saldo; la liquidación PPV podría seguir procesándose.",
+    "joinTicketIssued": "Unión aceptada. El uso PPV medido se liquida cuando el proveedor confirma tu salida.",
+    "ppv": {
+      "rate": "Tarifa",
+      "rateUnit": "2Z / minuto",
+      "join": "Unirse (saldo mínimo {reserve})",
+      "confirm": "Para unirte se comprueba un saldo mínimo de {minimum}; no se descuenta ese importe. El uso medido real se liquida cuando el proveedor confirma tu salida, lo que puede tardar.",
+      "minimumBalance": "Saldo mínimo para unirse",
+      "confirmButton": "Unirse a la transmisión"
+    },
     "failure": {
       "endedRoom": "Esta transmisión ha terminado o ya no acepta espectadores.",
       "expiredTicket": "El acceso caducó antes de iniciar la conexión. Inténtalo de nuevo.",
@@ -180,6 +197,14 @@
       "refreshingTicket": "Obteniendo un acceso nuevo…",
       "tryAgain": "Intentarlo de nuevo",
       "waitingForConnection": "Esperando conexión"
+    },
+    "usage": {
+      "title": "Cargos de alojamiento registrados · esta transmisión",
+      "unavailable": "Uso no disponible",
+      "partial": "Cargos de alojamiento registrados hasta ahora. La liquidación puede tardar; este no es el total final.",
+      "updated": "Actualizado {time}",
+      "refreshFailed": "No se pudo actualizar el uso.",
+      "loading": "Cargando uso registrado…"
     }
   },
   "navigation": {
@@ -238,6 +263,54 @@
     "violence": "Violencia",
     "spam": "Spam o estafa",
     "other": "Otro"
+  },
+  "producer": {
+    "heading": "Controles de emisión",
+    "guidance": "Comprueba los medios y el servidor antes de preparar. Preparar no inicia la emisión pública. Cerrar o pasar a segundo plano interrumpe la emisión; solo Finalizar solicita un cierre duradero.",
+    "title": "Título",
+    "description": "Descripción",
+    "audience": "Audiencia",
+    "access": "Acceso",
+    "public": "Público",
+    "private": "Privado (no disponible)",
+    "subscribers": "Suscriptores (no disponible)",
+    "free": "Gratis para ver",
+    "paid": "De pago (no disponible)",
+    "preview": "Vista previa de cámara",
+    "backendReady": "Servidor listo",
+    "backendUnavailable": "Servidor no disponible: comprueba de nuevo o contacta con soporte.",
+    "noStream": "Sin emisión",
+    "participants": "Participantes",
+    "unknown": "No disponible",
+    "check": "Comprobar disponibilidad y estado",
+    "capture": "Configurar cámara y micrófono",
+    "camera": "Cámara",
+    "microphone": "Micrófono",
+    "videoinput": "Dispositivo de cámara",
+    "audioinput": "Dispositivo de micrófono",
+    "prepare": "Preparar emisión",
+    "publish": "Confirmar emisión en directo",
+    "reconnect": "Reconectar",
+    "takeover": "Tomar el control aquí",
+    "end": "Finalizar emisión",
+    "retry": "Reintentar solicitud pendiente",
+    "accessUnavailable": "El pago y las audiencias restringidas no están disponibles. Elige público y gratis.",
+    "permissionDenied": "Permite la cámara y el micrófono en ajustes y configura de nuevo.",
+    "noDevice": "Conecta una cámara y un micrófono y configura de nuevo.",
+    "authChanged": "Tu cuenta o autenticación ha cambiado. Inicia sesión de nuevo.",
+    "recovery": "No se pudo confirmar la operación. Comprueba el estado. Reintenta la solicitud pendiente con su clave original o finaliza para solicitar la limpieza.",
+    "draft": "Borrador",
+    "provisioning": "Aprovisionando",
+    "ready": "Listo: aún sin emitir",
+    "live": "En directo (confirmado por el servidor)",
+    "interrupted": "Interrumpido: reconecta durante el plazo de gracia",
+    "ending": "Finalizando: limpieza pendiente",
+    "ended": "Finalizado",
+    "failed": "Error: requiere limpieza",
+    "cleaned_up": "Finalizado: limpieza confirmada",
+    "creatorIneligible": "No cumples los requisitos para emitir. Comprueba tu saldo y el estado de tu cuenta antes de reintentar.",
+    "unsupportedMedia": "La captura de cámara y micrófono no está disponible aquí. Usa un dispositivo o navegador compatible. No se inició ninguna emisión.",
+    "offline": "No tienes conexión. Restablécela y comprueba el estado del servidor antes de continuar."
   },
   "diagnostics": {
     "title": "Diagnóstico",
