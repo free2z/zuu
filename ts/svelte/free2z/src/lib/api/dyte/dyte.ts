@@ -230,7 +230,7 @@ export type DyteBroadcastUsageRetrieveQueryResult = NonNullable<Awaited<ReturnTy
 export type DyteBroadcastUsageRetrieveQueryError = unknown
 
 
-
+/** Settled hosting fees for the caller's active broadcast session only. */
 export function createDyteBroadcastUsageRetrieve<TData = Awaited<ReturnType<typeof dyteBroadcastUsageRetrieve>>, TError = unknown>(
  username: string, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof dyteBroadcastUsageRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
