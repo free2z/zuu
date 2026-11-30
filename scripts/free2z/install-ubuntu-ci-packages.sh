@@ -62,17 +62,21 @@ for line in Path(sys.argv[1]).read_text().splitlines(keepends=True):
 Path(sys.argv[2]).write_text(''.join(lines))
 PY
 # archive.ubuntu.com sometimes accepts the TCP handshake and then never
-# answers. A short probe selects one signed mirror before apt-get update can
-# spend the whole five-minute deadline on that host. Signed-By is unchanged,
-# so a mirror that is not the Ubuntu archive still fails signature checks.
+# answers. GitHub-hosted runners also cannot reach mirrors.kernel.org, so
+# that host is not a fallback. Probe signed mirrors and use the first one
+# that returns an InRelease. The Azure mirror is the runner image's own
+# archive. Signed-By is unchanged, so a mirror that is not the Ubuntu
+# archive still fails signature checks.
 # UBUNTU_APT_SKIP_PROBE keeps the primary URI for the source-routing control.
-# UBUNTU_APT_ARCHIVE_DOWN forces the fallback without a network probe.
+# UBUNTU_APT_ARCHIVE_DOWN forces the Azure mirror without a network probe.
+# UBUNTU_APT_MIRROR_CANDIDATES is a harness-only space-separated probe list.
 if grep -q 'https://archive.ubuntu.com/ubuntu' "$work/sources/ubuntu.sources"; then
-  use_fallback=0
-  if [[ -n "${UBUNTU_APT_ARCHIVE_DOWN:-}" ]]; then
-    use_fallback=1
-  elif [[ -z "${UBUNTU_APT_SKIP_PROBE:-}" ]]; then
-    if ! python3 - <<'PY'
+  chosen=""
+  if [[ -z "${UBUNTU_APT_SKIP_PROBE:-}" ]]; then
+    archive_down=0
+    if [[ -n "${UBUNTU_APT_ARCHIVE_DOWN:-}" ]]; then
+      archive_down=1
+    elif ! python3 - <<'PY'
 import socket
 import sys
 import urllib.request
@@ -85,20 +89,58 @@ except Exception:
     sys.exit(1)
 PY
     then
-      use_fallback=1
+      archive_down=1
+    fi
+    if [[ "$archive_down" == 1 ]]; then
+      if [[ -n "${UBUNTU_APT_ARCHIVE_DOWN:-}" && -z "${UBUNTU_APT_MIRROR_CANDIDATES:-}" ]]; then
+        chosen="https://azure.archive.ubuntu.com/ubuntu"
+      else
+        if [[ -n "${UBUNTU_APT_MIRROR_CANDIDATES:-}" ]]; then
+          read -r -a mirror_candidates <<< "${UBUNTU_APT_MIRROR_CANDIDATES}"
+        else
+          mirror_candidates=(
+            "https://azure.archive.ubuntu.com/ubuntu"
+            "https://mirror.math.princeton.edu/pub/ubuntu"
+            "https://ftp.osuosl.org/pub/ubuntu"
+          )
+        fi
+        if chosen="$(python3 - "${mirror_candidates[@]}" <<'PY'
+import socket
+import sys
+import urllib.request
+socket.setdefaulttimeout(8)
+for mirror in sys.argv[1:]:
+    url = mirror.rstrip("/") + "/dists/noble/InRelease"
+    try:
+        with urllib.request.urlopen(url, timeout=8) as response:
+            response.read(64)
+    except Exception:
+        continue
+    print(mirror)
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+)"; then
+          chosen="${chosen//$'\n'/}"
+        else
+          echo 'Ubuntu archive did not answer, and no fallback mirror answered' >&2
+          exit 1
+        fi
+      fi
     fi
   fi
-  if [[ "$use_fallback" == 1 ]]; then
-    python3 - "$work/sources/ubuntu.sources" <<'PY'
+  if [[ -n "$chosen" ]]; then
+    python3 - "$work/sources/ubuntu.sources" "$chosen" <<'PY'
 from pathlib import Path
 import sys
 path = Path(sys.argv[1])
+mirror = sys.argv[2].rstrip("/")
 text = path.read_text()
-text = text.replace("https://archive.ubuntu.com/ubuntu", "https://mirrors.kernel.org/ubuntu")
-text = text.replace("https://security.ubuntu.com/ubuntu", "https://mirrors.kernel.org/ubuntu")
+text = text.replace("https://archive.ubuntu.com/ubuntu", mirror)
+text = text.replace("https://security.ubuntu.com/ubuntu", mirror)
 path.write_text(text)
 PY
-    echo 'Ubuntu archive did not answer; using https://mirrors.kernel.org/ubuntu' >&2
+    echo "Ubuntu archive did not answer; using ${chosen}" >&2
   fi
 fi
 options=(

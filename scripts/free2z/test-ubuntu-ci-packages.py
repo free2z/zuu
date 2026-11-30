@@ -12,6 +12,8 @@ import json
 import os
 import re
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
 import subprocess
@@ -190,16 +192,48 @@ with tempfile.TemporaryDirectory(prefix="ubuntu-apt-test-") as tmp:
             del env['UBUNTU_APT_SKIP_PROBE']
             routed = helper()
             assert routed.returncode == 0, routed
-            fallback = expected.replace('https://archive.ubuntu.com/ubuntu', 'https://mirrors.kernel.org/ubuntu')
+            fallback = expected.replace('https://archive.ubuntu.com/ubuntu', 'https://azure.archive.ubuntu.com/ubuntu')
             assert captured_source.read_text() == fallback, captured_source.read_text()
-            assert 'archive.ubuntu.com' not in captured_source.read_text()
+            assert 'https://archive.ubuntu.com/ubuntu' not in captured_source.read_text()
+            assert 'kernel.org' not in captured_source.read_text()
             assert 'Signed-By:' in captured_source.read_text()
+
+            class InRelease(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    if self.path == "/ubuntu/dists/noble/InRelease":
+                        body = b"Suite: noble\n"
+                        self.send_response(200)
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    else:
+                        self.send_response(404)
+                        self.end_headers()
+
+                def log_message(self, format, *args):
+                    return
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), InRelease)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            live = f"http://127.0.0.1:{server.server_address[1]}/ubuntu"
+            env["UBUNTU_APT_MIRROR_CANDIDATES"] = f"http://127.0.0.1:9/ubuntu {live}"
+            try:
+                routed = helper()
+                assert routed.returncode == 0, routed.stdout + routed.stderr
+                probed = expected.replace("https://archive.ubuntu.com/ubuntu", live)
+                assert captured_source.read_text() == probed, captured_source.read_text()
+                assert "127.0.0.1:9" not in captured_source.read_text()
+                assert "Signed-By:" in captured_source.read_text()
+            finally:
+                server.shutdown()
+                env.pop("UBUNTU_APT_MIRROR_CANDIDATES", None)
         finally:
             env.pop('APT_TEST_CAPTURE_ONLY', None)
             env.pop('UBUNTU_APT_SKIP_PROBE', None)
             env.pop('UBUNTU_APT_ARCHIVE_DOWN', None)
             (parts / 'ubuntu.sources').write_text(original_source)
-        print('PASS known runner mirrors route to the Ubuntu archive, and a dead archive falls back to kernel.org without changing Signed-By')
+        print('PASS known runner mirrors route to the Ubuntu archive, and a dead archive falls back to the Azure mirror without changing Signed-By')
         env['APT_TEST_HANG'] = '1'
         try:
             for nested_mode in (False, True):
