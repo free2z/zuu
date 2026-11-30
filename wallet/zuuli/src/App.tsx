@@ -178,11 +178,19 @@ function MobileCheckoutRecovery() {
 }
 
 function AppRoutes() {
+  const custody = useWallet((s) => s.status?.custodyState);
   const location = useLocation();
   useEffect(() => {
     diagnostics.breadcrumb("navigation", "route-enter");
     return () => diagnostics.breadcrumb("navigation", "route-leave");
   }, [location.pathname]);
+  if (
+    custody &&
+    !["none", "present", "unchecked"].includes(custody) &&
+    location.pathname !== "/wallet/move"
+  ) {
+    return <Navigate to="/wallet/move" replace />;
+  }
   return (
     <>
       <MobileOAuthRecovery />

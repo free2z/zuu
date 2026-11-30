@@ -359,12 +359,20 @@ test("sustained valid-card traffic is refused while the SSR health probe stays w
     `health probe took ${maxProbeMs.value.toFixed(1)}ms; Kubernetes deadline is ${READINESS_DEADLINE_MS}ms`,
   );
 
-  const remainingWaitMs = Math.max(
-    0,
-    10_000 - (performance.now() - firstStart) + 5,
+  // Cooldown is four times the measured raster CPU, not a fixed 10s from
+  // the start of the test. A slow runner can still be inside that window
+  // when the wall clock hits 10s. The flooded client is also lookup-limited,
+  // and that shorter Retry-After is not the raster budget. Ask from a fresh
+  // address so the refusal is the render budget, then wait for that header.
+  const stillLimited = await requestCard({ clientAddress: "203.0.113.80" });
+  assert.equal(stillLimited.response.status, 503);
+  const retryAfterSeconds = Number(stillLimited.headers["retry-after"]);
+  assert.ok(retryAfterSeconds >= 1);
+  await new Promise((resolve) =>
+    setTimeout(resolve, retryAfterSeconds * 1000 + 50),
   );
-  await new Promise((resolve) => setTimeout(resolve, remainingWaitMs));
   const recovered = await requestCard({
+    clientAddress: "203.0.113.81",
     onArticleFetch: () => {
       articleLookups += 1;
     },
