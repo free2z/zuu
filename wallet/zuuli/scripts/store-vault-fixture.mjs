@@ -73,6 +73,9 @@ export function installVaultNativeFixture({ fixture, action }) {
       if (command === "free2z_session_sync" && JSON.stringify(args) === '{"args":{"token":null}}') return null;
       if (noArgs(args)) {
         if (command === "oauth_callback_transport") return "desktop";
+        // About reads this on mount. A static direct/off snapshot does not
+        // open a socket, change preference, or enable Tor.
+        if (command === "tor_status") return { enabled: false, suspended: false, epoch: 0, state: "direct" };
         if (command === "plugin:zcash|get_wallet_status") return structuredClone(fixture.status);
         if (command === "plugin:zcash|list_wallets") return structuredClone(fixture.wallets);
         if (command === "plugin:zcash|get_sync_status") return structuredClone(fixture.sync);
