@@ -89,6 +89,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * Queues a private ZIP archive containing the account owner's profile, publication export, comments, ledger history, purchases, and connected app grants. A timestamp-signed in-session download token expires after 15 minutes; the archive expires after 24 hours.
  * @summary Request an account data archive
  */
 export const createAccountDataExportCreate = <TError = void,
@@ -148,10 +149,7 @@ export type AccountDataExportRetrieveQueryResult = NonNullable<Awaited<ReturnTyp
 export type AccountDataExportRetrieveQueryError = PublicationExportError
 
 
-/**
- * @summary Check account export status
- */
-
+/** @summary Check account export status */
 export function createAccountDataExportRetrieve<TData = Awaited<ReturnType<typeof accountDataExportRetrieve>>, TError = PublicationExportError>(
  id: string, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof accountDataExportRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -221,9 +219,9 @@ export type AccountDataExportDownloadQueryError = PublicationExportError
 
 
 /**
+ * Streams the private ZIP only to its owning, active account after recent authentication. The signed token expires after 15 minutes.
  * @summary Download the account data archive
  */
-
 export function createAccountDataExportDownload<TData = Awaited<ReturnType<typeof accountDataExportDownload>>, TError = PublicationExportError>(
  id: string, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof accountDataExportDownload>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -292,9 +290,9 @@ export type AccountDataExportLatestQueryError = unknown
 
 
 /**
+ * Restore the signed-in account's latest export after leaving the page.
  * @summary Retrieve the latest account data archive status
  */
-
 export function createAccountDataExportLatest<TData = Awaited<ReturnType<typeof accountDataExportLatest>>, TError = unknown>(
   options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof accountDataExportLatest>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient

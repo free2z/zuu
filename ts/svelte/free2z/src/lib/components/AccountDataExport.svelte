@@ -205,18 +205,20 @@
           type="button"
           disabled={busy}
           onclick={download}
-          >{$t("account.export.download", "Download archive")}</button
-        >{/if}
+        >
+          {$t("account.export.download", "Download archive")}
+        </button>{/if}
     {/if}
     {#if !job || job.status === "failed" || job.status === "expired"}<button
         type="button"
         disabled={busy}
         onclick={create}
-        >{$t("account.export.request", "Request export")}</button
-      >{/if}
-    {#if needsReauth}<button type="button" onclick={reauthenticate}
-        >{$t("account.export.reauth", "Sign in again")}</button
-      >{/if}
+      >
+        {$t("account.export.request", "Request export")}
+      </button>{/if}
+    {#if needsReauth}<button type="button" onclick={reauthenticate}>
+        {$t("account.export.reauth", "Sign in again")}
+      </button>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
   </section>
 {/if}
