@@ -72,6 +72,7 @@ export default defineConfig({
     },
   },
   define: {
+    "import.meta.env.TAURI_ENV_PLATFORM": JSON.stringify(process.env.TAURI_ENV_PLATFORM ?? ""),
     PACKAGE_VERSION: JSON.stringify("3.2.1"),
   },
   optimizeDeps: {
@@ -101,6 +102,12 @@ export default defineConfig({
     strictPort: true,
     host: host || "127.0.0.1",
     hmr: host ? { protocol: "ws", host, port: 1426 } : undefined,
+    fs: {
+      allow: [
+        __dirname,
+        path.resolve(__dirname, "../../ts/free2z/producer"),
+      ],
+    },
     watch: {
       ignored: ["**/src-tauri/**"],
     },

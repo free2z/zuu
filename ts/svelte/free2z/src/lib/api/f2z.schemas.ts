@@ -420,6 +420,11 @@ export const ApiStyleEnum = {
   anthropic_messages: 'anthropic_messages',
 } as const;
 
+export interface AppleUnlinkRequest {
+  /** @maxLength 191 */
+  provider_uid: string;
+}
+
 /**
  * `{"status":...}` from `POST /api/kyc/change-status`.
  */
@@ -441,6 +446,20 @@ export const ApplicationStatusEnum = {
   PENDING: 'PENDING',
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
+} as const;
+
+/**
+ * * `public` - public
+ * * `private` - private
+ * * `subscribers` - subscribers
+ */
+export type AudienceEnum = typeof AudienceEnum[keyof typeof AudienceEnum];
+
+
+export const AudienceEnum = {
+  public: 'public',
+  private: 'private',
+  subscribers: 'subscribers',
 } as const;
 
 /**
@@ -1281,6 +1300,10 @@ export interface CheckoutSessionResponse {
   /** @maxLength 2048 */
   url: string;
   quote: CheckoutQuote;
+  /** @minimum 1 */
+  expires_at?: number;
+  /** @maxLength 1024 */
+  status_token?: string;
 }
 
 export interface ClientSecret {
@@ -2924,6 +2947,29 @@ export interface HostSessionStatus {
 }
 
 /**
+ * * `available` - available
+ * * `unavailable` - unavailable
+ */
+export type HostUsageStatusEnum = typeof HostUsageStatusEnum[keyof typeof HostUsageStatusEnum];
+
+
+export const HostUsageStatusEnum = {
+  available: 'available',
+  unavailable: 'unavailable',
+} as const;
+
+/**
+ * Usage settled for the current provider session; never historical.
+ */
+export interface HostUsage {
+  /** @nullable */
+  amount_2z: number | null;
+  complete: boolean;
+  as_of: string;
+  status: HostUsageStatusEnum;
+}
+
+/**
  * * `donation` - donation
  * * `ppv` - ppv
  */
@@ -4385,6 +4431,135 @@ export interface Pricing {
 }
 
 /**
+ * * `free` - free
+ * * `paid` - paid
+ */
+export type ProducerAccessEnum = typeof ProducerAccessEnum[keyof typeof ProducerAccessEnum];
+
+
+export const ProducerAccessEnum = {
+  free: 'free',
+  paid: 'paid',
+} as const;
+
+export type ProducerErrorOperation = {[key: string]: unknown};
+
+/**
+ * * `draft` - draft
+ * * `provisioning` - provisioning
+ * * `ready` - ready
+ * * `live` - live
+ * * `interrupted` - interrupted
+ * * `ending` - ending
+ * * `ended` - ended
+ * * `failed` - failed
+ * * `cleaned_up` - cleaned_up
+ */
+export type ProducerStateEnum = typeof ProducerStateEnum[keyof typeof ProducerStateEnum];
+
+
+export const ProducerStateEnum = {
+  draft: 'draft',
+  provisioning: 'provisioning',
+  ready: 'ready',
+  live: 'live',
+  interrupted: 'interrupted',
+  ending: 'ending',
+  ended: 'ended',
+  failed: 'failed',
+  cleaned_up: 'cleaned_up',
+} as const;
+
+export interface ProducerStatus {
+  id: string;
+  state: ProducerStateEnum;
+  version: number;
+  title: string;
+  description: string;
+  audience: string;
+  access: string;
+  owner: string;
+  /** @nullable */
+  room_id: string | null;
+  /** @nullable */
+  participants: number | null;
+  error_code: string;
+  /** @nullable */
+  ended_at: string | null;
+  heartbeat_seconds: number;
+  grace_seconds: number;
+}
+
+export interface ProducerError {
+  code: string;
+  stream?: ProducerStatus;
+  operation?: ProducerErrorOperation;
+  /** @nullable */
+  auth_token?: string | null;
+}
+
+/**
+ * * `draft` - draft
+ * * `update` - update
+ * * `provision` - provision
+ * * `refresh` - refresh
+ * * `publish` - publish
+ * * `heartbeat` - heartbeat
+ * * `interrupt` - interrupt
+ * * `takeover` - takeover
+ * * `end` - end
+ */
+export type ProducerInstructionActionEnum = typeof ProducerInstructionActionEnum[keyof typeof ProducerInstructionActionEnum];
+
+
+export const ProducerInstructionActionEnum = {
+  draft: 'draft',
+  update: 'update',
+  provision: 'provision',
+  refresh: 'refresh',
+  publish: 'publish',
+  heartbeat: 'heartbeat',
+  interrupt: 'interrupt',
+  takeover: 'takeover',
+  end: 'end',
+} as const;
+
+export interface ProducerInstruction {
+  action: ProducerInstructionActionEnum;
+  idempotency_key: string;
+  /** @minimum 1 */
+  expected_actor_id: number;
+  owner: string;
+  /** @minimum 1 */
+  version: number;
+  /** @maxLength 120 */
+  title: string;
+  /** @maxLength 2000 */
+  description: string;
+  audience: AudienceEnum;
+  access: ProducerAccessEnum;
+}
+
+export interface ProducerReadiness {
+  eligible: boolean;
+  ready: boolean;
+  provider_configured: boolean;
+  provider_reachable: boolean;
+  supported_audiences: string[];
+  supported_access: string[];
+  contract_version: number;
+}
+
+export type ProducerResultOperation = {[key: string]: unknown};
+
+export interface ProducerResult {
+  stream: ProducerStatus;
+  operation: ProducerResultOperation;
+  /** @nullable */
+  auth_token: string | null;
+}
+
+/**
  * Send a prompt to the conversation's model and get the reply.
  */
 export interface PromptRequest {
@@ -4904,6 +5079,7 @@ export interface SocialProviderAvailability {
   provider: string;
   configured: boolean;
   web_reauthentication?: boolean;
+  web_only?: boolean;
 }
 
 export interface SocialProviderDiscovery {
@@ -6258,7 +6434,7 @@ export type AuthSocialStartRetrieveParams = {
    * @pattern ^[A-Za-z0-9_-]{43}$
    */
   code_challenge?: string;
-  /** Exact configured web redirect, strict ZUULI desktop loopback URI, or cash.free2z.zuuli://oauth/callback. */
+  /** Apple requires an exact registered HTTPS web callback (code in fragment, no scopes). Other providers: configured web redirect, strict ZUULI desktop loopback URI, or cash.free2z.zuuli://oauth/callback. */
   redirect_uri: string;
 };
 

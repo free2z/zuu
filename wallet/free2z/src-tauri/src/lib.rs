@@ -21,6 +21,9 @@
 
 use tauri::Manager as _;
 
+pub mod purchase_bridge;
+pub mod purchase_policy;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Install before plugins or filesystem access: even startup/storage failures
@@ -28,9 +31,9 @@ pub fn run() {
     let diagnostics = std::sync::Arc::new(f2z_diagnostics::Store::memory());
     let _ = f2z_diagnostics::install(std::sync::Arc::clone(&diagnostics));
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+        .plugin(purchase_bridge::restrict(tauri_plugin_opener::init(), cfg!(target_os = "android")))
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_http::init())
+        .plugin(purchase_bridge::restrict(tauri_plugin_http::init(), cfg!(target_os = "android")))
         .setup(move |app| {
             // Full/read-only storage loses persistence, never the bounded hook.
             if let Ok(directory) = app.path().app_data_dir() {
@@ -40,6 +43,9 @@ pub fn run() {
             }
             Ok(())
         })
+        .append_invoke_initialization_script(if cfg!(target_os = "android") {
+            "Object.defineProperty(window, '__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__', { value: true, writable: false, configurable: false });"
+        } else { "" })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -93,15 +99,50 @@ mod tests {
             .nth(1)
             .and_then(|rest| rest.split("\n}").next())
             .expect("the run() body");
-        for forbidden in ["initialization_script", ".emit(", ".emit_to("] {
-            assert!(
-                !builder.contains(forbidden),
-                "no diagnostics broadcast into remote frames"
-            );
-        }
+        // The Android purchase notice is a constant fail-closed flag. It is the
+        // only initialization script run() may install. A diagnostic broadcast,
+        // a second script, or a command still fails this test.
+        const NOTICE: &str = "Object.defineProperty(window, '__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__', { value: true, writable: false, configurable: false });";
+        assert!(
+            purchase_notice_is_the_only_remote_injection(builder, NOTICE),
+            "no diagnostics broadcast into remote frames"
+        );
         assert!(
             !builder.contains("invoke_handler"),
             "free2z must register no command: #367 means a remote subframe could call it"
         );
+    }
+
+    fn purchase_notice_is_the_only_remote_injection(builder: &str, notice: &str) -> bool {
+        if builder.contains(".emit(")
+            || builder.contains(".emit_to(")
+            || builder.contains("invoke_handler")
+        {
+            return false;
+        }
+        if builder.matches(notice).count() != 1 || notice.contains("initialization_script") {
+            return false;
+        }
+        let rest = builder.replacen(
+            &format!(".append_invoke_initialization_script(if cfg!(target_os = \"android\") {{\n            \"{notice}\"\n        }} else {{ \"\" }})"),
+            "",
+            1,
+        );
+        !rest.contains("initialization_script") && !rest.contains(notice)
+    }
+
+    #[test]
+    fn a_second_initialization_script_is_rejected() {
+        let source = include_str!("lib.rs");
+        let builder = source
+            .split("pub fn run() {")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}").next())
+            .expect("the run() body");
+        let extra = format!("{builder}\n.append_invoke_initialization_script(\"diagnostics\")");
+        assert!(!purchase_notice_is_the_only_remote_injection(
+            &extra,
+            "Object.defineProperty(window, '__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__', { value: true, writable: false, configurable: false });",
+        ));
     }
 }
