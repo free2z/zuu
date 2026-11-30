@@ -714,6 +714,8 @@ export interface BasicInfo {
   is_individual?: boolean | null;
   readonly application_status: ApplicationStatusEnum;
   readonly rejection_reason: string;
+  readonly tax_form_classification: string;
+  readonly tax_form_version: number;
 }
 
 export type BlankEnum = typeof BlankEnum[keyof typeof BlankEnum];
@@ -1911,6 +1913,8 @@ export interface CreatorMeeting {
      * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
      */
   price_per_minute?: string;
+  /** @maxLength 255 */
+  title?: string;
   e2ee?: boolean;
 }
 
@@ -3421,6 +3425,13 @@ export const RoleEnum = {
 export interface MeetingJoinRequestSchema {
   /** Original viewer account ID; required for a first-party paid PPV join under the active economic policy. */
   expected_actor_id?: number;
+  /** @maxLength 255 */
+  title?: string;
+  /**
+     * Host only, PPV only. Ignored when resuming or taking over a live session: a live stream's price never changes mid-session.
+     * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
+     */
+  price_per_minute?: string;
   /** Stable UUID for one paid PPV join attempt. Reuse it when retrying an ambiguous provider response; generate a new one for a new join. */
   admission_idempotency_key?: string;
   /**
@@ -3434,11 +3445,6 @@ export interface MeetingJoinRequestSchema {
   host_session?: string;
   /** Host only. Deliberately move the broadcaster seat to this tab when another tab or device holds it. The other tab is told on its next heartbeat and leaves the room. The live room is kept, so viewers stay connected. */
   takeover?: boolean;
-  /**
-     * Host only, PPV only. Ignored when resuming or taking over a live session: a live stream's price never changes mid-session.
-     * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
-     */
-  price_per_minute?: string;
 }
 
 export interface MeetingJoinResponse {
@@ -4402,6 +4408,10 @@ export interface PublicMeetingList {
      * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
      */
   price_per_minute?: string;
+  /** @maxLength 255 */
+  title?: string;
+  /** @nullable */
+  readonly admission_minimum_tuzis: number | null;
 }
 
 /**
@@ -5133,11 +5143,36 @@ export interface TagSuggestion {
 }
 
 /**
+ * * `W-9` - W-9
+ * * `W-8BEN` - W-8BEN
+ * * `W-8BEN-E` - W-8BEN-E
+ */
+export type TaxFormClassificationEnum = typeof TaxFormClassificationEnum[keyof typeof TaxFormClassificationEnum];
+
+
+export const TaxFormClassificationEnum = {
+  'W-9': 'W-9',
+  'W-8BEN': 'W-8BEN',
+  'W-8BEN-E': 'W-8BEN-E',
+} as const;
+
+/**
  * `GET /api/kyc/get-tax-form-file` — null when nothing is uploaded yet.
  */
 export interface TaxFormFile {
   /** @nullable */
   file: string | null;
+  /** @minimum 0 */
+  tax_form_version: number;
+}
+
+/**
+ * Required while submitting NEW; omitted only for APPROVED -> NEW.
+ */
+export interface TaxFormPrecondition {
+  /** @minimum 0 */
+  tax_form_version?: number;
+  tax_form_classification?: TaxFormClassificationEnum;
 }
 
 /**
@@ -5148,6 +5183,9 @@ export interface TaxFormFile {
  * file says "send a file here", nothing more.
  */
 export interface TaxFormUploadRequest {
+  /** @minimum 0 */
+  tax_form_version: number;
+  tax_form_classification: TaxFormClassificationEnum;
   /** Completed tax form. PDF only; validated by content, not by the Content-Type the client declares. */
   file: string;
 }
@@ -5159,6 +5197,8 @@ export interface TaxFormUploadResponse {
      * @nullable
      */
   file_url: string | null;
+  /** @minimum 0 */
+  tax_form_version: number;
 }
 
 /**
@@ -5711,6 +5751,8 @@ export interface UserInfo {
 export interface UserProfileSignature {
   /** @maxLength 255 */
   tax_form_signature?: string;
+  tax_form_version: number;
+  tax_form_classification: string;
 }
 
 /**
