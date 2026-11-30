@@ -812,12 +812,9 @@
                     "settings.account.recoverySuppressed",
                     "Your confirmed recovery email cannot receive mail. Use a different address or contact support for help.",
                   )}
-                  <a class="underline" href="mailto:help@free2z.com"
-                    >{$t(
-                      "settings.account.contactSupport",
-                      "Contact support",
-                    )}</a
-                  >
+                  <a class="underline" href="mailto:help@free2z.com">
+                    {$t("settings.account.contactSupport", "Contact support")}
+                  </a>
                 </p>
               {:else if !emailStatus.email}
                 <p class="text-sm" data-testid="recovery-no-email">
@@ -832,12 +829,9 @@
                     "settings.account.recoveryPendingHelp",
                     "If the confirmation does not arrive, try another address or contact support.",
                   )}
-                  <a class="underline" href="mailto:help@free2z.com"
-                    >{$t(
-                      "settings.account.contactSupport",
-                      "Contact support",
-                    )}</a
-                  >
+                  <a class="underline" href="mailto:help@free2z.com">
+                    {$t("settings.account.contactSupport", "Contact support")}
+                  </a>
                 </p>
               {/if}
               {#if recoveryStatusError}
@@ -847,12 +841,12 @@
                     "Could not check recovery status.",
                   )}
                 </p>
-                <Button variant="outline" size="sm" onclick={fetchEmailStatus}
-                  >{$t(
+                <Button variant="outline" size="sm" onclick={fetchEmailStatus}>
+                  {$t(
                     "settings.account.retryEmailStatus",
                     "Retry email status",
-                  )}</Button
-                >
+                  )}
+                </Button>
               {/if}
               <div class="flex items-center gap-2">
                 {#if emailStatus.confirmed}
