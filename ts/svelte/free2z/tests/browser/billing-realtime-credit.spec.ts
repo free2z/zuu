@@ -7692,7 +7692,20 @@ for (const transition of [
     const before = await paidReplayStorage(page);
     const authRoute = await expiryAuthRoute(page, true, original);
     await installOwnedExpiryPreflight(page, original);
-    await button.click();
+    await expect(button).toBeEnabled();
+    // Same task as the held lookup. A separate Playwright click loses to the
+    // billing page's debounced /api/auth/user/ read, which then signs the
+    // owner out and unmounts the vote control before the click lands.
+    await button.evaluate(async (control, loader) => {
+      const { authStore } = await new Function(loader)();
+      (window as any).expiryLookupPending = true;
+      try {
+        void authStore.checkAuth({ force: true, fresh: true, silent: true });
+      } finally {
+        (window as any).expiryLookupPending = false;
+      }
+      (control as HTMLElement).click();
+    }, AUTH_STORE_LOADER);
     await expect.poll(() => Boolean(authRoute.held())).toBe(true);
     await changeExpiryOwner(page, transition, original, authRoute);
     await authRoute.fulfillHeld({
