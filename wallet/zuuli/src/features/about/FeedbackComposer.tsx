@@ -205,14 +205,14 @@ export function FeedbackComposer({
             ref={headingRef}
             id="feedback-preview-title"
             tabIndex={-1}
-            className="max-w-full break-words text-xl font-semibold [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="wrap-anywhere max-w-full text-xl font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {messages.feedbackPreviewTitle}
           </h2>
-          <p className="max-w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          <p className="wrap-anywhere max-w-full text-sm text-muted-foreground">
             {messages.feedbackPreviewDescription}
           </p>
-          <p className="max-w-full break-words text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+          <p className="wrap-anywhere max-w-full text-sm font-medium text-foreground">
             {channel === "email"
               ? messages.feedbackEmailName
               : messages.feedbackGithubName}
@@ -246,7 +246,7 @@ export function FeedbackComposer({
                 ? Check
                 : AlertTriangle
             }
-            className="min-w-0 break-words [overflow-wrap:anywhere]"
+            className="wrap-anywhere min-w-0"
           >
             {noticeMessage(notice, messages)}
           </Callout>
@@ -303,13 +303,13 @@ export function FeedbackComposer({
               setAttachment("");
             }}
             aria-describedby="preview-diagnostics-state"
-            className="h-auto min-h-11 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
           >
             {messages.feedbackRemoveDiagnosticsAction}
           </Button>
           <p
             id="preview-diagnostics-state"
-            className="max-w-full break-words text-xs text-muted-foreground [overflow-wrap:anywhere]"
+            className="wrap-anywhere max-w-full text-xs text-muted-foreground"
           >
             {uiT(MESSAGE_KEYS.diagnosticsFeedbackDescription)}
           </p>
@@ -321,7 +321,7 @@ export function FeedbackComposer({
             variant="outline"
             disabled={busy}
             onClick={() => void copyReviewed()}
-            className="h-auto min-h-11 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
           >
             <Copy aria-hidden />
             {messages.feedbackCopyAction}
@@ -334,7 +334,7 @@ export function FeedbackComposer({
               setStage("compose");
               setNotice(null);
             }}
-            className="h-auto min-h-11 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
           >
             {messages.feedbackEditAction}
           </Button>
@@ -349,13 +349,13 @@ export function FeedbackComposer({
               setDraft({ subject: "", body: "" });
               setNotice(null);
             }}
-            className="h-auto min-h-11 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
           >
             {messages.feedbackCancelAction}
           </Button>
           <Button
             type="button"
-            className="h-auto min-h-11 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] sm:col-span-2"
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal sm:col-span-2"
             disabled={busy}
             onClick={() => void continueToApp()}
           >
@@ -377,11 +377,11 @@ export function FeedbackComposer({
           ref={headingRef}
           id="feedback-compose-title"
           tabIndex={-1}
-          className="max-w-full break-words text-xl font-semibold [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="wrap-anywhere max-w-full text-xl font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {messages.feedbackHeading}
         </h2>
-        <p className="max-w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="wrap-anywhere max-w-full text-sm text-muted-foreground">
           {messages.feedbackDescription}
         </p>
       </div>
@@ -389,12 +389,12 @@ export function FeedbackComposer({
       <fieldset className="min-w-0 space-y-3">
         <legend
           id={channelLegendId}
-          className="max-w-full break-words text-sm font-semibold [overflow-wrap:anywhere]"
+          className="wrap-anywhere max-w-full text-sm font-semibold"
         >
           {messages.feedbackChannelLegend}
         </legend>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <Label className="min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal [overflow-wrap:anywhere] has-[:checked]:border-primary has-[:checked]:bg-primary/10">
+          <Label className="wrap-anywhere min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal has-[:checked]:border-primary has-[:checked]:bg-primary/10">
             <input
               className="mt-1 h-5 w-5 shrink-0 accent-primary"
               type="radio"
@@ -404,16 +404,16 @@ export function FeedbackComposer({
               onChange={() => setChannel("email")}
             />
             <span className="min-w-0 space-y-1">
-              <span className="flex min-w-0 flex-wrap items-center gap-2 break-words font-semibold [overflow-wrap:anywhere]">
+              <span className="wrap-anywhere flex min-w-0 flex-wrap items-center gap-2 font-semibold">
                 <Mail className="h-4 w-4" aria-hidden />
                 {messages.feedbackEmailName}
               </span>
-              <span className="block max-w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+              <span className="wrap-anywhere block max-w-full text-sm text-muted-foreground">
                 {messages.feedbackEmailPrivacy}
               </span>
             </span>
           </Label>
-          <Label className="min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal [overflow-wrap:anywhere] has-[:checked]:border-primary has-[:checked]:bg-primary/10">
+          <Label className="wrap-anywhere min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal has-[:checked]:border-primary has-[:checked]:bg-primary/10">
             <input
               className="mt-1 h-5 w-5 shrink-0 accent-primary"
               type="radio"
@@ -423,11 +423,11 @@ export function FeedbackComposer({
               onChange={() => setChannel("github")}
             />
             <span className="min-w-0 space-y-1">
-              <span className="flex min-w-0 flex-wrap items-center gap-2 break-words font-semibold [overflow-wrap:anywhere]">
+              <span className="wrap-anywhere flex min-w-0 flex-wrap items-center gap-2 font-semibold">
                 <MessagesSquare className="h-4 w-4" aria-hidden />
                 {messages.feedbackGithubName}
               </span>
-              <span className="block max-w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+              <span className="wrap-anywhere block max-w-full text-sm text-muted-foreground">
                 {messages.feedbackGithubPrivacy}
               </span>
             </span>
@@ -449,13 +449,13 @@ export function FeedbackComposer({
         />
         <p
           id="feedback-description-hint"
-          className="max-w-full break-words text-xs text-muted-foreground [overflow-wrap:anywhere]"
+          className="wrap-anywhere max-w-full text-xs text-muted-foreground"
         >
           {messages.feedbackDescriptionHint}
         </p>
         <p
           id="feedback-mnemonic-scope-hint"
-          className="max-w-full break-words text-xs text-muted-foreground [overflow-wrap:anywhere]"
+          className="wrap-anywhere max-w-full text-xs text-muted-foreground"
         >
           {messages.feedbackMnemonicLanguageScope}
         </p>
@@ -471,12 +471,12 @@ export function FeedbackComposer({
           className="min-tap justify-self-start"
         />
         <div className="min-w-0 space-y-1">
-          <p className="max-w-full break-words text-sm font-medium [overflow-wrap:anywhere]">
+          <p className="wrap-anywhere max-w-full text-sm font-medium">
             {uiT(MESSAGE_KEYS.diagnosticsFeedback)}
           </p>
           <p
             id={diagnosticsDescriptionId}
-            className="max-w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]"
+            className="wrap-anywhere max-w-full text-sm text-muted-foreground"
           >
             {uiT(MESSAGE_KEYS.diagnosticsFeedbackDescription)}
           </p>
@@ -487,7 +487,7 @@ export function FeedbackComposer({
         type="button"
         disabled={channel === null || description.trim().length === 0}
         onClick={beginReview}
-        className="h-auto min-h-11 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
+        className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
       >
         {messages.feedbackReviewAction}
       </Button>

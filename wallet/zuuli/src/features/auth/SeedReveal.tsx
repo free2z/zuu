@@ -69,7 +69,7 @@ export function SeedReveal({
               <span className="w-5 shrink-0 text-end font-mono text-xs text-muted-foreground">
                 {i + 1}
               </span>
-              <span className="min-w-0 break-words font-mono text-sm">
+              <span className="wrap-anywhere min-w-0 font-mono text-sm">
                 {word}
               </span>
             </li>
@@ -81,7 +81,7 @@ export function SeedReveal({
             <button
               type="button"
               onClick={() => setRevealed(true)}
-              className="min-tap inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="min-tap inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               aria-label={uiT(
                 MESSAGE_KEYS.featuresAuthSeedRevealRevealRecoveryPhrase,
               )}
