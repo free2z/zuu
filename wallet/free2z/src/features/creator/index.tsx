@@ -1,3 +1,5 @@
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
+import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
 import {
   BlockedContent,
   ModerationControls,
@@ -917,6 +919,8 @@ export function SubscribeButton({
     );
   }
 
+  if (digitalPurchasesUnavailable() && !subscribed) return <PurchaseUnavailable />;
+
   if (subscribed) {
     return (
       <Dialog open={open} onOpenChange={setOpen}>
@@ -985,6 +989,8 @@ export function SubscribeButton({
                 ) : null}
                 Cancel membership
               </Button>
+            ) : digitalPurchasesUnavailable() ? (
+              <PurchaseUnavailable />
             ) : gate === "ready" ? (
               <Button
                 onClick={resumeRenewal}

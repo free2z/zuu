@@ -1,3 +1,5 @@
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
+import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -111,7 +113,7 @@ function conversationKey(
   return `${model.id}:${personality?.id ?? "default"}`;
 }
 
-export default function AiFeature() {
+function AiFeatureAvailable() {
   const { registerViewport } = useRouteScroll();
   const navigate = useNavigate();
   const user = useSession((s) => s.user);
@@ -458,6 +460,7 @@ export default function AiFeature() {
             </div>
             <div className="min-w-0">
               <h1 className="text-sm font-semibold leading-tight">AI Studio</h1>
+              {import.meta.env.VITE_LOCAL_DRAFT_EVALUATION === "1" ? <a className="text-xs underline" href="/local-draft.html">Evaluate on-device drafts</a> : null}
               <p className="hidden text-xs leading-tight text-muted-foreground sm:block">
                 Anonymous, multi-provider — metered in 2Zs
               </p>
@@ -918,4 +921,8 @@ function EmptyHero({
       </div>
     </div>
   );
+}
+
+export default function AiFeature() {
+  return digitalPurchasesUnavailable() ? <PurchaseUnavailable /> : <AiFeatureAvailable />;
 }

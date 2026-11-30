@@ -1,3 +1,5 @@
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
+import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
 import { useLocation } from "react-router-dom";
 import { usePaidIntent } from "@/hooks/usePaidIntent";
 import { useAsync } from "@/hooks/useAsync";
@@ -11,6 +13,7 @@ import { TipButton } from "@/features/creator/TipButton";
  * a new review rather than silently substituting the destination.
  */
 export function TipDialog({ author }: { author: SimpleCreator }) {
+  if (digitalPurchasesUnavailable()) return <PurchaseUnavailable />;
   return <AuthorTip key={author.username} author={author} />;
 }
 function AuthorTip({ author }: { author: SimpleCreator }) {

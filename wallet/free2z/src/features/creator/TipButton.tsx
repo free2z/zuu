@@ -31,6 +31,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useSession } from "@/store/session";
 import type { CreatorDetail } from "@/lib/api/types";
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
+import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
 import { paidActionGate } from "@/lib/auth/paid-action";
 import { preservePaidIntent, type PaidIntent } from "@/lib/auth/paid-intent";
 import {
@@ -423,6 +425,8 @@ export function TipButton({
                 </p>
               )}
             </div>
+          ) : digitalPurchasesUnavailable() ? (
+            <PurchaseUnavailable />
           ) : (
             <>
               <div className="grid grid-cols-4 gap-2">
@@ -512,6 +516,8 @@ export function TipButton({
                 </>
               )}
             </Button>
+          ) : digitalPurchasesUnavailable() ? (
+            <PurchaseUnavailable />
           ) : gate === "loading" ? (
             <Button disabled>
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

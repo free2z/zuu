@@ -1,3 +1,4 @@
+import { assertDigitalPurchaseAvailable } from "../purchases/availability";
 // The free2z API surface ZUULI uses, mapping the REAL production endpoints
 // (tuzi/f2z.yaml / free2z.cash) into stable internal types the features
 // depend on. Field names here match production; the returned objects match
@@ -101,6 +102,7 @@ import type {
   KycProfile,
   KycProfileInput,
   KycTaxFormFile,
+  KycTaxFormPrecondition,
   KycTaxFormSignature,
   KycTaxFormUploadResult,
   Livestream,
@@ -225,12 +227,14 @@ interface RawZPage {
   get_url?: string;
 }
 interface RawDyteMeeting {
+  title?: string;
   id: number;
   creator: RawCreator;
   meeting_id: string;
   meeting_type: unknown;
   live_now: boolean;
   price_per_minute?: unknown;
+  admission_minimum_tuzis?: unknown;
 }
 
 // ─── Mappers ────────────────────────────────────────────────────────────────
@@ -769,22 +773,45 @@ export function ppvPrice(pricePerMinute: unknown): number {
 function mapLivestream(m: RawDyteMeeting): Livestream {
   const kind = streamKindFromType(m.meeting_type);
   const creator = mapCreator(m.creator);
+  const rate = kind === "ppv" ? parsePpvRate(m.price_per_minute) : undefined;
+  const admissionMinimum =
+    kind === "ppv" ? parseAdmissionMinimum(m.admission_minimum_tuzis) : null;
   return {
     id: String(m.id),
     meetingId: m.meeting_id,
     username: m.creator.username,
     creator,
-    title: `${creator.display_name} is live`,
+    title: m.title?.trim() || `${creator.display_name} is live`,
     kind,
     live: !!m.live_now,
     // The public meeting listing does not carry an authoritative count. #265
     // will hydrate one; until then the only truthful client value is unknown.
     participants: null,
-    price_tuzis: kind === "ppv" ? ppvPrice(m.price_per_minute) : 0,
+    price_tuzis: admissionMinimum ?? 0,
+    ...(rate !== undefined ? { price_per_minute: rate } : {}),
+    admission_minimum_tuzis: admissionMinimum,
     thumbnail: creator.image ?? null,
     started_at: undefined,
     category: undefined,
   };
+}
+
+function parsePpvRate(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    !/^\d{1,4}\.\d{2}$/.test(value) ||
+    Number(value) <= 0
+  ) {
+    throw new LivestreamPriceContractError();
+  }
+  return value;
+}
+
+function parseAdmissionMinimum(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    throw new LivestreamPriceContractError();
+  }
+  return value;
 }
 
 function inferProvider(model: string): AIModel["provider"] {
@@ -1317,6 +1344,7 @@ export const ai = {
     conversationId?: string;
     signal?: AbortSignal;
   }): Promise<PromptResponse> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(700);
       return mockAiReply(args.prompt, args.model.display_name);
@@ -1407,6 +1435,7 @@ export const ai = {
       model: AIModel;
       personality?: Personality | null;
     }): Promise<AIConversation> {
+      assertDigitalPurchaseAvailable();
       if (useMock()) {
         await delay(200);
         return {
@@ -1441,6 +1470,7 @@ export const ai = {
       personality?: Personality | null;
       signal?: AbortSignal;
     }): Promise<PromptResponse> {
+      assertDigitalPurchaseAvailable();
       if (useMock()) {
         await delay(700);
         return mockConversationReply(
@@ -1821,6 +1851,7 @@ export const comments = {
     uuid: string,
     body: CommentInput,
   ): Promise<Comment> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(300);
       return mockCommentCreate(uuid, body);
@@ -1837,6 +1868,7 @@ export const comments = {
    * parent's content object. Requires auth and costs `tuzis`.
    */
   async createReply(parentUuid: string, body: CommentInput): Promise<Comment> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(300);
       return mockCommentReplyCreate(parentUuid, body);
@@ -1850,6 +1882,7 @@ export const comments = {
 
   /** Vote on a comment — POST /api/comments/{uuid}/vote/ (costs 1 2Z). */
   async vote(uuid: string, dir: CommentVote): Promise<void> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(150);
       mockCommentVote(uuid, dir);
@@ -1874,6 +1907,35 @@ let listingCache: { at: number; data: Livestream[] } | null = null;
 let listingInFlight: Promise<Livestream[]> | null = null;
 
 export const live = {
+  async broadcastUsage(username: string): Promise<{
+    amount2z: number | null;
+    complete: false;
+    asOf: string;
+    status: "available" | "unavailable";
+  }> {
+    const value = await request<Record<string, unknown>>(
+      `/api/dyte/${encodeURIComponent(username)}/broadcast-usage`,
+      { cache: "no-store" },
+    );
+    if (
+      value.complete !== false ||
+      typeof value.as_of !== "string" ||
+      !["available", "unavailable"].includes(String(value.status)) ||
+      !(
+        value.amount_2z === null ||
+        (Number.isSafeInteger(value.amount_2z) &&
+          (value.amount_2z as number) >= 0)
+      )
+    ) {
+      throw new Error("Malformed broadcast usage response.");
+    }
+    return {
+      amount2z: value.amount_2z as number | null,
+      complete: false,
+      asOf: value.as_of,
+      status: value.status as "available" | "unavailable",
+    };
+  },
   /**
    * Public livestream listing. Served from a short-lived client cache (TTL) so
    * navigating to/around Livestreams doesn't re-hammer the backend.
@@ -1958,7 +2020,19 @@ export const live = {
   },
 
   /** Creator starts/ensures their stream and receives its host ticket. */
-  async start(kind: StreamKind, pricePerMinute?: number): Promise<LiveStartResult> {
+  async start(
+    kind: StreamKind,
+    priceOrMetadata?: number | { title?: string; pricePerMinute?: number | string },
+  ): Promise<LiveStartResult> {
+    if (kind === "ppv") assertDigitalPurchaseAvailable();
+    const metadata =
+      typeof priceOrMetadata === "object" && priceOrMetadata !== null
+        ? priceOrMetadata
+        : undefined;
+    const rawPrice =
+      typeof priceOrMetadata === "number" ? priceOrMetadata : metadata?.pricePerMinute;
+    const pricePerMinute = typeof rawPrice === "string" ? Number(rawPrice) : rawPrice;
+    const title = metadata?.title?.trim();
     const meetingType = typeFromStreamKind(kind);
     if (kind === "ppv" && (!Number.isSafeInteger(pricePerMinute) || !pricePerMinute ||
       pricePerMinute < 1 || pricePerMinute > MAX_PPV_PRICE_TUZIS))
@@ -2005,6 +2079,7 @@ export const live = {
         `/api/dyte/${encodeURIComponent(me.username)}/${meetingType}`,
         { method: "POST", authToken: originalAuth.token, signal: controller.signal,
           body: { role: "host", host_session: hostSeat.session, expected_actor_id: me.id,
+            ...(title ? { title } : {}),
             ...(kind === "ppv" ? { price_per_minute: `${pricePerMinute}.00` } : {}) } },
       );
       if (!isCurrentHostSeat(hostSeat) || r.host_session !== hostSeat.session)
@@ -2040,8 +2115,11 @@ export const live = {
       expectedMeetingId?: string;
       expectedEnvironmentId?: string;
       previousAuthToken?: string;
+      expectedActorId?: number;
+      admissionIdempotencyKey?: string;
     } = {},
   ): Promise<DyteJoinTicket> {
+    if (kind === "ppv") assertDigitalPurchaseAvailable();
     const meetingType = typeFromStreamKind(kind);
     if (useMock()) {
       await delay(600);
@@ -2068,7 +2146,26 @@ export const live = {
     try {
       const r = await request<unknown>(path, {
         method: "POST",
-        ...(kind !== "private" ? { body: { role: "viewer" } } : {}),
+        ...(kind !== "private"
+          ? {
+              body: {
+                role: "viewer",
+                ...(kind === "ppv" && as === "participant"
+                  ? {
+                      ...(constraints.expectedActorId !== undefined
+                        ? { expected_actor_id: constraints.expectedActorId }
+                        : {}),
+                      ...(constraints.admissionIdempotencyKey
+                        ? {
+                            admission_idempotency_key:
+                              constraints.admissionIdempotencyKey,
+                          }
+                        : {}),
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       });
       return parseJoinTicketResponse(r, {
         as,
@@ -2153,6 +2250,7 @@ export const tuzi = {
     tuzis: number,
     returnMode: CheckoutReturnMode = "web",
   ): Promise<{ url: string }> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(400);
       return {
@@ -2200,6 +2298,7 @@ export const tuzi = {
   },
 
   async donate(username: string, tuzis: number): Promise<void> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(400);
       return;
@@ -2215,6 +2314,7 @@ export const tuzi = {
     tuzis: number,
     idempotencyKey: string,
   ): Promise<DonationResult> {
+    assertDigitalPurchaseAvailable();
     if (!isDonationIdempotencyKey(idempotencyKey)) {
       throw new DonationContractError("Donation idempotency key is invalid");
     }
@@ -2260,6 +2360,7 @@ export const tuzi = {
   },
 
   async subscribe(username: string, idempotencyKey?: string): Promise<void> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(400);
       const creator = mockCreators.find(
@@ -2286,6 +2387,7 @@ export const tuzi = {
     idempotencyKey: string,
     expectedPrice: number,
   ): Promise<SubscribeResult> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(400);
       return mockSubscribe(username, idempotencyKey, expectedPrice);
@@ -2664,6 +2766,7 @@ export const pricing = {
    * The backend returns the precise `zec_amount` to send — display it directly.
    */
   async quote(tuzis: number, signal?: AbortSignal): Promise<PricingQuote> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(180);
       const zecAmount = Math.ceil((tuzis / MOCK_TUZIS_PER_ZEC) * 1e8) / 1e8;
@@ -2779,15 +2882,25 @@ export const kyc = {
   },
 
   /** POST /api/kyc/upload-tax-form (multipart, field `file`) → `{ file_url }`. */
-  async uploadTaxForm(file: File): Promise<KycTaxFormUploadResult> {
+  async uploadTaxForm(
+    file: File,
+    expected: KycTaxFormPrecondition,
+  ): Promise<KycTaxFormUploadResult> {
     if (useMock()) {
       await delay(500);
       const url = URL.createObjectURL(file);
       mockKycTaxForm.file_url = url;
-      return { file_url: url };
+      mockKycProfile.tax_form_version += 1;
+      mockKycProfile.tax_form_classification = expected.tax_form_classification;
+      return {
+        file_url: url,
+        tax_form_version: mockKycProfile.tax_form_version,
+      };
     }
     const form = new FormData();
     form.append("file", file);
+    form.append("tax_form_version", String(expected.tax_form_version));
+    form.append("tax_form_classification", expected.tax_form_classification);
     return request<KycTaxFormUploadResult>("/api/kyc/upload-tax-form", {
       method: "POST",
       body: form,
@@ -2814,15 +2927,20 @@ export const kyc = {
   },
 
   /** POST /api/kyc/tax-form-signature — body `{ tax_form_signature }` (the typed full legal name). */
-  async signTaxForm(signature: string): Promise<void> {
+  async signTaxForm(
+    signature: string,
+    expected: KycTaxFormPrecondition,
+  ): Promise<void> {
     if (useMock()) {
       await delay(300);
+      if (expected.tax_form_version !== mockKycProfile.tax_form_version)
+        throw new Error("Tax form changed; refresh and sign again.");
       mockKycTaxForm.tax_form_signature = signature;
       return;
     }
     await request("/api/kyc/tax-form-signature", {
       method: "POST",
-      body: { tax_form_signature: signature },
+      body: { tax_form_signature: signature, ...expected },
     });
   },
 
@@ -2831,11 +2949,27 @@ export const kyc = {
    * itself (NEW → PENDING on submit; APPROVED → NEW if a creator reopens their
    * application to revise + resubmit — mirrors RevenueShareLink.tsx).
    */
-  async submit(): Promise<void> {
+  async submit(expected: KycTaxFormPrecondition): Promise<void> {
     if (useMock()) {
       await delay(400);
+      if (
+        mockKycProfile.application_status === "NEW" &&
+        (expected.tax_form_version !== mockKycProfile.tax_form_version ||
+          expected.tax_form_classification !==
+            mockKycProfile.tax_form_classification)
+      )
+        throw new Error("Tax form changed; refresh before submitting.");
       mockKycProfile.application_status =
         mockKycProfile.application_status === "APPROVED" ? "NEW" : "PENDING";
+      return;
+    }
+    await request("/api/kyc/change-status", { method: "POST", body: expected });
+  },
+
+  async reopenApproved(): Promise<void> {
+    if (useMock()) {
+      await delay(300);
+      mockKycProfile.application_status = "NEW";
       return;
     }
     await request("/api/kyc/change-status", { method: "POST" });
@@ -2895,6 +3029,7 @@ function takeMockChatFault(): MockChatFault | null {
 export const e2ee = {
   /** GET the server-set price. The client never proposes an amount. */
   async chatRequestPrice(signal?: AbortSignal): Promise<number> {
+    assertDigitalPurchaseAvailable();
     if (useMock()) {
       await delay(150);
       return normalizeChatRequestPrice({ cost: mockChatRequestCost });
@@ -2916,6 +3051,7 @@ export const e2ee = {
     shownCost: number,
     idempotencyKey: string,
   ): Promise<ChatRequestResult> {
+    assertDigitalPurchaseAvailable();
     if (!isChatRequestIdempotencyKey(idempotencyKey)) {
       throw new ChatRequestContractError(
         "Chat request idempotency key is invalid",

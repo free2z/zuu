@@ -159,3 +159,18 @@ it("blocks an ambiguous outcome until an explicit wallet check and new-payment a
   expect(button("Continue with ZEC").disabled).toBe(false);
   expect(mocks.exchange).toHaveBeenCalledTimes(1); // acknowledgement itself never pays
 });
+it("withholds the 2Z tip panel when Android digital purchases are unavailable", async () => {
+  Object.defineProperty(window, "__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__", {
+    configurable: true,
+    value: true,
+  });
+  await act(async () => render());
+  await click("Tip");
+  expect(document.querySelector("[data-purchase-unavailable]")?.textContent).toContain(
+    "Digital purchases are unavailable in this Android app.",
+  );
+  expect(document.body.textContent).not.toContain("Amount (2Z)");
+  await click("ZECZcash wallet");
+  expect(document.body.textContent).toContain("Continue with ZEC");
+  Reflect.deleteProperty(window, "__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__");
+});

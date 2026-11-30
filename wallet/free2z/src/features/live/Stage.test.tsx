@@ -7,6 +7,7 @@ import es from "@/i18n/locales/es.json";
 import type { DyteJoinTicket } from "@/lib/api/types";
 import { ApiError, getTokenSnapshot, request, setToken } from "@/lib/api/http";
 import { registerHostSeat, releaseHostSeat, isCurrentHostSeat } from "@/lib/api/host-seat";
+import { REACTION_EVENT } from "./reactions";
 
 vi.mock("@/lib/api/http", async (original) => ({ ...await original<typeof import("@/lib/api/http")>(), request: vi.fn() }));
 
@@ -52,14 +53,19 @@ function emitter() {
   };
 }
 
-/** A Core client double: `self` and `connectedMeetings` emitters, counted `leave()`. */
+/** A Core client double: `self`, `participants`, and `connectedMeetings` emitters, counted `leave()`. */
 function fakeClient() {
   const self = emitter();
   const connectedMeetings = emitter();
+  const participants = {
+    ...emitter(),
+    broadcastMessage: vi.fn().mockResolvedValue(undefined),
+  };
   return {
     leave: vi.fn().mockResolvedValue(undefined),
     self,
     connectedMeetings,
+    participants,
     emit: self.emit,
   };
 }
@@ -182,6 +188,30 @@ describe("RealtimeKit stage retry lifecycle", () => {
     setToken("synthetic-host-owner");
     return { ...hostTicket, hostSeat: registerHostSeat("Alice", 41, getTokenSnapshot()) };
   }
+
+  it("shows a broadcast meeting reaction and ignores a different event", async () => {
+    const ticket = leasedTicket();
+    const client = fakeClient();
+    controls.initMeeting.mockResolvedValueOnce(client);
+    await act(async () => root.render(<TestI18nProvider><Stage ticket={ticket} actorId={41} ownerUsername="Alice" /></TestI18nProvider>));
+    await flush();
+    await act(async () => {
+      client.participants.emit("broadcastedMessage", {
+        type: REACTION_EVENT,
+        payload: { emoji: "👏" },
+        timestamp: Date.now(),
+      });
+    });
+    expect(container.textContent).toContain("A participant reacted 👏");
+    await act(async () => {
+      client.participants.emit("broadcastedMessage", {
+        type: "unrelated",
+        payload: { emoji: "🎉" },
+        timestamp: Date.now(),
+      });
+    });
+    expect(container.textContent).not.toContain("A participant reacted 🎉");
+  });
 
   it("keeps the public host lease through failed-media cleanup and local retry beyond sixty seconds", async () => {
     vi.useFakeTimers();
@@ -535,7 +565,7 @@ describe("RealtimeKit stage retry lifecycle", () => {
     // The replayed (cancelled) attempt never reaches Core, so Core's per-token
     // init lock is never contended and the surviving attempt connects.
     expect(warn).not.toHaveBeenCalled();
-    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector("button:not([aria-label^='Send '])")).toBeNull();
     expect(controls.initMeeting).toHaveBeenCalledOnce();
     expect(lastRendered()).toBe(client);
     expect(client.leave).not.toHaveBeenCalled();
@@ -730,7 +760,7 @@ describe("RealtimeKit stage retry lifecycle", () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
     });
     expect(lastRendered()).toBe(breakout);
-    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector("button:not([aria-label^='Send '])")).toBeNull();
 
     await act(async () => root.unmount());
     await flush();
@@ -761,7 +791,7 @@ describe("RealtimeKit stage retry lifecycle", () => {
     await act(async () => failed.emit("roomLeft", { state: "disconnected" }));
     // Transient: Core reconnects by itself; the room stays mounted.
     expect(failed.leave).not.toHaveBeenCalled();
-    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector("button:not([aria-label^='Send '])")).toBeNull();
 
     await act(async () => failed.emit("roomLeft", { state: "failed" }));
     await flush();

@@ -145,6 +145,21 @@ const RUST_ROOT_CONTRACTS = [
         "wallet/free2z/src/index.css"].map((file) => [file,
         { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" }]),
 
+      // The Free2Z producer source is compiled by the content app as well as
+      // the web dashboard. It selects surfaces without selecting native jobs.
+      ...["src/client.ts", "src/panel.ts", "src/labels.ts", "src/nested/future.ts", "package.json"].map((file) => [
+        `ts/free2z/producer/${file}`,
+        { zuuli: "false", rust: "false", zuuallet_schema: "false", surfaces: "true" },
+      ]),
+      [
+        "ts/free2z/producer/src/client.ts\0wallet/free2z/src/App.tsx",
+        { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" },
+      ],
+      [
+        "ts/free2z/producer/src/client.ts\0wallet/free2z/src-tauri/src/lib.rs",
+        { zuuli: "true", rust: "true", zuuallet_schema: "true", surfaces: "true" },
+      ],
+
       // The carve-out itself, at both depths a `*` that spans `/` reaches, and
       // for both surfaces.
       [
@@ -209,6 +224,10 @@ const RUST_ROOT_CONTRACTS = [
       ],
     ],
     excludedProbePaths: [
+      // The shared producer exception must not select unrelated web inputs.
+      "ts/free2z/producer-sibling.ts",
+      "ts/free2z/producer-sibling/nested.ts",
+      "ts/svelte/free2z/tests/browser/producer-v1.spec.ts",
       "wallet/README.md",
       "wallet/docs/free2z/app-suite/architecture.md",
       "rs/crates/f2z-relay/src/lib.rs",
@@ -257,6 +276,8 @@ const RUST_ROOT_CONTRACTS = [
         name: "payment_hooks",
         probeRoot: "rs/zcash-payment-hooks",
         additionalProbePaths: [
+          "rs/zcash-wallet-recovery/Cargo.toml",
+          "rs/zcash-wallet-recovery/src/wallet_recovery.rs",
           "docs/zcash-payment-hooks/CONTRACT.md",
           "scripts/check-rust-deny.sh",
           "rs/deny.toml",
@@ -289,6 +310,7 @@ const RUST_ROOT_CONTRACTS = [
     mixedProbePaths: [
       ["rs/zcash-payment-hooks/src/lib.rs", { rs: "false", payment_hooks: "true" }],
       ["rs/zcash-payment-hooks/tests/lifecycle.rs", { rs: "false", payment_hooks: "true" }],
+      ["rs/zcash-wallet-recovery/src/wallet_recovery.rs", { rs: "false", payment_hooks: "true" }],
       ["docs/zcash-payment-hooks/CONTRACT.md", { rs: "false", payment_hooks: "true" }],
       ["rs/crates/f2z-sdk/src/lib.rs", { rs: "true", payment_hooks: "false" }],
       ["rs/zcash-payment-hooks/src/lib.rs\0rs/crates/f2z-sdk/src/lib.rs", { rs: "true", payment_hooks: "true" }],
@@ -1701,6 +1723,39 @@ function requiredChangesControlFailures(relativeFile, lines, changes) {
   ) {
     failures.push(
       `${relativeFile}:${policy.start + 1}: changes policy step must exactly self-test and enforce the current-source policy`,
+    );
+  }
+
+  const sdkSteps = steps.filter(
+    (step) =>
+      step.properties.get("name")?.value ===
+      "Verify wallet Android compile SDK inventory",
+  );
+  const sdk = sdkSteps[0];
+  const checkout = steps.find(
+    (step) => step.properties.get("uses")?.value === GATE_CHECKOUT_REFERENCE,
+  );
+  const selector = steps.find(
+    (step) =>
+      step.properties.get("name")?.value ===
+      "Detect release-impacting ZUULI changes",
+  );
+  if (
+    sdkSteps.length !== 1 ||
+    !checkout ||
+    !selector ||
+    sdk.start <= checkout.start ||
+    sdk.start >= selector.start ||
+    exactStepSource(lines, sdk) !==
+      [
+        "      - name: Verify wallet Android compile SDK inventory",
+        "        run: |",
+        "          node scripts/check-wallet-android-sdk.mjs --self-test",
+        "          node scripts/check-wallet-android-sdk.mjs",
+      ].join("\n")
+  ) {
+    failures.push(
+      `${relativeFile}: changes must run the exact Android SDK inventory after checkout and before selection`,
     );
   }
 
@@ -3961,6 +4016,14 @@ function runRustRootWorkflowMutationTests(repoRoot) {
       }
       console.log("self-test: future Rust-embedded frontend input cannot silently skip native jobs: passed");
       cases += 1;
+      const futureProducerDependency = "ts/free2z/producer/src/future-native-input.ts";
+      const producerFindings = rustRootWorkflowFailures(contract.workflow, source.split(/\r?\n/),
+        contract, [futureProducerDependency]);
+      if (!producerFindings.some((finding) => finding.includes(`Rust selector must preserve embedded input ${futureProducerDependency}`))) {
+        throw new Error("future Rust-embedded shared producer source escaped selector validation");
+      }
+      console.log("self-test: future Rust-embedded shared producer input cannot silently skip native jobs: passed");
+      cases += 1;
     }
 
     const ownerPrefix = `${contract.root}/ owner`;
@@ -4183,6 +4246,33 @@ function runRustRootWorkflowMutationTests(repoRoot) {
       `${ownerPrefix} selector must actively select`,
     );
     if (contract.root === "wallet") {
+      const producerGuard =
+        '            if [[ "$file" == ts/free2z/producer/* ]]; then\n' +
+        '              surfaces=true\n' +
+        '              continue\n' +
+        '            fi\n';
+      for (const [description, replacement, needle] of [
+        ["deleting shared producer coverage", "",
+          'must leave surfaces true for "ts/free2z/producer/src/client.ts"'],
+        ["dropping the shared producer surfaces output",
+          producerGuard.replace("              surfaces=true\n", ""),
+          'must leave surfaces true for "ts/free2z/producer/src/client.ts"'],
+        ["narrowing shared producer coverage to one current file",
+          producerGuard.replace("producer/*", "producer/src/panel.ts"),
+          'must leave surfaces true for "ts/free2z/producer/src/client.ts"'],
+        ["broadening shared producer coverage to unrelated web sources",
+          producerGuard.replace("producer/*", "*"),
+          'must leave surfaces false for unrelated input "ts/free2z/producer-sibling.ts"'],
+        ["selecting native jobs for shared producer source",
+          producerGuard.replace("surfaces=true", "surfaces=true\n              rust=true"),
+          'must leave rust false for "ts/free2z/producer/src/client.ts"'],
+        ["letting shared producer source skip a later native change",
+          producerGuard.replace("continue", "break"),
+          'must leave rust true for "ts/free2z/producer/src/client.ts'],
+      ]) {
+        assertWorkflowFailure(contract, source, `wallet/ rejects ${description}`,
+          (value) => mutateJob(value, "changes", producerGuard, replacement), needle);
+      }
       for (const job of ["sdk_native", "sdk_mobile"]) {
         assertWorkflowFailure(
           contract,
@@ -5376,6 +5466,55 @@ function runCurrentWorkflowMutationTests(repoRoot) {
         "changes policy step must exactly self-test and enforce the current-source policy",
       source: source.replace(`          ${POW_POLICY_COMMAND}\n`, ""),
     },
+    ...[
+      ["deletion", ""],
+      ["skip", "        if: false\n"],
+      ["soft failure", "        continue-on-error: true\n"],
+    ].map(([name, addition]) => ({
+      name: `real workflow rejects Android SDK inventory ${name}`,
+      needle: "changes must run the exact Android SDK inventory",
+      source: source.replace(
+        "      - name: Verify wallet Android compile SDK inventory\n        run: |\n          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs\n",
+        name === "deletion"
+          ? ""
+          : `      - name: Verify wallet Android compile SDK inventory\n${addition}        run: |\n          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs\n`,
+      ),
+    })),
+    {
+      name: "real workflow rejects Android SDK inventory after selection",
+      needle: "changes must run the exact Android SDK inventory",
+      source: (() => {
+        const block =
+          "      - name: Verify wallet Android compile SDK inventory\n        run: |\n          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs\n";
+        const without = source.replace(block, "");
+        const selector = without.indexOf(
+          "      - name: Detect release-impacting ZUULI changes",
+        );
+        const next = without.indexOf("      - name:", selector + 1);
+        if (selector < 0 || next < 0) {
+          throw new Error(
+            "SDK ordering fixture cannot find selector boundary",
+          );
+        }
+        return without.slice(0, next) + block + without.slice(next);
+      })(),
+    },
+    {
+      name: "real workflow rejects Android SDK command reordering",
+      needle: "changes must run the exact Android SDK inventory",
+      source: source.replace(
+        "          node scripts/check-wallet-android-sdk.mjs --self-test\n          node scripts/check-wallet-android-sdk.mjs",
+        "          node scripts/check-wallet-android-sdk.mjs\n          node scripts/check-wallet-android-sdk.mjs --self-test",
+      ),
+    },
+    {
+      name: "real workflow rejects soft-failing Android SDK verdict",
+      needle: "changes must run the exact Android SDK inventory",
+      source: source.replace(
+        "          node scripts/check-wallet-android-sdk.mjs\n",
+        "          node scripts/check-wallet-android-sdk.mjs || true\n",
+      ),
+    },
     {
       name: "real workflow rejects a missing WASM boundary policy",
       needle: "changes must contain exactly one Rust/WASM boundary policy step",
@@ -6358,6 +6497,15 @@ function runSelfTest(repoRoot) {
     `          ${LIBRUSTZCASH_POLICY_COMMAND}`,
     `          ${POW_POLICY_SELF_TEST_COMMAND}`,
     `          ${POW_POLICY_COMMAND}`,
+    `      - uses: ${GATE_CHECKOUT_REFERENCE} # reviewed`,
+    "      - name: Verify wallet Android compile SDK inventory",
+    "        run: |",
+    "          node scripts/check-wallet-android-sdk.mjs --self-test",
+    "          node scripts/check-wallet-android-sdk.mjs",
+    "      - name: Detect release-impacting ZUULI changes",
+    "        env:",
+    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+    "        run: true",
     "      - name: Verify the required Rust/WASM build boundary",
     "        run: |",
     `          ${WASM_POLICY_SELF_TEST_COMMAND}`,

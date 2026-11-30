@@ -79,6 +79,20 @@ it("late profile resolution cannot mutate an open article-tip snapshot", async (
   await click("Tip the author");
   expect(document.body.textContent).toContain("u1alice");
 });
+it("withholds the article tip when Android digital purchases are unavailable", async () => {
+  Object.defineProperty(window, "__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__", {
+    configurable: true,
+    value: true,
+  });
+  const creator = vi.spyOn(discover, "creator");
+  await act(async () => render());
+  expect(document.querySelector("[data-purchase-unavailable]")?.textContent).toContain(
+    "Digital purchases are unavailable in this Android app.",
+  );
+  expect(document.body.textContent).not.toContain("Tip the author");
+  expect(creator).not.toHaveBeenCalled();
+  Reflect.deleteProperty(window, "__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__");
+});
 it("a response resolving after the article's author changes cannot become the new recipient", async () => {
   let resolveAlice!: (profile: CreatorDetail) => void;
   vi.spyOn(discover, "creator").mockImplementation((username) =>
