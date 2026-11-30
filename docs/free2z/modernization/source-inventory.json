@@ -3,13 +3,13 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 266,
-    "django-python": 982,
+    "django-python": 988,
     "django-template": 20,
-    "non-inventory-asset": 122,
+    "non-inventory-asset": 125,
     "public-documentation": 53,
     "svelte-route-source": 96,
-    "svelte-source": 547,
-    "tests-or-migrations": 543
+    "svelte-source": 549,
+    "tests-or-migrations": 544
   },
   "rows": [
     {
@@ -4295,6 +4295,45 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/exports/account_data.py",
+      "subsystem": "exports",
+      "kind": "django-python",
+      "sha256": "35c1d5f6626d0e79036c2e2bea1f93e9f9682926d131150763a98c1aa096bac4",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/exports/account_media.py",
+      "subsystem": "exports",
+      "kind": "django-python",
+      "sha256": "bbca3d00a87809297ddcfd8e15967bf330d271389b59a8781905a7f41bb46dfe",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/exports/account_owned.py",
+      "subsystem": "exports",
+      "kind": "django-python",
+      "sha256": "078a641d94dd586552cbbc59e35772feb781cc412ed3e34b896ae8d41cc48aac",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/exports/apps.py",
       "subsystem": "exports",
       "kind": "django-python",
@@ -4311,7 +4350,7 @@
       "path": "py/free2z/dj/apps/exports/exporter.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "943524a10c96ad3c0f17602eb966827a715e96d5f6d3b9d067cccd9a4386eea0",
+      "sha256": "ce0cde952db072faa9504887ac238e57ff0588361dbafaf12524b1b41eb58dc2",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -4324,14 +4363,27 @@
       "path": "py/free2z/dj/apps/exports/models.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "61161ff8dbf0a6aeea60121fbebf8da609a5b6eb2a334c53508dd08e690b9327",
+      "sha256": "72c3cc6074b3e31958d14e312fb1c3407f02c8f9e08a1523bc824b4a8646a70e",
       "facts": [
         {
           "type": "declaration",
           "name": "PublicationExportJob",
-          "line": 15
+          "line": 20
         }
       ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/exports/rollout.py",
+      "subsystem": "exports",
+      "kind": "django-python",
+      "sha256": "676618c354be6e816795c53e002a83d08aef2fdcb203e190b455633a2ebe0b51",
+      "facts": [],
       "triage": {
         "owner": "free2z",
         "disposition": "work-remaining",
@@ -4369,19 +4421,61 @@
       "path": "py/free2z/dj/apps/exports/tasks.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "b7e0a86c694727c6c672ec3d13d44ea4818095f327de4d86e45968ec6eb366e8",
+      "sha256": "0d70a90448809f7a3dba6e06bf5d5bb71e35672746a12d7831db338b8904d3ea",
       "facts": [
         {
           "type": "declaration",
           "name": "export_publication_task",
-          "line": 11
+          "line": 25
+        },
+        {
+          "type": "declaration",
+          "name": "export_account_data_task",
+          "line": 32
         },
         {
           "type": "declaration",
           "name": "cleanup_expired_exports_task",
-          "line": 19
+          "line": 47
         }
       ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/exports/test_account_data_export.py",
+      "subsystem": "exports",
+      "kind": "django-python",
+      "sha256": "ffc4afa9c830ee6c47274a32d420ba972c8190ffa8f3afa36347f18c49859827",
+      "facts": [
+        {
+          "type": "declaration",
+          "name": "Pre2658PublicationDownloadHandler",
+          "line": 60
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 84
+        }
+      ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/exports/test_export_type_migration_locking.py",
+      "subsystem": "exports",
+      "kind": "django-python",
+      "sha256": "d7a8da9dbaed8970cc73ea3f9d6367564df4f6ab66a80dde5b01dd4abced7ec2",
+      "facts": [],
       "triage": {
         "owner": "free2z",
         "disposition": "work-remaining",
@@ -4393,7 +4487,7 @@
       "path": "py/free2z/dj/apps/exports/test_publication_export.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "355f0a7d3d23b419cfdbc3368dfc7ead14462ba0066f6f7b9b75062937c894de",
+      "sha256": "bbf3e48f05dea30fbf16ab4868927d5eec46e8c352494cf0acba99056b4a9e02",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -4406,7 +4500,7 @@
       "path": "py/free2z/dj/apps/exports/urls.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "81b0434830f6fe3851a448e9aca06d005331545685cbda0896325a1cf2b7823f",
+      "sha256": "02283f4c2629601d76f0ee40906a34c5c60bab9daefdb01e5a81c7723fea1df0",
       "facts": [
         {
           "type": "registration",
@@ -4422,6 +4516,26 @@
           "type": "registration",
           "name": "path",
           "line": 7
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 8
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 9
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 10
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 11
         }
       ],
       "triage": {
@@ -4435,22 +4549,42 @@
       "path": "py/free2z/dj/apps/exports/views.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "d1a4daeded98f18f14bdfcc56d1a2a93f203b721dc94ab69c0c92f84e2aa020a",
+      "sha256": "cb3c16b77f0a89516854cf583f3fc0129b58aa77c49229e9db4de9b97b2f2918",
       "facts": [
         {
           "type": "declaration",
           "name": "PublicationExportListCreateView",
-          "line": 41
+          "line": 116
         },
         {
           "type": "declaration",
           "name": "PublicationExportDetailView",
-          "line": 210
+          "line": 312
         },
         {
           "type": "declaration",
           "name": "PublicationExportDownloadView",
-          "line": 240
+          "line": 342
+        },
+        {
+          "type": "declaration",
+          "name": "AccountExportCreateView",
+          "line": 422
+        },
+        {
+          "type": "declaration",
+          "name": "AccountExportLatestView",
+          "line": 536
+        },
+        {
+          "type": "declaration",
+          "name": "AccountExportDetailView",
+          "line": 558
+        },
+        {
+          "type": "declaration",
+          "name": "AccountExportDownloadView",
+          "line": 573
         }
       ],
       "triage": {
@@ -8335,7 +8469,7 @@
       "path": "py/free2z/dj/apps/jobs/health.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "ae086cc053710d1133ee6dfcd3499ff082593549a05979ab8cd8e9d0b1001c41",
+      "sha256": "1ea4b7930f4b74610b7cfb8c61b342b6c156844324f3f503040e4053a5fadcb5",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -8348,7 +8482,7 @@
       "path": "py/free2z/dj/apps/jobs/lease.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "1ff67479a6038f83edd42f31a263eddfe0af61b1ed635ca66c65c734af74a4c0",
+      "sha256": "d0b95bcb06b207bb3db1003ee5232ab167c784773093dc3e5098db23b3272e01",
       "facts": [
         {
           "type": "registration",
@@ -8586,7 +8720,7 @@
       "path": "py/free2z/dj/apps/jobs/reclaim_policy.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "50195255368c539a799ac6915041e05f8bb5e833d924fac0ee60b9cfbd1ec713",
+      "sha256": "8d9beea23a2d320c539d709f1edfe226a8d12014cf9e7e74d91458e87baa7a6f",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -8691,7 +8825,7 @@
       "path": "py/free2z/dj/apps/jobs/test_job_health.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "b7c0f798d2188f16fcbc5dc72d99fb7a837f132482624eec8b0ead74496b3e5e",
+      "sha256": "4d3cc11dc6939bf584a5885e0f272d930b530aa7b4cef7d72f9aa7d6256e969e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -8746,7 +8880,7 @@
       "path": "py/free2z/dj/apps/jobs/test_lease.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "733bac6c8138ae5c36edac67527c91d260d44cc7832e06220994fe4f689c5e46",
+      "sha256": "008f75d6ba4b213c25b4bf216e66595b45a0463abc1eaf4c40bc47fda81189b9",
       "facts": [
         {
           "type": "declaration",
@@ -8791,47 +8925,47 @@
         {
           "type": "declaration",
           "name": "never",
-          "line": 2285
+          "line": 2290
         },
         {
           "type": "declaration",
           "name": "budgeted",
-          "line": 2289
+          "line": 2294
         },
         {
           "type": "declaration",
           "name": "estimated",
-          "line": 2293
-        },
-        {
-          "type": "declaration",
-          "name": "unclassified",
           "line": 2298
         },
         {
           "type": "declaration",
+          "name": "unclassified",
+          "line": 2303
+        },
+        {
+          "type": "declaration",
           "name": "counted",
-          "line": 2414
+          "line": 2419
         },
         {
           "type": "declaration",
           "name": "unleased",
-          "line": 2455
+          "line": 2460
         },
         {
           "type": "declaration",
           "name": "unleased_many",
-          "line": 2484
+          "line": 2489
         },
         {
           "type": "declaration",
           "name": "disabled",
-          "line": 2500
+          "line": 2505
         },
         {
           "type": "registration",
           "name": "beater.register",
-          "line": 2596
+          "line": 2601
         }
       ],
       "triage": {
@@ -8975,7 +9109,7 @@
       "path": "py/free2z/dj/apps/jobs/test_reclaim_stalled.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "751b9b59742009fc5b00eef37d8dbb539878abf6eb72ee1ea292323934a3271d",
+      "sha256": "94d34d018c7885a25257e0874d1f77a69dcf86ed9a3dd34103d1892f4e2fa7d2",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -10009,7 +10143,7 @@
       "path": "py/free2z/dj/apps/mcpserver/test_http_contract.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "56ee343b0348d3a7073ca90cc5614340c6a751b2161c8d7218158ec44080b1ab",
+      "sha256": "606ed47d8ad27e7a3b9a1cc0fe9092f39c59313864f7431b3e53a43669270889",
       "facts": [
         {
           "type": "registration",
@@ -17169,7 +17303,7 @@
       "path": "py/free2z/dj/free2z/settings.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "9f8fcbe6ec631431741bae9d4e0709226edc15b63e0d15673f48dc45bd030d7f",
+      "sha256": "f3a8b647c96751e83a736a2bbeb3d48a6e322df9204512c07e4377355424ad7d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -23274,7 +23408,7 @@
       "path": "ts/svelte/free2z/src/lib/api/exports/exports.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "98eaeab3317de03ca4bd4d822a4e62e9f3e76e2351c3ed2819523c81d8d4cfe2",
+      "sha256": "94e0de94f8d532da0db8df249974c7b73d90eb19025df9f3d8e0f4dd19edd1ac",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -23287,7 +23421,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "976ae9a62b3a82c97a19aa1177dd5e0938014afbfb85d1b5a12caa45192135a8",
+      "sha256": "78c5b7f41723d7f4749813c3eda36d2a97cec417da32e9ebebf33acabc68f2ae",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -23391,7 +23525,7 @@
       "path": "ts/svelte/free2z/src/lib/api/mutator.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "0f0f67181df042a5adc305ba344d681484845f29e7467ca979d395cb958f6f2c",
+      "sha256": "1988ea422b2789c665eb60275003839d4a687998e5e48a4e00cf2fcd0acbd352",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -23893,6 +24027,25 @@
       "kind": "svelte-source",
       "sha256": "97dee8607c13e882556215a08cb62782500f938411c3f8541876ba7cedd8d220",
       "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "ts/svelte/free2z/src/lib/components/AccountDataExport.svelte",
+      "subsystem": "svelte",
+      "kind": "svelte-source",
+      "sha256": "918d5a3478c83b2f6feaa4d89eefc62ae1b5a290738b40e7ffe196146f14df31",
+      "facts": [
+        {
+          "type": "component-candidate",
+          "name": "AccountDataExport.svelte",
+          "line": 1
+        }
+      ],
       "triage": {
         "owner": "free2z",
         "disposition": "work-remaining",
@@ -26472,7 +26625,7 @@
       "path": "ts/svelte/free2z/src/lib/components/stream/InlineRtkMeeting.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "9d55f9610ea9678551905346fff3abc285651fbbe349c1d8bb0605b4b3f2b035",
+      "sha256": "d7a6a0a2e174c98c7760f5c0d88b5facf09fc0a6bc58e07a523875bd3aa4acef",
       "facts": [
         {
           "type": "component-candidate",
@@ -31164,6 +31317,19 @@
       }
     },
     {
+      "path": "ts/svelte/free2z/src/lib/utils/meeting-reactions.ts",
+      "subsystem": "svelte",
+      "kind": "svelte-source",
+      "sha256": "c302f0db82e35dfc2df44ce81b2fa7f6699abd197df3432290eb1804b21a073f",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "ts/svelte/free2z/src/lib/utils/meeting-recording-notice.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
@@ -32451,7 +32617,7 @@
       "path": "ts/svelte/free2z/src/routes/account/delete/+page.svelte",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "63bae241c1a818e9a16e4332ea39155baa9af56c0f208df5ee88427f0c9899e9",
+      "sha256": "c3bb6ee4d11f0b3f31a5c8c828870ea36f7aa1e71305063f63230bcff673c7c6",
       "facts": [
         {
           "type": "route-file",
