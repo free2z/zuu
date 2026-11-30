@@ -55,7 +55,11 @@ import {
   settleZecTopUpDemo,
   type ZecTopUpDemoRuntime,
 } from "./zec-top-up-demo";
-import { cardCheckoutFeedback, openCardCheckout } from "./card-checkout";
+import {
+  cardCheckoutFeedback,
+  CheckoutOpenError,
+  openCardCheckout,
+} from "./card-checkout";
 import { AccountBilling } from "./AccountBilling";
 import { getTokenSnapshot } from "@/lib/api/http";
 import {
@@ -281,19 +285,27 @@ function DemoBuyTab() {
         );
         return;
       }
-      await openCardCheckout(order.url);
+      try {
+        await openCardCheckout(order.url);
+      } catch (cause) {
+        throw new CheckoutOpenError(cause);
+      }
     } catch (error) {
-      toast.error(
-        translate(MESSAGE_KEYS.featuresWalletFundingCardCheckoutCouldnTOpenCheckout),
-        {
-          description:
-            error instanceof Error
-              ? error.message
-              : translate(
-                  MESSAGE_KEYS.featuresWalletFundingBuyTabRetryOriginalPurchase,
-                ),
-        },
-      );
+      if (!(error instanceof Error)) {
+        toast.error(
+          translate(
+            MESSAGE_KEYS.featuresWalletFundingCardCheckoutCouldnTOpenCheckout,
+          ),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabRetryOriginalPurchase,
+            ),
+          },
+        );
+      } else {
+        const feedback = cardCheckoutFeedback(error);
+        toast.error(feedback.title, { description: feedback.description });
+      }
     } finally {
       cardBusy.current = false;
       setCardLoading(false);
