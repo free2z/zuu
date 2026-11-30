@@ -52,6 +52,7 @@ import {
   type ZecTopUpDemoRuntime,
 } from "./zec-top-up-demo";
 import { cardCheckoutFeedback, openCardCheckout } from "./card-checkout";
+import { AccountBilling } from "./AccountBilling";
 import { getTokenSnapshot } from "@/lib/api/http";
 import {
   clearCreditedCardPurchase,
@@ -68,7 +69,22 @@ type QuoteState =
   | { status: "ready"; quote: PricingQuote }
   | { status: "error" };
 
+/** Real runtimes buy on the account site; only explicit browser dev runs the demo. */
 export function BuyTab() {
+  const username = useSession((s) => s.user?.username);
+  const runtime: ZecTopUpDemoRuntime = {
+    explicitMock: useMock(),
+    development: Boolean(
+      (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV,
+    ),
+    tauri: isTauri(),
+  };
+  return canRunZecTopUpDemo(runtime)
+    ? <DemoBuyTab />
+    : <AccountBilling key={username ?? "guest"} />;
+}
+
+function DemoBuyTab() {
   const navigate = useNavigate();
   const user = useSession((s) => s.user);
   const sessionLoading = useSession((s) => s.loading);

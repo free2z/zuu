@@ -67,11 +67,9 @@ autobahn==26.11.2
 # Explicit patched prerelease: the five October 2026 Twisted advisories affect 26.4.0.
 # Keep this exact until a stable patched release is verified.
 twisted[tls]==26.10.0
-# Transitive dep of channels_redis + django_redis; previously unpinned, so the
-# deployed image floated to whatever redis-py was newest at build time. Pinned
-# to the version prod already runs (verified working against the WS round-trip
-# test below) so client version drift can't silently break the channel layer.
-redis==8.1.0
+# Transitive dep of channels_redis + django_redis. Pinned so the deployed
+# image cannot float to whatever redis-py is newest at build time.
+redis==8.2.0
 djangorestframework==3.18.3
 # remove?
 # django-allauth==0.49.0
