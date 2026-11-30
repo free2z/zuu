@@ -40,7 +40,7 @@ export function TorCard() {
       {t(status?.enabled ? MESSAGE_KEYS.torDisable : MESSAGE_KEYS.torEnable)}
     </Button>
     {status?.enabled && <Button className="ms-2" variant="outline" disabled={busy} onClick={() => void change(true)}>{t(MESSAGE_KEYS.torReconnect)}</Button>}
-    <details><summary className="cursor-pointer py-2">{t(MESSAGE_KEYS.torAdvanced)}</summary>
+    <details><summary className="min-tap flex min-w-0 cursor-pointer list-none items-center">{t(MESSAGE_KEYS.torAdvanced)}</summary>
       <p className="break-words text-sm">{t(MESSAGE_KEYS.torDetails)}</p>
       <p className="mt-2 text-sm">{t(MESSAGE_KEYS.torMobile)}</p>
       {status && <p className="mt-2 font-mono text-xs">{t(MESSAGE_KEYS.torEpoch)}: {status.epoch}</p>}
