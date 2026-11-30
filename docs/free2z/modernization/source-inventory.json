@@ -9,7 +9,7 @@
     "public-documentation": 53,
     "svelte-route-source": 94,
     "svelte-source": 544,
-    "tests-or-migrations": 534
+    "tests-or-migrations": 535
   },
   "rows": [
     {
@@ -1321,7 +1321,7 @@
       "path": "py/free2z/dj/apps/dyte/models.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "0902300952be3b551d53d793bc20a247addecf5857288cdff194e618a5d2fff5",
+      "sha256": "8aa8187bf6a25a6d4b92b05c83f4bb938c4450e36e108600ab8978826da359e9",
       "facts": [
         {
           "type": "declaration",
@@ -1346,27 +1346,27 @@
         {
           "type": "declaration",
           "name": "ProviderParticipantBinding",
-          "line": 306
+          "line": 307
         },
         {
           "type": "declaration",
           "name": "ProviderRoomCleanup",
-          "line": 329
+          "line": 330
         },
         {
           "type": "declaration",
           "name": "RecordingDeliveryTarget",
-          "line": 395
+          "line": 396
         },
         {
           "type": "declaration",
           "name": "WebhookDelivery",
-          "line": 451
+          "line": 452
         },
         {
           "type": "declaration",
           "name": "RecordingDelivery",
-          "line": 483
+          "line": 484
         }
       ],
       "triage": {
@@ -1456,7 +1456,7 @@
       "path": "py/free2z/dj/apps/dyte/serializers.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "c9037507e5bdf149fdd60b158135cff0ef641e4de7404246c442c6058148d991",
+      "sha256": "d54c9fdf0f8327284b35ef2d6010adba776d55f406a6403e020fa96cb841dc81",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1560,7 +1560,7 @@
       "path": "py/free2z/dj/apps/dyte/test_host_provider_presence.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "0d27d9ee0e445b405a31e89701f34d99dccb04e6576ce213009893011bd73a65",
+      "sha256": "31ffa9631dde4729eb33d65915d1dbac3bbf87838756a270d8fe7aa74066ee96",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1573,7 +1573,7 @@
       "path": "py/free2z/dj/apps/dyte/test_host_seat.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "97e32419eaaa201840f86f252b7116acd581bbaa6116fc88f77d8969fd828790",
+      "sha256": "b233bd41c6bbe01c09d5656cf8887e67ae8295c3b9849ab138971bdd36d3a630",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1599,7 +1599,7 @@
       "path": "py/free2z/dj/apps/dyte/test_meeting_type_validation.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "0a205864eb65224010d8b6ab0c3d1b145cf4bfc9247b7c65c258fff83bf2e1b7",
+      "sha256": "3396ce94b36cb912eed768f8634e23d7957855becae1e8e2465e8beecf722ff8",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1781,7 +1781,7 @@
       "path": "py/free2z/dj/apps/dyte/test_public_meeting_fields.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "ccafeec956125c7887e5b2c3a0f13e5efaed7c17e483bd6c25c83b920f7ce3f6",
+      "sha256": "4c3f1b1ef30e7bfcdc1a90f469f4898e7f6228737466607649b2515db6dff3f0",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -2171,7 +2171,7 @@
       "path": "py/free2z/dj/apps/dyte/views.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "99a328c44804d650bc6d18b80521eb99a8f51c64e799bbd6bb7f1a801d6ddfe0",
+      "sha256": "e77d956bf563ce45748dbbe21d8b56090368f06b41afc4d1c240a04362551013",
       "facts": [
         {
           "type": "declaration",
@@ -2196,7 +2196,7 @@
         {
           "type": "declaration",
           "name": "HostSession",
-          "line": 3335
+          "line": 3340
         }
       ],
       "triage": {
@@ -23078,7 +23078,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "4780f7322f931d7108fc4aacd8a9b1b4e9cd4890ddf93043253aa4381a41118b",
+      "sha256": "a0ef52acfd7847f6b08f88d0142544c61feee7fda1d1e775bb384b05ea011ce9",
       "facts": [],
       "triage": {
         "owner": "free2z",
