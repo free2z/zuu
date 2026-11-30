@@ -21,6 +21,9 @@
 
 use tauri::Manager as _;
 
+pub mod purchase_bridge;
+pub mod purchase_policy;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Install before plugins or filesystem access: even startup/storage failures
@@ -28,9 +31,9 @@ pub fn run() {
     let diagnostics = std::sync::Arc::new(f2z_diagnostics::Store::memory());
     let _ = f2z_diagnostics::install(std::sync::Arc::clone(&diagnostics));
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+        .plugin(purchase_bridge::restrict(tauri_plugin_opener::init(), cfg!(target_os = "android")))
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_http::init())
+        .plugin(purchase_bridge::restrict(tauri_plugin_http::init(), cfg!(target_os = "android")))
         .setup(move |app| {
             // Full/read-only storage loses persistence, never the bounded hook.
             if let Ok(directory) = app.path().app_data_dir() {
@@ -40,6 +43,9 @@ pub fn run() {
             }
             Ok(())
         })
+        .append_invoke_initialization_script(if cfg!(target_os = "android") {
+            "Object.defineProperty(window, '__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__', { value: true, writable: false, configurable: false });"
+        } else { "" })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

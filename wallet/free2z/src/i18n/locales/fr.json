@@ -249,5 +249,7 @@
     "copied": "Rapport copié.",
     "failed": "Action impossible. Vous pouvez sélectionner le rapport ci-dessous.",
     "nativeFree2z": "La capture des paniques natives utilise un fichier local limité si le stockage est disponible. Leur lecture est volontairement indisponible dans Free2Z pour protéger cette interface de contenu. Ce rapport ne contient que les données du frontend."
-  }
+  },
+  "purchase.unavailable": "Les achats numériques ne sont pas disponibles dans cette application Android.",
+  "navigation.tuzisBalance": "Solde 2Z"
 }

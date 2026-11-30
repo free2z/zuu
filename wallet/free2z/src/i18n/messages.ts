@@ -18,7 +18,8 @@ export const MESSAGE_KEYS = {
   diagnosticsCopied: "diagnostics.copied",
   diagnosticsFailed: "diagnostics.failed",
   diagnosticsNativeFree2z: "diagnostics.nativeFree2z",
-
+  navTuzisBalance: "navigation.tuzisBalance",
+  purchaseUnavailable: "purchase.unavailable",
   appName: "app.name",
   appTagline: "app.tagline",
   articlesSearchAccessible: "articles.searchAccessible",
