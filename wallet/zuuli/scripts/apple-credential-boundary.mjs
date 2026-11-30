@@ -102,7 +102,7 @@ const ALLOWED_JOB_SECRETS = new Map([
 // semantic checks below explain the major boundaries, while the digest closes
 // all unenumerated execution paths. Update only after reviewing the full job.
 const CREDENTIAL_JOB_SHA256 = new Map([
-  ["android-sign-upload", "2ce62206d126dc8ce20d74ae3b10c1565a92e8e286702a75d4d0c5597072cbe9"],
+  ["android-sign-upload", "eab34e3c42fec8d446d5c14f8cf3877eb2d31dd94b05db0651a9572f37c8cef0"],
   ["ios-sign", "003784b1d43039827904ef7ecbf93da7cc2bb4893ab0cc9ba9caaf8c739fa2f7"],
   ["ios-upload", "086492c3eef95b222f4046a09d858f328cd3df8f418dcca022ed19880fb87e47"],
   ["macos-sign", "76125cd143bf9240acdf2e4973c9a8f1e98bfb83d2fd11b70ed814172315b472"],
@@ -111,7 +111,7 @@ const CREDENTIAL_JOB_SHA256 = new Map([
 // compile happen in separate steps, so an unreviewed command between them
 // could otherwise build stale bytes while attesting the requested source SHA.
 const ANDROID_BUILD_JOB_SHA256 =
-  "dffe19a9877968d60becc8a3d3b395876233a3d517d8ce51262be87390f1ea1d";
+  "7e35f6569042a2caf5af61f036f99c552d846982acd4a787cd3899c2c8b044a4";
 const ANDROID_FINALIZER_JOB_SHA256 =
   "802fbd1ea887602c80e806c63a1f6d3293aaadacd63da241a88cf10e5a6caf12";
 const RELEASE_INDEX_JOB_SHA256 =
@@ -1099,7 +1099,7 @@ export function verifyAppleCredentialBoundary(
 
   const androidSigner = jobs.get("android-sign-upload");
   for (const marker of [
-    "actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
+    "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
     'java-version: "21.0.12"',
     "Verify pinned Android signing JVM",
     "java -version 2>&1 | grep -F '21.0.12'",
@@ -1137,7 +1137,7 @@ export function verifyAppleCredentialBoundary(
     "uses: ./.github/actions/",
   ]) rejectText(failures, "Android protected signer/uploader", androidSigner, forbidden);
   const androidVerify = androidSigner.indexOf("Verify source-bound artifact checksum and attestation");
-  const androidJavaSetup = androidSigner.indexOf("actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961");
+  const androidJavaSetup = androidSigner.indexOf("actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880");
   const androidJavaProof = androidSigner.indexOf("Verify pinned Android signing JVM");
   const androidDownload = androidSigner.indexOf("actions/download-artifact@");
   const androidAttestation = androidSigner.indexOf("gh attestation verify unsigned-android/CHECKSUMS.sha256");
