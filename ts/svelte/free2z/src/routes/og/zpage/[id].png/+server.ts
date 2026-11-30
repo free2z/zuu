@@ -15,6 +15,7 @@ import {
   GateSaturationError,
   logOgArticleLookupLimit,
   logOgRenderRateLimit,
+  ogRenderAdmissionDelayMs,
   tryAdmitOgArticleLookup,
   tryAdmitOgRender,
 } from "$lib/server/og-render-gate";
@@ -344,15 +345,13 @@ export const GET: RequestHandler = async ({
     }) ?? "unknown";
   const lookupAdmission = tryAdmitOgArticleLookup(clientKey);
   if (!lookupAdmission.admitted) {
-    logOgArticleLookupLimit(
-      lookupAdmission.reason,
+    const retryAfterMs = Math.max(
       lookupAdmission.retryAfterMs,
+      ogRenderAdmissionDelayMs(),
     );
+    logOgArticleLookupLimit(lookupAdmission.reason, retryAfterMs);
     return noStoreError(503, "OG article lookup busy", {
-      "retry-after": Math.max(
-        1,
-        Math.ceil(lookupAdmission.retryAfterMs / 1_000),
-      ).toString(),
+      "retry-after": Math.max(1, Math.ceil(retryAfterMs / 1_000)).toString(),
       "x-f2z-og-admission-limited": "1",
     });
   }
