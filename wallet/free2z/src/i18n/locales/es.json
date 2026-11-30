@@ -322,5 +322,7 @@
     "copied": "Informe copiado.",
     "failed": "No se pudo completar la acción. Puede seleccionar el informe a continuación.",
     "nativeFree2z": "La captura de fallos nativos usa un archivo local limitado cuando hay almacenamiento disponible. Su lectura no está disponible intencionalmente en Free2Z para proteger esta interfaz de contenido. Este informe contiene solo registros del frontend."
-  }
+  },
+  "purchase.unavailable": "Las compras digitales no están disponibles en esta aplicación de Android.",
+  "navigation.tuzisBalance": "Saldo de 2Z"
 }
