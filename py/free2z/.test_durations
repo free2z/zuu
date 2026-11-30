@@ -6457,7 +6457,7 @@
     "dj/apps/g12f/test_zpage_multilingual.py::test_legacy_language_resolution_applies_after_list_pagination[cursor]": 0.030097493436187506,
     "dj/apps/g12f/test_zpage_multilingual.py::test_legacy_unknown_language_is_not_mislabelled_english": 0.033973419573158026,
     "dj/apps/g12f/test_zpage_multilingual.py::test_localized_list_uses_excerpts_without_deferred_body_queries": 0.06444215402007103,
-    "dj/apps/g12f/test_zpage_multilingual.py::test_multilingual_migrations_retry_and_preserve_rolling_writes": 32.83584435796365,
+    "dj/apps/g12f/test_zpage_multilingual.py::test_multilingual_migrations_retry_and_preserve_rolling_writes": 80.94,
     "dj/apps/g12f/test_zpage_multilingual.py::test_multilingual_vanity_remains_a_retrievable_page": 0.029623170848935843,
     "dj/apps/g12f/test_zpage_multilingual.py::test_non_owner_cannot_delete_a_translation": 0.03418837347999215,
     "dj/apps/g12f/test_zpage_multilingual.py::test_non_owner_cannot_update_translation": 0.03461651084944606,
