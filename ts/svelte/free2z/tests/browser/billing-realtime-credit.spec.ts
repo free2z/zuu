@@ -1775,7 +1775,19 @@ test("recovery rejects another recipient's records and counts before local logou
 test("unread metadata retries after a long mixed-version rollout", async ({
   page,
 }) => {
-  await initialRecoveryBarrier(page);
+  // The signed-in billing layout calls refreshMeta on every auth-store
+  // emission. An account refresh during the first simulated second made this
+  // count 3. Drive the store alone, as the next test does, and keep the
+  // clock paused so only runFor fires the retry chain.
+  await page.context().clearCookies();
+  await page.route("**/api/auth/user/", (route) =>
+    route.fulfill({ status: 401, json: { detail: "Anonymous fixture" } }),
+  );
+  await page.goto("/search");
+  await expect.poll(() => expiryActorState(page)).toEqual({
+    status: "anonymous",
+    username: null,
+  });
   let legacyResponse = false;
   let retryReads = 0;
   let validReads = 0;
@@ -1794,13 +1806,8 @@ test("unread metadata retries after a long mixed-version rollout", async ({
       json: { unread_count: 0, recipient_username: "fixtureowner" },
     });
   });
-  await page.goto("/fixtureowner/dashboard/billing?tab=zcash");
-  await expect
-    .poll(() =>
-      page.evaluate(() => Boolean((window as any).initialRecoverySettled)),
-    )
-    .toBe(true);
   await page.clock.install();
+  await page.clock.pauseAt(new Date());
   await page.evaluate(() => {
     const native = window.setTimeout.bind(window);
     (window as any).retryTimeouts = [];
