@@ -112,6 +112,15 @@
     "disable": "Disable and revoke",
     "test": "Test this device only"
   },
+  "wallet": {
+    "history": {
+      "missingTitle": "Transaction not found in this wallet",
+      "missingBody": "This link is not proof of payment. Check the active wallet and sync state, then refresh history.",
+      "refreshError": "Could not refresh wallet history.",
+      "refresh": "Refresh history",
+      "all": "All transactions"
+    }
+  },
   "username": {
     "title": "Choose your username",
     "description": "This will be your public name and profile link.",
