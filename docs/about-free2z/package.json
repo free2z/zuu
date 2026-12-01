@@ -52,7 +52,7 @@
     "node": ">=24.15.0"
   },
   "overrides": {
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.10",
     "joi": "17.13.9",
     "@docusaurus/core": {
       "tinypool": "2.1.2"
@@ -66,6 +66,7 @@
     "sockjs": {
       "uuid": "11.1.1"
     },
-    "qs@^6.0.0": "^6.17.1"
+    "qs@^6.0.0": "^6.17.1",
+    "websocket-driver": "0.8.3"
   }
 }
