@@ -47,8 +47,8 @@ export const REVIEWED_GIT_SOURCES = new Set([
   // PR2265 preserves deployed MLS draft derivation with fixed DRBG/KEM; PR2266
   // adds strict small-order Ed25519 screening to the same provider source.
   // Retire with the exact registered bridge in docs/DEPENDENCIES.md.
-  "git+https://github.com/0bkevin/openmls?rev=6e96a4411ea2669f05ac22dd0e0424c1c93f5055" +
-    "#6e96a4411ea2669f05ac22dd0e0424c1c93f5055",
+  "git+https://github.com/free2z/openmls?rev=6850ccec24f7395af8c0ac52dea0f1c170d039d1" +
+    "#6850ccec24f7395af8c0ac52dea0f1c170d039d1",
 ]);
 
 function sha256Bytes(value) {
