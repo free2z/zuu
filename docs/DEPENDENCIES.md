@@ -84,12 +84,21 @@ resolve the fixes for [RUSTSEC-2026-0329](https://rustsec.org/advisories/RUSTSEC
 [0331](https://rustsec.org/advisories/RUSTSEC-2026-0331.html).
 
 All four independent shipping roots carry the same exact registered fork:
-`https://github.com/0bkevin/openmls` @ `6e96a4411ea2669f05ac22dd0e0424c1c93f5055`,
+`https://github.com/free2z/openmls` @ `6850ccec24f7395af8c0ac52dea0f1c170d039d1`,
 vendored in `z/openmls/openmls` on `f2z/strict-ed25519-small-order`.
 This is upstream `e0b21a70a55a9014b8de2772b36bf3d638adad51` plus the two-line
 manifest-only feature selection from [openmls/openmls#2265](https://github.com/openmls/openmls/pull/2265)
 and the strict Ed25519 provider guard under upstream review in
 [openmls/openmls#2266](https://github.com/openmls/openmls/pull/2266).
+The previous pin `6e96a4411ea2669f05ac22dd0e0424c1c93f5055` remains the tip of
+that branch on `0bkevin/openmls`. `free2z/openmls`'s `f2z/strict-ed25519-small-order`
+is `6850ccec24f7395af8c0ac52dea0f1c170d039d1`. A `0.0.9` caret cannot select
+`libcrux-ecdsa` 0.0.10, so this commit requires 0.0.10 for
+[RUSTSEC-2026-0625](https://rustsec.org/advisories/RUSTSEC-2026-0625).
+That requirement also resolves a second copy of `libcrux-hacl-rs`,
+`libcrux-p256`, `libcrux-secrets`, `libcrux-sha2` and `libcrux-traits`; the
+older line stays for the rest of the provider. The patched commit is not
+pushed to `0bkevin/openmls`. This row was re-checked on 2026-12-01.
 The fixed HPKE 0.8 default changed derivation for an unchanged deployed MLS
 draft suite; actual old/new clients fail update processing. The supported
 `draft-connolly-cfrg-hpke-mlkem` flags retain the old derivation in both HPKE

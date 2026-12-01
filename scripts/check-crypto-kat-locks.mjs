@@ -66,12 +66,23 @@ const REVIEWED_PACKAGE_NAMES_SHA256 =
 // checksum. Both the requested rev and resolved commit must be exact; matching
 // four maliciously edited locks must never authorize an arbitrary Git source.
 const OPENMLS_BRIDGE_SOURCE =
-  "git+https://github.com/0bkevin/openmls?rev=6e96a4411ea2669f05ac22dd0e0424c1c93f5055#6e96a4411ea2669f05ac22dd0e0424c1c93f5055";
+  "git+https://github.com/free2z/openmls?rev=6850ccec24f7395af8c0ac52dea0f1c170d039d1#6850ccec24f7395af8c0ac52dea0f1c170d039d1";
 const OPENMLS_BRIDGE_VERSIONS = new Map([
   ["openmls_libcrux_crypto", "0.4.0"],
   ["openmls_traits", "0.6.0"],
   ["openmls_memory_storage", "0.6.0"],
   ["openmls_rust_crypto", "0.6.0"],
+]);
+// libcrux-ecdsa 0.0.10 (RUSTSEC-2026-0625) depends on a newer incompatible
+// 0.0.x line than the rest of this provider, so these five names resolve
+// twice. Every other modern-crypto name must still resolve once.
+// libcrux-ecdsa itself stays a single patched copy.
+const REVIEWED_PACKAGE_COPIES = new Map([
+  ["libcrux-hacl-rs", 2],
+  ["libcrux-p256", 2],
+  ["libcrux-secrets", 2],
+  ["libcrux-sha2", 2],
+  ["libcrux-traits", 2],
 ]);
 const PACKAGE_FAMILIES = [
   ["libcrux", "libcrux-kem", "libcrux-self-test-added"],
@@ -114,7 +125,7 @@ function cryptoPackages(
   includePackage = (name) => MODERN_CRYPTO_PACKAGE.test(name),
   expectedPackages = EXPECTED_PACKAGES,
 ) {
-  const packages = new Map();
+  const found = new Map();
   for (const block of source.split(/^\[\[package\]\]\s*$/m).slice(1)) {
     const name = packageField(block, "name");
     if (!name || !includePackage(name)) continue;
@@ -138,10 +149,19 @@ function cryptoPackages(
         `${relativeFile}: ${name} must retain version, registry source, and checksum identity`,
       );
     }
-    if (packages.has(name)) {
-      throw new Error(`${relativeFile}: duplicate modern-crypto package ${name}`);
+    const identities = found.get(name) ?? [];
+    identities.push(`${version} ${packageSource} ${checksum}`);
+    found.set(name, identities);
+  }
+  const packages = new Map();
+  for (const [name, identities] of found) {
+    const allowed = REVIEWED_PACKAGE_COPIES.get(name) ?? 1;
+    if (identities.length !== allowed) {
+      throw new Error(
+        `${relativeFile}: ${name} resolves ${identities.length} time(s); reviewed modern-crypto copy count is ${allowed}`,
+      );
     }
-    packages.set(name, `${version} ${packageSource} ${checksum}`);
+    packages.set(name, identities.sort().join("\n"));
   }
   const missing = [...expectedPackages].filter((name) => !packages.has(name));
   if (missing.length > 0) {
@@ -247,6 +267,17 @@ function runSelfTest() {
     throw new Error(`live locks are not a valid mutation base: ${liveFailures.join("; ")}`);
   }
 
+  const kemSource = baseline.get(LOCKFILES[0]);
+  const kemBlock = packageBlock(kemSource, "libcrux-kem").block;
+  requireRejected(
+    "unreviewed second copy",
+    baseline,
+    LOCKFILES[0],
+    `${kemSource.trimEnd()}\n\n${kemBlock.trimStart()}`,
+    "libcrux-kem",
+  );
+  console.log("crypto lock self-test: unreviewed second copy was rejected");
+
   const narrowedFailures = parityFailures(baseline, {
     includePackage: (name) => name === "libcrux-kem",
   });
@@ -347,9 +378,9 @@ function runSelfTest() {
     for (const name of OPENMLS_BRIDGE_VERSIONS.keys()) {
       const source = baseline.get(relativeFile);
       for (const [label, mutate] of [
-        ["resolved revision drift", (block) => block.replace(/#6e96a441[a-f0-9]+/, `#${"0".repeat(40)}`)],
-        ["requested revision drift", (block) => block.replace(/rev=6e96a441[a-f0-9]+/, `rev=${"0".repeat(40)}`)],
-        ["upstream source substitution", (block) => block.replace("github.com/0bkevin/openmls", "example.invalid/openmls")],
+        ["resolved revision drift", (block) => block.replace(/#6850ccec[a-f0-9]+/, `#${"0".repeat(40)}`)],
+        ["requested revision drift", (block) => block.replace(/rev=6850ccec[a-f0-9]+/, `rev=${"0".repeat(40)}`)],
+        ["upstream source substitution", (block) => block.replace("github.com/free2z/openmls", "example.invalid/openmls")],
         ["missing source", (block) => block.replace(/^source = .*\n/m, "")],
         ["bridge version drift", (block) => block.replace(/^version = .*$/m, 'version = "999.0.0"')],
         ["spurious registry checksum", (block) => `${block}checksum = "${"0".repeat(64)}"\n`],
