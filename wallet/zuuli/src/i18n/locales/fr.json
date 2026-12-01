@@ -93,6 +93,15 @@
     "feedback": "Inclure les diagnostics réduits",
     "feedbackDescription": "Inclure uniquement les types et nombres de défaillances. Les rapports complets, noms de fichiers et traces restent exclus."
   },
+  "wallet": {
+    "history": {
+      "missingTitle": "Transaction introuvable dans ce portefeuille",
+      "missingBody": "Ce lien ne prouve pas le paiement. Vérifiez le portefeuille actif et la synchronisation, puis actualisez l’historique.",
+      "refreshError": "Impossible d’actualiser l’historique du portefeuille.",
+      "refresh": "Actualiser l’historique",
+      "all": "Toutes les transactions"
+    }
+  },
   "username": {
     "title": "Choisissez votre nom d’utilisateur",
     "description": "Il sera votre nom public et le lien de votre profil.",

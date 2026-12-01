@@ -35,6 +35,7 @@ import {
   recoverCheckoutReturn,
 } from "@/lib/checkout/native-return";
 
+import { listenForWalletHistoryLinks } from "@/lib/wallet/history-link";
 import { installNetworkLifecycle } from "@/lib/network";
 
 import AuthFeature from "@/features/auth";
@@ -179,6 +180,20 @@ function MobileCheckoutRecovery() {
   return null;
 }
 
+/** Read-only receipt navigation, with cold and warm App Link delivery. */
+function WalletHistoryLinks() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void listenForWalletHistoryLinks((path) => { if (!disposed) navigate(path); })
+      .then((unlisten) => { if (disposed) unlisten(); else stop = unlisten; })
+      .catch(() => undefined);
+    return () => { disposed = true; stop?.(); };
+  }, [navigate]);
+  return null;
+}
+
 function AppRoutes() {
   const custody = useWallet((s) => s.status?.custodyState);
   const location = useLocation();
@@ -195,6 +210,7 @@ function AppRoutes() {
   }
   return (
     <>
+      <WalletHistoryLinks />
       <MobileOAuthRecovery />
       <MobileCheckoutRecovery />
       <Routes>
