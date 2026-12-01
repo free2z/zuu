@@ -4,13 +4,14 @@
 // here on purpose: their commands hand an authorization code and its PKCE
 // verifier back to the renderer, and this is the process that renders remote
 // content (#367, #918). So in a packaged shell there is no transport, and no
-// button — `useSocialProviders()` answers all-unconfigured and the empty state
-// below is what a reader sees.
+// button — `useSocialProviders()` answers all-unconfigured, and nothing is
+// offered for a provider this surface cannot finish.
 //
 // A button renders ONLY for a provider `useSocialProviders()` reports as
 // configured for this exact callback transport. A valid all-unconfigured
-// response shows the supplied empty state; transport or contract failure gets
-// a distinct retry affordance and never masquerades as roadmap copy.
+// response renders no button and no roadmap placeholder unless the caller
+// supplies an empty state. Transport or contract failure gets a distinct
+// retry affordance and never masquerades as roadmap copy.
 //
 // Used both as a login method (`associate: false`, the login chooser,
 // features/auth) and to link a provider identity to the current account
@@ -75,17 +76,11 @@ export interface SocialButtonsProps {
   loginDestination?: LoginDestination;
 }
 
-const DEFAULT_EMPTY_STATE = (
-  <p className="text-center text-xs text-muted-foreground">
-    More sign-in options coming soon.
-  </p>
-);
-
 export function SocialButtons({
   associate = false,
   alreadyLinked,
   onLinked,
-  emptyState = DEFAULT_EMPTY_STATE,
+  emptyState,
   loginDestination = "/",
 }: SocialButtonsProps) {
   const {

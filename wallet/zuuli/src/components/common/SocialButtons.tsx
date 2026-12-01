@@ -4,8 +4,9 @@
 //
 // A button renders ONLY for a provider `useSocialProviders()` reports as
 // configured for this exact callback transport. A valid all-unconfigured
-// response shows the supplied empty state; transport or contract failure gets
-// a distinct retry affordance and never masquerades as roadmap copy.
+// response renders no button and no roadmap placeholder unless the caller
+// supplies an empty state. Transport or contract failure gets a distinct
+// retry affordance and never masquerades as roadmap copy.
 //
 // Used as a login method (`associate: false`, the login chooser,
 // features/auth). Its `associate: true` mode linked a provider identity to the
@@ -71,17 +72,11 @@ export interface SocialButtonsProps {
   loginDestination?: LoginDestination;
 }
 
-const DEFAULT_EMPTY_STATE = (
-  <p className="text-center text-xs text-muted-foreground">
-    More sign-in options coming soon.
-  </p>
-);
-
 export function SocialButtons({
   associate = false,
   alreadyLinked,
   onLinked,
-  emptyState = DEFAULT_EMPTY_STATE,
+  emptyState,
   loginDestination = "/",
 }: SocialButtonsProps) {
   const {
