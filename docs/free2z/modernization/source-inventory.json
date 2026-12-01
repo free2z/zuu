@@ -1191,7 +1191,7 @@
       "path": "py/free2z/dj/apps/dyte/client.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "41466cf3f69d2cac9efa6c863f4aea1e10bf0ac487ae4be95ea14c5096309d00",
+      "sha256": "3c8e33bb9ef00d7b59c62e9f3970991000cdc31432722bc83ef59d514eb8db32",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1526,7 +1526,7 @@
       "path": "py/free2z/dj/apps/dyte/serializers.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "6ecf7771da14f26c09b9fac3cad248f222484bf9b6f832b733717dec9f7ce378",
+      "sha256": "7beb9436c091e7d31c57297ad2477953dc86881f0d4e7fc1f4bb61b198bebf45",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1539,7 +1539,7 @@
       "path": "py/free2z/dj/apps/dyte/tasks.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "bfd666ea1f8d579cdfec18e2d97e62268b39dfe283978a8658069e91cc20dfce",
+      "sha256": "7dc0233465a5c1fa0d8bb0ed661e6c174d4eddf51de119929de63dbff6c71a2b",
       "facts": [
         {
           "type": "declaration",
@@ -1851,7 +1851,7 @@
       "path": "py/free2z/dj/apps/dyte/test_provider_resilience.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "e0edff57a288ccb6c29796921bb4d279f68fa5966295b872f2d85948c9c7aa4f",
+      "sha256": "aa1f6111d95da731eebec9a22d9b26c95a044fdb79270e3b281d4496d422268d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1864,7 +1864,7 @@
       "path": "py/free2z/dj/apps/dyte/test_provider_transport_and_redis.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "d6941199d7bcc6f3390815d02139b13219b1f5b7db0fe761dcbbb95509f76fcb",
+      "sha256": "ace67b91a5d64e50fe0b17c04a99a11e4fb17df0052cdbed6de305e023e03778",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1877,7 +1877,7 @@
       "path": "py/free2z/dj/apps/dyte/test_public_meeting_fields.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "4c3f1b1ef30e7bfcdc1a90f469f4898e7f6228737466607649b2515db6dff3f0",
+      "sha256": "d9becf8e5fbb63fccd88516cd3696a8c0eb6b0013cc038372366df3a6e8017e2",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -2287,7 +2287,7 @@
       "path": "py/free2z/dj/apps/dyte/views.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "383c158a0557c93410602b948fcd8c8ee7fe715934d3b20e6d58f82f21e2fa8c",
+      "sha256": "641cd9459739bd188e107e7ca686f8f4932930a6181370a84989202c4a536978",
       "facts": [
         {
           "type": "declaration",
@@ -2302,22 +2302,22 @@
         {
           "type": "declaration",
           "name": "PrivateMeetingManage",
-          "line": 2387
+          "line": 2405
         },
         {
           "type": "declaration",
           "name": "PrivateMeeting",
-          "line": 2533
+          "line": 2551
         },
         {
           "type": "declaration",
           "name": "DyteMeeting",
-          "line": 2666
+          "line": 2684
         },
         {
           "type": "declaration",
           "name": "HostSession",
-          "line": 3479
+          "line": 3505
         }
       ],
       "triage": {
@@ -23431,7 +23431,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "3b241d177e5e3a7cc8266ff833273795b7a10ca71130be9f55b9852e8cbdadec",
+      "sha256": "7857971f1ecfa3e31d6e8d65943745bc94782b1f15bb7de06252606fec2e1ed7",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -26692,7 +26692,7 @@
       "path": "ts/svelte/free2z/src/lib/components/stream/LiveStreamViewer.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "c417a33d4403da36e19269a4bb4836d8aaca13bcee4dee90dbce3a82f07ed853",
+      "sha256": "d278178747c3305e2087fcf326dc8c40f89808a114a68c548114d5b4bfa5bfbc",
       "facts": [
         {
           "type": "component-candidate",
@@ -26787,7 +26787,7 @@
       "path": "ts/svelte/free2z/src/lib/components/stream/StreamSelectionModal.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "fe2aab6dac822e45d2dbe025e4bf8bff2fb4b4e7771a3c2a95ace754e7638fb1",
+      "sha256": "81c8904bf13ca8082da889de3316cb9c4d98b5bd94d67d421af396d2fb93ee86",
       "facts": [
         {
           "type": "component-candidate",
@@ -29952,7 +29952,7 @@
       "path": "ts/svelte/free2z/src/lib/live-discovery.js",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "8bf67f15df8ce2c45bc74ac21ec25764fc405efa0ad537be49f0408c3abbcdd3",
+      "sha256": "7bb1c71574d210cbaf9abca4fe572fcc8c20568ce837d7fee4f2054450757567",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -30602,7 +30602,7 @@
       "path": "ts/svelte/free2z/src/lib/services/stream.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "e169af0ccff5f257d4634cb903c53395e37a69928926aaae3f443e165c2cb0a8",
+      "sha256": "931dbb554262c99b97a6f47569334f6b69e4b14434b84556f6d723acd50bcac5",
       "facts": [],
       "triage": {
         "owner": "free2z",
