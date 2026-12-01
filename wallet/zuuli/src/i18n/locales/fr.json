@@ -144,7 +144,6 @@
     },
     "common": {
       "socialButtons": {
-        "moreSignInOptionsComingSoon": "Plus d'options de connexion à venir.",
         "couldnTCheckAccountLinkOptions": "Impossible de vérifier les options d'association de compte.",
         "couldnTCheckSignInOptions": "Impossible de vérifier les options de connexion.",
         "retrying": "Nouvelle tentative",

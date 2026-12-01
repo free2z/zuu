@@ -144,7 +144,6 @@
     },
     "common": {
       "socialButtons": {
-        "moreSignInOptionsComingSoon": "More sign-in options coming soon.",
         "couldnTCheckAccountLinkOptions": "Couldn't check account-link options.",
         "couldnTCheckSignInOptions": "Couldn't check sign-in options.",
         "retrying": "Retrying",

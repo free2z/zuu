@@ -162,8 +162,6 @@ export const MESSAGE_KEYS = {
     "features.auth.index.chooseAnotherLoginMethod",
   featuresAuthIndexChooseAnotherMethod:
     "features.auth.index.chooseAnotherMethod",
-  componentsCommonSocialButtonsMoreSignInOptionsComingSoon:
-    "components.common.socialButtons.moreSignInOptionsComingSoon",
   componentsCommonSocialButtonsCouldnTCheckAccountLinkOptions:
     "components.common.socialButtons.couldnTCheckAccountLinkOptions",
   componentsCommonSocialButtonsCouldnTCheckSignInOptions:

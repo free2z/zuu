@@ -144,7 +144,6 @@
     },
     "common": {
       "socialButtons": {
-        "moreSignInOptionsComingSoon": "Próximamente habrá más opciones de inicio de sesión.",
         "couldnTCheckAccountLinkOptions": "No se pudieron verificar las opciones de vinculación de cuenta.",
         "couldnTCheckSignInOptions": "No se pudieron verificar las opciones de inicio de sesión.",
         "retrying": "Reintentando",
