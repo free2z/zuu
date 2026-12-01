@@ -31,16 +31,20 @@ export async function listenForWalletHistoryLinks(
   const { getCurrent, onOpenUrl } = await import(
     "@tauri-apps/plugin-deep-link"
   );
-  const process = (urls: string[]) => {
+  // onOpenUrl forwards event.payload. The notify bootstrap shares that
+  // callback table and delivers null. A string is iterable, so only a real
+  // URL array may be walked. Anything else is ignored, not a transaction.
+  const process = (urls: unknown) => {
+    if (!Array.isArray(urls)) return;
     for (const raw of urls) {
+      if (typeof raw !== "string") continue;
       const path = parseWalletHistoryLink(raw);
       if (path) navigate(path);
     }
   };
   const stop = await onOpenUrl(process);
   try {
-    const urls = await getCurrent();
-    if (urls) process(urls);
+    process(await getCurrent());
     return stop;
   } catch (error) {
     stop();
