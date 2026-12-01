@@ -215,6 +215,34 @@ def test_concurrent_participant_count_misses_are_coalesced(mocker):
     assert calls == [meeting_id]
 
 
+def _reap_count_probe_process(proc):
+    """Terminate and join one worker before the manager context closes.
+
+    ``Manager.__exit__`` waits on its server with no deadline while a live
+    child still holds a proxy. The joins in the test do not cover that wait.
+    Signal the child pid directly so a worker that has left this process
+    group cannot keep the server, or the CI process-group kill, waiting.
+    Never raises: a cleanup error must not replace a failed count assertion.
+    """
+    if proc.pid is None:
+        return
+    for stop in (proc.terminate, proc.kill):
+        try:
+            alive = proc.is_alive()
+        except Exception:
+            alive = True
+        if not alive:
+            return
+        try:
+            stop()
+        except Exception:
+            pass
+        try:
+            proc.join(timeout=3)
+        except Exception:
+            continue
+
+
 @pytest.mark.django_db
 def test_older_probe_from_another_worker_cannot_overwrite_shared_cache():
     meeting_id = "cross-worker-count-order"
@@ -235,20 +263,24 @@ def test_older_probe_from_another_worker_cannot_overwrite_shared_cache():
             target=_run_count_probe_worker,
             args=(shared_backend, first_entered, release_first, result_queue, 9),
         )
-        older.start()
-        assert first_entered.wait(3)
-        newer.start()
-        assert result_queue.get(timeout=5) == 9
-        release_first.set()
-        assert result_queue.get(timeout=5) == 1
-        older.join(timeout=3)
-        newer.join(timeout=3)
-        assert older.exitcode == 0
-        assert newer.exitcode == 0
+        try:
+            older.start()
+            assert first_entered.wait(3)
+            newer.start()
+            assert result_queue.get(timeout=5) == 9
+            release_first.set()
+            assert result_queue.get(timeout=5) == 1
+            older.join(timeout=3)
+            newer.join(timeout=3)
+            assert older.exitcode == 0
+            assert newer.exitcode == 0
 
-        assert shared_backend.get(recent_key) == 9
-        assert shared_backend.get(stale_key) == 9
-        assert shared_backend.get(_count_snapshot_key(meeting_id))["count"] == 9
+            assert shared_backend.get(recent_key) == 9
+            assert shared_backend.get(stale_key) == 9
+            assert shared_backend.get(_count_snapshot_key(meeting_id))["count"] == 9
+        finally:
+            _reap_count_probe_process(older)
+            _reap_count_probe_process(newer)
 
 
 def test_expired_writer_token_cannot_partially_update_count_snapshots(mocker):
