@@ -1,4 +1,4 @@
-import multiprocessing
+import queue
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -140,25 +140,6 @@ def test_provider_failure_does_not_refresh_snapshot(mocker):
 from django.utils import timezone
 
 
-
-def _run_count_probe_worker(shared_cache, first_started, release_first,
-                            result_queue, result):
-    import dj.apps.dyte.client as client_module
-
-    client_module.cache = shared_cache
-    client = DyteClient()
-
-    def probe(_meeting_id):
-        if result == 1:
-            first_started.set()
-            if not release_first.wait(5):
-                raise TimeoutError("newer worker did not release the older probe")
-        return result
-
-    client.get_participants_count = probe
-    result_queue.put(client.get_cached_participants_count("cross-worker-count-order"))
-
-
 @pytest.mark.django_db
 def test_participant_count_is_cached_and_survives_a_probe_failure(mocker):
     meeting_id = "cached-participant-count"
@@ -215,72 +196,76 @@ def test_concurrent_participant_count_misses_are_coalesced(mocker):
     assert calls == [meeting_id]
 
 
-def _reap_count_probe_process(proc):
-    """Terminate and join one worker before the manager context closes.
+def test_older_probe_from_another_worker_cannot_overwrite_shared_cache(mocker):
+    """A newer probe of 9 wins; a late older result of 1 must not replace it.
 
-    ``Manager.__exit__`` waits on its server with no deadline while a live
-    child still holds a proxy. The joins in the test do not cover that wait.
-    Signal the child pid directly so a worker that has left this process
-    group cannot keep the server, or the CI process-group kill, waiting.
-    Never raises: a cleanup error must not replace a failed count assertion.
+    ``_count_lock`` coalesces probes inside one process and does not exist
+    across workers. Each thread stands in for a worker and therefore keeps
+    the lock ``_count_lock`` would create in that process. The shared
+    generation, not that lock, rejects the late write. No manager server.
     """
-    if proc.pid is None:
-        return
-    for stop in (proc.terminate, proc.kill):
-        try:
-            alive = proc.is_alive()
-        except Exception:
-            alive = True
-        if not alive:
-            return
-        try:
-            stop()
-        except Exception:
-            pass
-        try:
-            proc.join(timeout=3)
-        except Exception:
-            continue
-
-
-@pytest.mark.django_db
-def test_older_probe_from_another_worker_cannot_overwrite_shared_cache():
     meeting_id = "cross-worker-count-order"
     recent_key, stale_key = _count_cache_keys(meeting_id)
-    context = multiprocessing.get_context("fork")
-    with context.Manager() as manager:
-        shared_backend = _ProcessSharedCache(
-            manager.dict(), manager.RLock(),
-        )
-        first_entered = manager.Event()
-        release_first = manager.Event()
-        result_queue = manager.Queue()
-        older = context.Process(
-            target=_run_count_probe_worker,
-            args=(shared_backend, first_entered, release_first, result_queue, 1),
-        )
-        newer = context.Process(
-            target=_run_count_probe_worker,
-            args=(shared_backend, first_entered, release_first, result_queue, 9),
-        )
-        try:
-            older.start()
-            assert first_entered.wait(3)
-            newer.start()
-            assert result_queue.get(timeout=5) == 9
-            release_first.set()
-            assert result_queue.get(timeout=5) == 1
-            older.join(timeout=3)
-            newer.join(timeout=3)
-            assert older.exitcode == 0
-            assert newer.exitcode == 0
+    shared = _ProcessSharedCache({}, threading.RLock())
+    mocker.patch("dj.apps.dyte.client.cache", shared)
 
-            assert shared_backend.get(recent_key) == 9
-            assert shared_backend.get(stale_key) == 9
-            assert shared_backend.get(_count_snapshot_key(meeting_id))["count"] == 9
-        finally:
-            _reap_count_probe_process(older)
-            _reap_count_probe_process(newer)
+    class _WorkerLocalLocks(dict):
+        def setdefault(self, key, default=None):
+            return super().setdefault((threading.get_ident(), key), default)
+
+    mocker.patch("dj.apps.dyte.client._COUNT_LOCKS", _WorkerLocalLocks())
+    first_started = threading.Event()
+    release_first = threading.Event()
+    results = queue.Queue()
+
+    def run(result):
+        client = DyteClient()
+
+        def probe(_meeting_id):
+            if result == 1:
+                first_started.set()
+                if not release_first.wait(5):
+                    raise TimeoutError(
+                        "newer worker did not release the older probe")
+            return result
+
+        client.get_participants_count = probe
+        try:
+            results.put((
+                "ok", client.get_cached_participants_count(meeting_id),
+            ))
+        except Exception as exc:
+            results.put(("err", exc))
+
+    def take(timeout):
+        kind, value = results.get(timeout=timeout)
+        if kind != "ok":
+            raise value
+        return value
+
+    older = threading.Thread(target=run, args=(1,), daemon=True)
+    newer = threading.Thread(target=run, args=(9,), daemon=True)
+    started = []
+    try:
+        older.start()
+        started.append(older)
+        assert first_started.wait(3)
+        newer.start()
+        started.append(newer)
+        assert take(5) == 9
+        release_first.set()
+        assert take(5) == 1
+        older.join(timeout=3)
+        newer.join(timeout=3)
+        assert not older.is_alive()
+        assert not newer.is_alive()
+        assert shared.get(recent_key) == 9
+        assert shared.get(stale_key) == 9
+        assert shared.get(_count_snapshot_key(meeting_id))["count"] == 9
+    finally:
+        release_first.set()
+        for thread in started:
+            thread.join(timeout=3)
 
 
 def test_expired_writer_token_cannot_partially_update_count_snapshots(mocker):
