@@ -1,3 +1,4 @@
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
 import {
   BlockedContent,
   ModerationControls,
@@ -47,7 +48,7 @@ export function CommentCard({
   // Voting costs 1 2Z (POST /vote/). It requires an account AND a balance —
   // gate the rail so logged-out or broke users can't fire a request that
   // would just 401/402, and can't drive the optimistic balance negative.
-  const canVote = !!user && balance >= 1;
+  const canVote = !digitalPurchasesUnavailable() && !!user && balance >= 1;
 
   async function vote(dir: "up" | "down") {
     if (voting || voted === dir || !canVote) return;
@@ -96,7 +97,7 @@ export function CommentCard({
               className="h-7 w-7 min-tap"
               aria-label="Upvote comment"
               aria-pressed={voted === "up"}
-              disabled={voting || !canVote}
+              disabled={digitalPurchasesUnavailable() || voting || !canVote}
               title={voteHint}
               onClick={() => vote("up")}
             >
@@ -114,7 +115,7 @@ export function CommentCard({
               className="h-7 w-7 min-tap"
               aria-label="Downvote comment"
               aria-pressed={voted === "down"}
-              disabled={voting || !canVote}
+              disabled={digitalPurchasesUnavailable() || voting || !canVote}
               title={voteHint}
               onClick={() => vote("down")}
             >
@@ -130,7 +131,7 @@ export function CommentCard({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <Link
                 to={`/creator/${name}`}
-                className="min-tap flex items-center gap-2 rounded-md font-medium text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-tap flex items-center gap-2 rounded-md font-medium text-foreground transition-colors hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Avatar className="h-6 w-6">
                   {comment.author.avatar_image ? (

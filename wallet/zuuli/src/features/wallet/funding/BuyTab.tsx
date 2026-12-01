@@ -373,7 +373,7 @@ function DemoBuyTab() {
                 aria-pressed={active}
                 aria-label={`Select ${formatTuzis(pack)}; face value ${formatUsd(tuzisToUsd(pack))} before card fees`}
                 className={cn(
-                  "min-tap group relative flex flex-col items-start gap-1 rounded-xl border p-4 text-start transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "min-tap group relative flex flex-col items-start gap-1 rounded-xl border p-4 text-start transition-all focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "border-primary bg-primary/10"
                     : "border-border bg-card hover:border-primary/40 hover:bg-primary/5",

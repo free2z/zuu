@@ -1,4 +1,5 @@
 import { forwardRef, type ComponentPropsWithoutRef } from "react";
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
 import { BlockManagement } from "@/features/moderation/Moderation";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -98,7 +99,7 @@ export function TopBar() {
         <Link
           to="/fund"
           className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-sm transition-colors hover:bg-primary/20 sm:gap-2 sm:px-3"
-          aria-label={t(MESSAGE_KEYS.navBuyTuzisBalance, {
+          aria-label={digitalPurchasesUnavailable() ? t(MESSAGE_KEYS.navTuzisBalance) : t(MESSAGE_KEYS.navBuyTuzisBalance, {
             balance: formatTuzis(tuzis),
           })}
         >
@@ -116,7 +117,7 @@ export function TopBar() {
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
                 <TooltipAccountButton
-                  className="min-tap rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-tap rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={t(MESSAGE_KEYS.navAccountMenu)}
                 >
                   <Avatar className="h-9 w-9 border border-border">
@@ -150,7 +151,7 @@ export function TopBar() {
               <UserCog /> {t(MESSAGE_KEYS.navEditProfile)}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => navigate("/fund")}>
-              <Coins /> {t(MESSAGE_KEYS.navBuyTuzis)}
+              <Coins /> {t(digitalPurchasesUnavailable() ? MESSAGE_KEYS.navTuzisBalance : MESSAGE_KEYS.navBuyTuzis)}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => navigate("/kyc")}>
               <ShieldCheck /> {t(MESSAGE_KEYS.navRevenueShare)}

@@ -10,12 +10,13 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.build.json",
     "typecheck:tests": "tsc --noEmit",
-    "test": "vitest run && node --test scripts/ui-copy-truncation.node-test.mjs scripts/release-path.node-test.mjs scripts/html-build-inputs.node-test.mjs && playwright test",
+    "test": "vitest run && node --test scripts/ui-copy-truncation.node-test.mjs scripts/release-path.node-test.mjs scripts/purchase-policy.node-test.mjs scripts/html-build-inputs.node-test.mjs && playwright test && npm run test:android-purchase-assets",
     "test:e2e": "playwright test",
     "test:ui-copy": "node --test scripts/ui-copy-truncation.node-test.mjs",
     "test:release-path": "node --test scripts/release-path.node-test.mjs",
     "verify": "npm run typecheck && npm run typecheck:tests && npm test",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:android-purchase-assets": "TAURI_ENV_PLATFORM=android npm run build && FREE2Z_PW_ANDROID_ASSETS=1 playwright test tests/android-purchase-assets.pw.ts"
   },
   "dependencies": {
     "@cloudflare/realtimekit": "2.0.4",
@@ -61,7 +62,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "sonner": "^1.5.0",
-    "tailwind-merge": "^2.5.4",
+    "tailwind-merge": "^3.4.0",
     "tailwindcss-animate": "^1.0.7",
     "unist-util-visit": "^5.0.0",
     "zustand": "^5.0.0",
@@ -69,14 +70,14 @@
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",
+    "@tailwindcss/postcss": "^4.3.5",
     "@tauri-apps/cli": "^2",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",
-    "autoprefixer": "^10.4.19",
     "jsdom": "^26.1.0",
     "postcss": "^8.5.26",
-    "tailwindcss": "^3.4.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.6.0",
     "vite": "^6.4.3",
     "vitest": "5.1.0"

@@ -21,6 +21,16 @@ test("Stage handles joined, disconnected, left, ended, and init rejection", asyn
           listeners.get(event)?.delete(fn);
         },
       },
+      participants: {
+        on(event: string, fn: (value?: unknown) => void) {
+          if (!listeners.has(event)) listeners.set(event, new Set());
+          listeners.get(event)!.add(fn);
+        },
+        off(event: string, fn: (value?: unknown) => void) {
+          listeners.get(event)?.delete(fn);
+        },
+        async broadcastMessage() {},
+      },
     };
     (window as any).__rtk = {
       meeting,
@@ -95,6 +105,7 @@ test("Stage handles joined, disconnected, left, ended, and init rejection", asyn
     );
   });
   await expect(page.getByTestId("mock-meeting")).toBeVisible();
+  await expect(page.getByLabel("Meeting reactions")).toBeVisible();
   const emit = (event: string, value?: unknown) =>
     page.evaluate(
       ({ event, value }) => (window as any).__rtk.emit(event, value),

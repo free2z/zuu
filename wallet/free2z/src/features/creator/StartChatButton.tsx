@@ -1,3 +1,5 @@
+import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
+import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
 import {
   useCallback,
   useEffect,
@@ -76,7 +78,7 @@ const WRAPPING_BUTTON = "h-auto min-h-11 whitespace-normal text-center";
  * primary button may do, a signed-out tap preserves the intent across login,
  * and every outcome is worded by the exhaustive `chatRequestCopy`.
  */
-export function StartChatButton({
+function StartChatButtonAvailable({
   creator,
   restored,
 }: {
@@ -394,7 +396,7 @@ export function StartChatButton({
                     tabIndex={-1}
                     role="status"
                     data-creator-chat-notice="price-changed"
-                    className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <p className="font-medium text-foreground">
                       {t(MESSAGE_KEYS.creatorChatOutcomePriceChangedTitle)}
@@ -661,4 +663,8 @@ function OutcomeActions({
       {t(MESSAGE_KEYS.creatorChatActionDone)}
     </Button>
   );
+}
+
+export function StartChatButton(props: Parameters<typeof StartChatButtonAvailable>[0]) {
+  return digitalPurchasesUnavailable() ? <PurchaseUnavailable /> : <StartChatButtonAvailable {...props} />;
 }

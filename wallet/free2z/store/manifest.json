@@ -151,7 +151,7 @@
     "runtimeEvidence": "linux-chromium-fixture-render-not-physical-android-device",
     "sourceSha": "b4e3d79334b6ee56f0796776db6251e821d5dd4a",
     "sourceDigest": "0f9ff2eed673ff2407a18cbe059398fc4ee98f664970d19dd743ff10bbeda375",
-    "contractDigest": "b64889636952846b199ada55c1a21f64fa1a1c0008cf381b3dd6b44c8adee0b9",
+    "contractDigest": "e622e46af0cf0e7ea4ce5deecbf73d7a6776d02bb6b7c964155f73c76c2a278c",
     "captureConfig": "store/capture.json",
     "captureRecord": "store/capture-record.json"
   }
