@@ -128,8 +128,8 @@ const TRACKED = [
       id,
       kind: "patch",
       manifest,
-      forkUrl: "https://github.com/0bkevin/openmls",
-      forkRev: "6e96a4411ea2669f05ac22dd0e0424c1c93f5055",
+      forkUrl: "https://github.com/free2z/openmls",
+      forkRev: "6850ccec24f7395af8c0ac52dea0f1c170d039d1",
       upstreamRepo: "openmls/openmls",
       upstreamBranch: "main",
       driftLimit: DEFAULT_DRIFT_LIMIT,
@@ -137,19 +137,19 @@ const TRACKED = [
       exitCrate: { name: "openmls_libcrux_crypto", stableAtLeast: "0.4.1" },
       exitInstructions: "Verify the published provider carries the fixed DRBG/KEM requirements, preserves deployed draft derivation, and rejects small-order Ed25519 points, "
         + "then remove all four source pins together and re-run shipping lock parity, KATs and old/new shipping interoperability tests.",
-      registerTokens: [manifest, id, "https://github.com/0bkevin/openmls", "6e96a4411ea2669f05ac22dd0e0424c1c93f5055", "0.4.1", "openmls/openmls#2266"],
+      registerTokens: [manifest, id, "https://github.com/free2z/openmls", "6850ccec24f7395af8c0ac52dea0f1c170d039d1", "0.4.1", "openmls/openmls#2266"],
     })),
   ),
   {
     id: "z/openmls/openmls",
     kind: "submodule",
-    forkUrl: "https://github.com/0bkevin/openmls",
+    forkUrl: "https://github.com/free2z/openmls",
     forkBranch: "f2z/strict-ed25519-small-order",
     upstreamRepo: "openmls/openmls",
     upstreamBranch: "main",
     exitPrs: [2265, 2266],
     driftLimit: DEFAULT_DRIFT_LIMIT,
-    registerTokens: ["z/openmls/openmls", "https://github.com/0bkevin/openmls",
+    registerTokens: ["z/openmls/openmls", "https://github.com/free2z/openmls",
       "f2z/strict-ed25519-small-order", "openmls/openmls#2265", "openmls/openmls#2266"],
   },
   {
@@ -1446,7 +1446,7 @@ function runSelfTest() {
       withManifest(
         "wallet/zuuli/src-tauri/Cargo.toml",
         baseline.manifests["wallet/zuuli/src-tauri/Cargo.toml"].replace(
-          'rev = "6e96a4411ea2669f05ac22dd0e0424c1c93f5055"',
+          'rev = "6850ccec24f7395af8c0ac52dea0f1c170d039d1"',
           'branch = "f2z/strict-ed25519-small-order"',
         ),
       ),
@@ -1457,11 +1457,11 @@ function runSelfTest() {
       withManifest(
         "wallet/zuuli/src-tauri/Cargo.toml",
         baseline.manifests["wallet/zuuli/src-tauri/Cargo.toml"].replace(
-          "6e96a4411ea2669f05ac22dd0e0424c1c93f5055",
+          "6850ccec24f7395af8c0ac52dea0f1c170d039d1",
           "0000000000000000000000000000000000000000",
         ),
       ),
-      "registered rev 6e96a4411ea2669f05ac22dd0e0424c1c93f5055",
+      "registered rev 6850ccec24f7395af8c0ac52dea0f1c170d039d1",
     ],
     [
       "the ZUULI patch section is deleted while the register still claims it",
@@ -1729,7 +1729,7 @@ function runSelfTest() {
       if (!line) throw new Error(`self-test lacks actual bridge ${manifest}#${name}`);
       cases.push([
         `${manifest}#${name} changes the reviewed upstream revision`,
-        withManifest(manifest, text.replace(line, line.replace("6e96a4411ea2669f05ac22dd0e0424c1c93f5055", "0".repeat(40)))),
+        withManifest(manifest, text.replace(line, line.replace("6850ccec24f7395af8c0ac52dea0f1c170d039d1", "0".repeat(40)))),
         `${manifest}#${name}: registered rev`,
       ], [
         `${manifest}#${name} drops the registered bridge`,
