@@ -144,5 +144,5 @@
 	branch = main
 [submodule "z/openmls/openmls"]
 	path = z/openmls/openmls
-	url = https://github.com/0bkevin/openmls
+	url = https://github.com/free2z/openmls
 	branch = f2z/strict-ed25519-small-order

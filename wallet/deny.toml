@@ -181,4 +181,4 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # Fixed unreleased OpenMLS provider / PR2265 compatibility and PR2266 strictness bridge; exact packages/revision are
 # enforced by the dependency register and four-lock crypto identity check.
-allow-git = ["https://github.com/0bkevin/openmls"]
+allow-git = ["https://github.com/free2z/openmls"]
