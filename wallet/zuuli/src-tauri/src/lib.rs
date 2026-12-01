@@ -7,6 +7,7 @@ mod messaging;
 mod navigation;
 mod network;
 mod oauth;
+mod payment_privacy;
 mod session;
 
 fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {

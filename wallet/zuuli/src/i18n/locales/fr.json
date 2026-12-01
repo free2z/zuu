@@ -740,6 +740,13 @@
     }
   },
   "wallet": {
+    "history": {
+      "missingTitle": "Transaction introuvable dans ce portefeuille",
+      "missingBody": "Ce lien ne prouve pas le paiement. Vérifiez le portefeuille actif et la synchronisation, puis actualisez l’historique.",
+      "refreshError": "Impossible d’actualiser l’historique du portefeuille.",
+      "refresh": "Actualiser l’historique",
+      "all": "Toutes les transactions"
+    },
     "maintenanceRemaining": "Il reste {operations, plural, one {# opération} other {# opérations}} et {stages, plural, one {# étape} other {# étapes}} conservées en toute sécurité dans le journal.",
     "maintenanceNote": "La maintenance du portefeuille a enregistré une note de récupération. Conservez votre sauvegarde et relancez la maintenance avant de continuer.",
     "legacyInspected": "{count, plural, one {# portefeuille conservé inspecté} other {# portefeuilles conservés inspectés}}",

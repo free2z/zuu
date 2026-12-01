@@ -740,6 +740,13 @@
     }
   },
   "wallet": {
+    "history": {
+      "missingTitle": "Transaction not found in this wallet",
+      "missingBody": "This link is not proof of payment. Check the active wallet and sync state, then refresh history.",
+      "refreshError": "Could not refresh wallet history.",
+      "refresh": "Refresh history",
+      "all": "All transactions"
+    },
     "maintenanceRemaining": "{operations, plural, one {# operation} other {# operations}} and {stages, plural, one {# stage} other {# stages}} remain safely journaled.",
     "maintenanceNote": "Wallet maintenance recorded a recovery note. Keep your backup safe and retry maintenance before continuing.",
     "legacyInspected": "{count, plural, one {# preserved wallet inspected} other {# preserved wallets inspected}}",

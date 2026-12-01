@@ -740,6 +740,13 @@
     }
   },
   "wallet": {
+    "history": {
+      "missingTitle": "Transacción no encontrada en esta cartera",
+      "missingBody": "Este enlace no prueba el pago. Comprueba la cartera activa y la sincronización y actualiza el historial.",
+      "refreshError": "No se pudo actualizar el historial de la cartera.",
+      "refresh": "Actualizar historial",
+      "all": "Todas las transacciones"
+    },
     "maintenanceRemaining": "Quedan {operations, plural, one {# operación} other {# operaciones}} y {stages, plural, one {# etapa} other {# etapas}} guardadas de forma segura en el registro.",
     "maintenanceNote": "El mantenimiento de la cartera ha registrado una nota de recuperación. Conserva tu copia de seguridad y vuelve a intentar el mantenimiento antes de continuar.",
     "legacyInspected": "{count, plural, one {# cartera conservada inspeccionada} other {# carteras conservadas inspeccionadas}}",

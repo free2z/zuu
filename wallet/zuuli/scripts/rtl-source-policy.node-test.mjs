@@ -973,8 +973,8 @@ test("the free2z residual inventory is empty and enforced as empty", () => {
   );
   rejectsFree2zMutation(
     "src/features/creator/index.tsx",
-    '<div className="space-y-4">',
-    '<div className="ml-2 space-y-4">',
+    '<div className="space-y-2 p-4">',
+    '<div className="ml-2 space-y-2 p-4">',
     /residual paths[\s\S]*creator\/index\.tsx \(ml-2@\d+\)/,
   );
   // The article reader is the surface that renders the untrusted body itself,
