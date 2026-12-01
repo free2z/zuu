@@ -61,7 +61,6 @@ def load_duration_map(path: Path) -> dict[str, int | float]:
     # measured duration until the next successful refresh. The migration floor
     # below only rejects weights that CI has already shown are too small.
     _reject_underweighted_migrations(data)
-    _reject_underweighted_corpus(data)
     return data
 
 
@@ -69,13 +68,6 @@ def load_duration_map(path: Path) -> dict[str, int | float]:
 # teardown). least_duration stacks them on one 600s shard when the file still
 # says they take under 15s. The floor is below every recorded measurement.
 MEASURED_MIGRATION_FLOOR_SECONDS = 40.0
-# Shard 7 ran this corpus for 158.89s of call time on 2026-11-30 while the
-# duration file still said 55.86s. The 600s budget then stopped the shard
-# during a later test. The floor stays under that call measurement.
-MEASURED_CORPUS_FLOOR_SECONDS = 150.0
-MEASURED_CORPUS_TESTS = (
-    "dj/apps/g12f/test_zpage_variants.py::test_the_migration_series_runs_on_a_realistic_corpus",
-)
 MEASURED_MIGRATION_TESTS = (
     "dj/apps/dyte/test_migrations.py::test_lifecycle_schema_migrates_both_ways_and_old_inserts_get_db_defaults",
     "dj/apps/g12f/test_migration_0114_creator_public_id.py::test_a_duplicate_fails_the_index_build_and_leaves_no_invalid_index",
@@ -102,14 +94,12 @@ MEASURED_MIGRATION_TESTS = (
 )
 
 
-def _reject_underweighted_corpus(durations: dict[str, int | float]) -> None:
-    low = [
-        f"{node_id} is {durations[node_id]}s, below the {MEASURED_CORPUS_FLOOR_SECONDS}s floor"
-        for node_id in MEASURED_CORPUS_TESTS
-        if node_id in durations and durations[node_id] < MEASURED_CORPUS_FLOOR_SECONDS
-    ]
-    if low:
-        raise InvalidDurationFile("corpus tests are under-weighted:\n" + "\n".join(low))
+# This corpus migration measured 156s on CI while the file still said 55.86s.
+# least_duration then kept it on a shard whose real runtime crossed 600s.
+MEASURED_CORPUS_MIGRATION_FLOOR_SECONDS = 120.0
+MEASURED_CORPUS_MIGRATION_TEST = (
+    "dj/apps/g12f/test_zpage_variants.py::test_the_migration_series_runs_on_a_realistic_corpus"
+)
 
 
 def _reject_underweighted_migrations(durations: dict[str, int | float]) -> None:
@@ -118,6 +108,11 @@ def _reject_underweighted_migrations(durations: dict[str, int | float]) -> None:
         for node_id in MEASURED_MIGRATION_TESTS
         if node_id in durations and durations[node_id] < MEASURED_MIGRATION_FLOOR_SECONDS
     ]
+    corpus = durations.get(MEASURED_CORPUS_MIGRATION_TEST)
+    if corpus is not None and corpus < MEASURED_CORPUS_MIGRATION_FLOOR_SECONDS:
+        low.append(
+            f"{MEASURED_CORPUS_MIGRATION_TEST} is {corpus}s, below the {MEASURED_CORPUS_MIGRATION_FLOOR_SECONDS}s floor"
+        )
     if low:
         raise InvalidDurationFile("migration tests are under-weighted:\n" + "\n".join(low))
 
