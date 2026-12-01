@@ -16,13 +16,17 @@ from dj.apps.dyte import client as provider
 def test_provider_failure_is_single_attempt_despite_retry_after(
     monkeypatch, settings, status,
 ):
+    # Retry-After is one second, not an hour, so a sleep path the patch misses
+    # cannot stall the shard. The socket timeout is two seconds.
+    settings.DYTE_CONNECT_TIMEOUT_SECONDS = 2
+    settings.DYTE_READ_TIMEOUT_SECONDS = 2
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             calls.append(self.path)
             self.send_response(status)
-            self.send_header('Retry-After', '3600')
+            self.send_header('Retry-After', '1')
             self.send_header('Content-Length', '0')
             self.end_headers()
 
@@ -32,7 +36,7 @@ def test_provider_failure_is_single_attempt_despite_retry_after(
     def forbidden_retry_sleep(*args, **kwargs):
         pytest.fail('provider response entered the transport retry sleep path')
 
-    # Fail immediately if retries return, rather than sleeping for an hour.
+    # Fail immediately if retries return. The short header is only the backstop.
     monkeypatch.setattr(Retry, 'sleep', forbidden_retry_sleep)
     monkeypatch.setattr(provider, '_SESSION_LOCAL', threading.local())
     session = provider._session()

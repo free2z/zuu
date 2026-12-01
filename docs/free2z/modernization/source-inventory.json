@@ -1864,7 +1864,7 @@
       "path": "py/free2z/dj/apps/dyte/test_provider_transport_and_redis.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "ace67b91a5d64e50fe0b17c04a99a11e4fb17df0052cdbed6de305e023e03778",
+      "sha256": "77634bb1abcda5a9ccc93e97659884cd817f125f1c2274c66a5292bfd74e8869",
       "facts": [],
       "triage": {
         "owner": "free2z",
