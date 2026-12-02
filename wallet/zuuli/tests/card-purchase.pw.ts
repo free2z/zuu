@@ -207,8 +207,16 @@ test("rendered mobile fallback persists web terms before creation and survives o
   expect(JSON.parse(pending!).returnMode).toBe("web");
   await pay.click();
   await expect(
-    page.getByText("Synthetic opener refusal", { exact: true }),
+    page.getByText("Couldn't open checkout", { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByText("Allow ZUULI to open external links, then try again.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("opener-attempts")),
+  ).toBe("1");
   await page.reload();
   await page.getByRole("button", { name: "Review card purchase" }).waitFor();
   await installMobileProvider();

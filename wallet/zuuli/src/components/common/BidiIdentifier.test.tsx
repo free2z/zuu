@@ -196,8 +196,8 @@ describe("opaque identifier production inventory", { timeout: 30_000 }, () => {
     let mutant = mutate(
       productionSources(),
       "src/features/wallet/History.tsx",
-      "function HistoryRow({ tx }: { tx: TransactionEntry }) {\n  const incoming = tx.incoming;",
-      "function HistoryRow({ tx }: { tx: TransactionEntry }) {\n  const incoming = tx.incoming;\n  const displayAlias = tx.txid;",
+      "function HistoryRow({ tx }: { tx: TransactionEntry }) {\n  const { t: uiT } = useUiTranslation();\n\n  const incoming = tx.incoming;",
+      "function HistoryRow({ tx }: { tx: TransactionEntry }) {\n  const { t: uiT } = useUiTranslation();\n\n  const incoming = tx.incoming;\n  const displayAlias = tx.txid;",
     );
     mutant = mutate(
       mutant,
