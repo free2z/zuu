@@ -617,6 +617,15 @@ jobs:
           #   USE_FINGERPRINT androidx.biometric:1.1.0's own pre-API-28 path;
           #                   unreachable at minSdk 29, allowlisted rather than
           #                   removed blind off the unlock path (#958).
+          #   POST_NOTIFICATIONS
+          #                   tauri-plugin-notify's own manifest. Android 13+
+          #                   requires it before the gated notification UI can
+          #                   post.
+          #   ACCESS_NETWORK_STATE, WAKE_LOCK, and
+          #   com.google.android.c2dm.permission.RECEIVE
+          #                   firebase-messaging:26.0.2's own manifest. FCM
+          #                   uses them to see connectivity, wake for a
+          #                   high-priority message, and receive that message.
           #   cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
           #                   injected by androidx.core for API 33+ so that
           #                   dynamically registered receivers are not
@@ -628,7 +637,7 @@ jobs:
           declared=$(printf '%s\n' "$manifest_dump" | tr '\n' ' ' | tr '<' '\n' |
             grep -a '^uses-permission' | grep -aoE 'android:name="[^"]+"' |
             sed 's/.*"\(.*\)"/\1/' | LC_ALL=C sort -u | paste -sd, -)
-          allowlist=android.permission.INTERNET,android.permission.USE_BIOMETRIC,android.permission.USE_FINGERPRINT,cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+          allowlist=android.permission.ACCESS_NETWORK_STATE,android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.USE_BIOMETRIC,android.permission.USE_FINGERPRINT,android.permission.WAKE_LOCK,cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION,com.google.android.c2dm.permission.RECEIVE
           if [[ "$declared" != "$allowlist" ]]; then
             echo "the shipped AAB manifest declares an unreviewed permission set" >&2
             echo "  expected: $allowlist" >&2

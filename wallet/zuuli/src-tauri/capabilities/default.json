@@ -10,6 +10,8 @@
     "main"
   ],
   "permissions": [
+    "notify:allow-status",
+
     "core:default",
     "core:window:deny-create",
     "core:webview:deny-create-webview",

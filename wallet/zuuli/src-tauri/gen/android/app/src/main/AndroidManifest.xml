@@ -11,9 +11,11 @@
          filtering is derived from the capture permissions, so with those gone
          there is nothing left to override.
 
-         This file is not the shipped set. Manifest merge adds three more,
-         and all three are reviewed and allowlisted against the *merged*
-         manifest in .github/workflows/zuuli-{packaging,release}.yml:
+         This file is not the shipped set. Manifest merge adds the biometric
+         permissions, the notify plugin's POST_NOTIFICATIONS, and the three
+         firebase-messaging:26.0.2 permissions below. All of them are reviewed
+         and allowlisted against the *merged* manifest in
+         .github/workflows/zuuli-{packaging,release}.yml:
 
            USE_BIOMETRIC    tauri-plugin-zcash's own manifest. ZcashPlugin.kt
                             authenticates a BiometricPrompt.CryptoObject over
@@ -23,6 +25,14 @@
                             so it is unreachable; it is allowlisted rather
                             than removed because it sits on the unlock path
                             and removal needs a device check (#958).
+           POST_NOTIFICATIONS
+                            tauri-plugin-notify's manifest. Android 13+
+                            requires it before a notification can be posted.
+           ACCESS_NETWORK_STATE, WAKE_LOCK, and
+           com.google.android.c2dm.permission.RECEIVE
+                            firebase-messaging:26.0.2's manifest, so FCM can
+                            see connectivity, wake for a high-priority
+                            message, and receive that message.
            cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
                             injected by androidx.core when targeting API 33+
                             so dynamically registered BroadcastReceivers are

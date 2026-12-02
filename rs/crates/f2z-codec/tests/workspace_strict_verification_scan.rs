@@ -764,6 +764,15 @@ const WORKSPACE_VERIFY_FNS: &[VerifyFn] = &[
             via: "jwt::Unverified::verify",
         },
     },
+    // Wake envelopes. The provider payload is signed with the queue's Ed25519
+    // key, and `Envelope::verify` calls dalek `verify_strict` on that key
+    // before it accepts a sequence number.
+    VerifyFn {
+        file: "f2z-notify-proto/src/lib.rs",
+        name: "verify",
+        occurrence: 0,
+        strictness: Strictness::CallsVerifyStrict { receiver: "key" },
+    },
 ];
 
 /// A flagged line: where it is, what it says, and which rule caught it.
