@@ -1987,6 +1987,10 @@ export interface CreatorMeeting {
   /** @maxLength 255 */
   title?: string;
   e2ee?: boolean;
+  /** @nullable */
+  readonly participant_count: number | null;
+  /** @nullable */
+  readonly participant_count_as_of: string | null;
 }
 
 export interface CreatorPasswordChange {
@@ -4635,6 +4639,10 @@ export interface PublicMeetingList {
   title?: string;
   /** @nullable */
   readonly admission_minimum_tuzis: number | null;
+  /** @nullable */
+  readonly participant_count: number | null;
+  /** @nullable */
+  readonly participant_count_as_of: string | null;
 }
 
 /**

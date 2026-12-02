@@ -25,6 +25,27 @@ from dj.apps.g12f.serializers.creator import CreatorDetailSerializer
 # anonymous callers.
 class CreatorMeetingSerializer(serializers.ModelSerializer):
     creator = CreatorDetailSerializer(read_only=True)
+    participant_count = serializers.SerializerMethodField()
+    participant_count_as_of = serializers.SerializerMethodField()
+
+    def _snapshot(self, obj):
+        snapshots = self.context.setdefault('participant_snapshots', {})
+        if obj.meeting_id not in snapshots:
+            from .client import DyteClient
+            snapshots[obj.meeting_id] = DyteClient().get_cached_participant_snapshot(
+                obj.meeting_id, obj.provider_session_id,
+            )
+        return snapshots[obj.meeting_id]
+
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_participant_count(self, obj):
+        snapshot = self._snapshot(obj)
+        return snapshot['count'] if snapshot else None
+
+    @extend_schema_field(serializers.DateTimeField(allow_null=True))
+    def get_participant_count_as_of(self, obj):
+        snapshot = self._snapshot(obj)
+        return snapshot['observed_at'] if snapshot else None
 
     class Meta:
         model = CreatorMeeting
@@ -40,6 +61,8 @@ class CreatorMeetingSerializer(serializers.ModelSerializer):
             'price_per_minute',
             'title',
             'e2ee',
+            'participant_count',
+            'participant_count_as_of',
         ]
 
 
@@ -52,7 +75,28 @@ class PublicMeetingListSerializer(serializers.ModelSerializer):
     meeting_type = serializers.ChoiceField(
         choices=PUBLIC_MEETING_TYPES, read_only=True,
     )
+    participant_count = serializers.SerializerMethodField()
+    participant_count_as_of = serializers.SerializerMethodField()
     admission_minimum_tuzis = serializers.SerializerMethodField()
+
+    def _snapshot(self, obj):
+        snapshots = self.context.setdefault('participant_snapshots', {})
+        if obj.meeting_id not in snapshots:
+            from .client import DyteClient
+            snapshots[obj.meeting_id] = DyteClient().get_cached_participant_snapshot(
+                obj.meeting_id, obj.provider_session_id,
+            )
+        return snapshots[obj.meeting_id]
+
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_participant_count(self, obj):
+        snapshot = self._snapshot(obj)
+        return snapshot['count'] if snapshot else None
+
+    @extend_schema_field(serializers.DateTimeField(allow_null=True))
+    def get_participant_count_as_of(self, obj):
+        snapshot = self._snapshot(obj)
+        return snapshot['observed_at'] if snapshot else None
 
     @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_admission_minimum_tuzis(self, obj):
@@ -72,6 +116,8 @@ class PublicMeetingListSerializer(serializers.ModelSerializer):
             'price_per_minute',
             'title',
             'admission_minimum_tuzis',
+            'participant_count',
+            'participant_count_as_of',
         ]
 
     def get_avatar(self, obj) -> str:

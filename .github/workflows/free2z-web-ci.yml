@@ -717,6 +717,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/free2z/test-check-negative-status-assertions.sh"
           python "$GITHUB_WORKSPACE/scripts/free2z/test-ubuntu-ci-packages.py"
       - name: pytest (real Postgres, under a named time budget)
+        timeout-minutes: 12
         run: '"$GITHUB_WORKSPACE/scripts/free2z/ci-backend-pytest.sh"'
       - name: Remove owned ledger pooler fixture
         if: always()
