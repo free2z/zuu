@@ -84,6 +84,18 @@ function androidPermissionNames(manifest) {
 
 const EXPECTED_ANDROID_PERMISSIONS = ["android.permission.INTERNET"];
 
+// Sorted exactly as the packaging job sorts the merged <uses-permission> names.
+const REVIEWED_MERGED_ALLOWLIST = [
+  "android.permission.ACCESS_NETWORK_STATE",
+  "android.permission.INTERNET",
+  "android.permission.POST_NOTIFICATIONS",
+  "android.permission.USE_BIOMETRIC",
+  "android.permission.USE_FINGERPRINT",
+  "android.permission.WAKE_LOCK",
+  "cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+  "com.google.android.c2dm.permission.RECEIVE",
+].join(",");
+
 test("Android permissions are an exact, non-duplicated set with no capture grant", () => {
   const manifest = read("../src-tauri/gen/android/app/src/main/AndroidManifest.xml");
   assert.deepEqual(androidPermissionNames(manifest), EXPECTED_ANDROID_PERMISSIONS);
@@ -95,6 +107,24 @@ test("Android permissions are an exact, non-duplicated set with no capture grant
     assert.ok(
       !manifest.includes(permission),
       `${permission} is for a surface ZUULI no longer has (#945)`,
+    );
+  }
+});
+
+test("packaging and release allow the same reviewed merged notification permissions", () => {
+  const plugin = androidPermissionNames(read(
+    "../../plugins/tauri-plugin-notify/android/src/main/AndroidManifest.xml",
+  ));
+  assert.deepEqual(plugin, ["android.permission.POST_NOTIFICATIONS"]);
+  for (const workflow of ["zuuli-packaging.yml", "zuuli-release.yml"]) {
+    const source = read(`../../../.github/workflows/${workflow}`);
+    const allowlists = [...source.matchAll(/^[ \t]*allowlist=(.+)$/gm)].map((match) => match[1]);
+    assert.deepEqual(allowlists, [REVIEWED_MERGED_ALLOWLIST], workflow);
+  }
+  for (const permission of plugin) {
+    assert.ok(
+      REVIEWED_MERGED_ALLOWLIST.split(",").includes(permission),
+      `${permission} is declared by the notify plugin and missing from the merged allowlist`,
     );
   }
 });
@@ -165,6 +195,9 @@ test("Apple source, generated plist, and project generator declare no capture us
   // usage/identity declarations at all.
   assert.equal(occurrences(source, "<key>NSFaceIDUsageDescription</key>"), 1);
   assert.equal(occurrences(generated, "<key>NSFaceIDUsageDescription</key>"), 1);
+  assert.equal(occurrences(source, "<string>remote-notification</string>"), 1);
+  assert.equal(occurrences(generated, "<key>UIBackgroundModes</key>"), 1);
+  assert.equal(occurrences(generated, "<string>remote-notification</string>"), 1);
   assert.equal(occurrences(project, "NSFaceIDUsageDescription: "), 1);
   assert.equal(occurrences(macos, '<plist version="1.0">'), 1);
 });

@@ -27,10 +27,10 @@ const cacheKey = `zuuli-plugin-android-armv7-ndk${ndk}-api29`;
 // No Android target, toolchain, build command, cache boundary, or gate needs
 // changed. This digest remains the exact selector tripwire; changing it alone
 // cannot bypass the independent executable selector and required-job controls.
-// Re-derived after wallet/zuuli-transport/* joined the producer surfaces input
-// and rs/crates/f2z-diagnostics/*.
+// Re-derived after wallet/zuuli-transport/* and rs/crates/f2z-notify-proto/*
+// joined the producer surfaces input and rs/crates/f2z-diagnostics/*.
 const changeDetectorDigest =
-  "40dd410c2fe736aeb25c405d33b263313d72ba27a0803fb576e2d7f3d77a9bf4";
+  "2245d6a0143812097ab61ca2c8816e0e7dbe487fa8daaee42726d89232ccd536";
 const toolchainEnvDigest =
   "403f59c58bca0a37b98a3bb0ea0ae7f1c289b3531d6e1eec8496643866ee2013";
 const requiredMessagingSelector = "wallet/zuuli/*";
@@ -252,6 +252,7 @@ function check(
     "          set -euo pipefail",
     "          source wallet/zuuli/scripts/android-toolchain-env.sh",
     `          cargo check --locked --target ${target} --manifest-path wallet/plugins/tauri-plugin-zcash/Cargo.toml`,
+    `          cargo check --locked --target ${target} --manifest-path wallet/plugins/tauri-plugin-notify/Cargo.toml`,
   ].join("\n");
   const typecheckStep = namedStep(android, "Type-check the shared plugin on 32-bit Android");
   if (typecheckStep !== expectedTypecheckStep) {

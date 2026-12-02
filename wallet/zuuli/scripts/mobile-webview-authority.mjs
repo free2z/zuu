@@ -109,6 +109,11 @@ export const REVIEWED_MOBILE_F2ZMSG_PERMISSIONS = [
 ];
 
 const REVIEWED_NON_WALLET_PERMISSIONS = [
+  "notify:allow-status",
+  "notify:allow-enable",
+  "notify:allow-disable",
+  "notify:allow-reconcile",
+  "notify:allow-test-wake",
   "core:window:deny-create",
   "core:webview:deny-create-webview",
   "core:webview:deny-create-webview-window",

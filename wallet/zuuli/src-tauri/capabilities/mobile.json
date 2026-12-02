@@ -10,6 +10,12 @@
     "main"
   ],
   "permissions": [
+    "notify:allow-status",
+    "notify:allow-enable",
+    "notify:allow-disable",
+    "notify:allow-reconcile",
+    "notify:allow-test-wake",
+
     "core:default",
     "core:window:deny-create",
     "core:webview:deny-create-webview",

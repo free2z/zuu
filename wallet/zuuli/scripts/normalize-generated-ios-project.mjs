@@ -600,6 +600,17 @@ function selfTest() {
   ) {
     throw new Error("committed iOS Info.plist is not canonical");
   }
+  const remoteNotificationMode = [
+    "\t<key>UIBackgroundModes</key>",
+    "\t<array>",
+    "\t\t<string>remote-notification</string>",
+    "\t</array>",
+  ].join("\n");
+  if (!committedInfoPlist.includes(remoteNotificationMode)) {
+    throw new Error(
+      "committed iOS Info.plist is missing the remote-notification background mode",
+    );
+  }
   let rejectedUnexpectedShape = false;
   try {
     normalizeProject('DEVELOPMENT_TEAM = "F9AV5HKF6N";');

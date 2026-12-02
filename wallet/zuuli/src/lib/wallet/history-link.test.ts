@@ -66,6 +66,43 @@ it("delivers both cold and warm links and cleans up failed startup", async () =>
   );
   expect(stop).toHaveBeenCalledTimes(2);
 });
+it("ignores a string, null, or other deep-link shape", async () => {
+  const stop = vi.fn();
+  let receive!: (urls: unknown) => void;
+  mocks.listen.mockImplementation(async (callback: (urls: unknown) => void) => {
+    receive = callback;
+    return stop;
+  });
+  const navigate = vi.fn();
+  const shapes = [
+    null,
+    link,
+    { event: "notify://changed", id: 1, payload: null },
+    { 0: link, length: 1 },
+  ];
+  for (const shape of shapes) {
+    mocks.current.mockResolvedValue(shape);
+    await listenForWalletHistoryLinks(navigate);
+    receive(shape);
+  }
+  expect(navigate).not.toHaveBeenCalled();
+  mocks.current.mockResolvedValue([link]);
+  await listenForWalletHistoryLinks(navigate);
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledWith(`/wallet/history?txid=${id}`);
+  receive(["https://free2z.com/bridge/zuuli/#history=all"]);
+  expect(navigate).toHaveBeenLastCalledWith("/wallet/history");
+  receive([
+    "https://evil.example/bridge/zuuli/#history=all",
+    link.replace(id, "zz".repeat(32)),
+    { toString: () => link },
+  ]);
+  expect(navigate).toHaveBeenCalledTimes(2);
+  expect(navigate.mock.calls).toEqual([
+    [`/wallet/history?txid=${id}`],
+    ["/wallet/history"],
+  ]);
+});
 it("never installs in an ordinary browser", async () => {
   mocks.native = false;
   await listenForWalletHistoryLinks(vi.fn());

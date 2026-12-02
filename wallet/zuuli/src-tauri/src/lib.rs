@@ -7,6 +7,7 @@ mod messaging;
 mod navigation;
 mod network;
 mod oauth;
+mod payment_notifications;
 mod payment_privacy;
 mod session;
 
@@ -55,6 +56,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(navigation::plugin())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notify::init())
         // Native payment confirmation is intentionally available only to Rust.
         // No dialog permission is granted to the privileged webview.
         .plugin(tauri_plugin_dialog::init())
@@ -174,6 +176,7 @@ pub fn run() {
             tauri::async_runtime::block_on(network::initialize(app.handle()));
             navigation::create_main(app.handle())?;
             bridge::install(app.handle());
+            payment_notifications::install(app.handle());
             Ok(())
         })
         .on_window_event(|_, event| {
