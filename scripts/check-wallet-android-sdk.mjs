@@ -16,9 +16,10 @@ const reviewed = {
   'wallet/free2z/src-tauri/gen/android/buildSrc/build.gradle.kts': '11818be939b3aa44d691228f8666fba5efc796cdc1b4fb8072ab7c91bc056eb0',
   'wallet/plugins/tauri-plugin-f2z/android/build.gradle.kts': 'd27f77836daff5c0171fd33ef722a495994a7f11447c52268e5e72953ebd50c7',
   'wallet/plugins/tauri-plugin-f2zmsg/android/build.gradle.kts': '1b0bc018f3203820ce741cc2c9641dfcd86d81371e87f1af9c0db37109ae5820',
+  'wallet/plugins/tauri-plugin-notify/android/build.gradle.kts': 'c38e530c53666c0d473944a05b28362574b4836429d8d0393f496ff71f0788a0',
   'wallet/plugins/tauri-plugin-zcash/android/build.gradle.kts': 'e5773796eee71d39c37fb0ced80d5777ccfd918fa7fa30613abcaf1f48dbd53a',
   'wallet/zuuli/src-tauri/gen/android/app/build.gradle.kts': '6e92cbf4d5c90e1d023628cfbffd296182d7fdbeda284be830d69b682aed0eff',
-  'wallet/zuuli/src-tauri/gen/android/build.gradle.kts': '9127a9c5f68472082082c6971299267f02bd057ce159cbeb2d46f8e8da23e5fc',
+  'wallet/zuuli/src-tauri/gen/android/build.gradle.kts': '0a962d73de4fb9ef5e89f98e04f6178cdadbcade8750842fa56011312ad11a97',
   'wallet/zuuli/src-tauri/gen/android/buildSrc/build.gradle.kts': '30cbd42e953ac6f81de43e0528d6a70cba169045947df0bc4a09ad0cd78610e0',
 };
 // Explicit ownership disposition for first-party plugins without Android support.

@@ -16,6 +16,8 @@ import { useWallet } from "@/store/wallet";
 import { AmountDisplay } from "./shared";
 import { AddressCard, SyncBar, TxRow, ViewAllLink } from "./components";
 
+import { Notifications } from "./Notifications";
+
 export function Overview() {
   const { t: uiT } = useUiTranslation();
 
@@ -40,6 +42,7 @@ export function Overview() {
 
   return (
     <div className="space-y-6">
+      <Notifications />
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Balance hero */}
         <Card className="relative overflow-hidden rounded-xl lg:col-span-2">
