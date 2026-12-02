@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Trans, useTranslation as useUiTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import {
@@ -11,15 +12,17 @@ import { BidiIdentifier } from "@/components/common/BidiIdentifier";
 import { openAccountBilling, refreshBillingBalance } from "@/lib/account-billing";
 import { useSession } from "@/store/session";
 import { useAttemptLease } from "@/hooks/useAttemptLease";
+import { MESSAGE_KEYS, type MessageKey } from "@/i18n/messages";
 
 export function AccountBilling() {
+  const { t: uiT } = useUiTranslation();
   const navigate = useNavigate();
   const user = useSession((s) => s.user);
   const loading = useSession((s) => s.loading);
   const [opening, setOpening] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [message, setMessage] = useState("");
-  const [openError, setOpenError] = useState("");
+  const [messageKey, setMessageKey] = useState<MessageKey | null>(null);
+  const [openError, setOpenError] = useState(false);
   const openingRef = useRef(false);
   const reading = useRef<AbortController | null>(null);
   const openAttempt = useAttemptLease();
@@ -32,7 +35,7 @@ export function AccountBilling() {
     reading.current = controller;
     const current = readAttempt.begin();
     setChecking(true);
-    setMessage("");
+    setMessageKey(null);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -40,19 +43,16 @@ export function AccountBilling() {
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
             controller.abort();
-            reject(new Error("Balance check timed out."));
+            reject(new Error("balance-check-timeout"));
           }, 15_000);
         }),
       ]);
       if (current()) {
-        setMessage("Account balance refreshed. Pending payments may still be processing.");
+        setMessageKey(MESSAGE_KEYS.featuresWalletFundingAccountBillingRefreshed);
       }
     } catch {
       if (current()) {
-        setMessage(
-          "Couldn't refresh your account balance. Your last known balance is shown. " +
-          "Check your connection and login, then retry. A balance check never sends a payment.",
-        );
+        setMessageKey(MESSAGE_KEYS.featuresWalletFundingAccountBillingRefreshFailed);
       }
     } finally {
       clearTimeout(timeout);
@@ -83,17 +83,12 @@ export function AccountBilling() {
     openingRef.current = true;
     const current = openAttempt.begin();
     setOpening(true);
-    setOpenError("");
+    setOpenError(false);
     try {
       await openAccountBilling();
       // Opening a browser is not payment evidence. Do not report success.
     } catch {
-      if (current()) {
-        setOpenError(
-          "Couldn't open Free2Z billing. Allow external links and try again. " +
-          "If you already sent ZEC, check your balance and original transaction before sending again.",
-        );
-      }
+      if (current()) setOpenError(true);
     } finally {
       openingRef.current = false;
       if (current()) setOpening(false);
@@ -102,8 +97,8 @@ export function AccountBilling() {
 
   if (useMock()) {
     return (
-      <Callout title="Live account billing unavailable">
-        This runtime uses mock data. No payment can be made or verified here.
+      <Callout title={uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingUnavailableTitle)}>
+        {uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingUnavailableBody)}
       </Callout>
     );
   }
@@ -111,37 +106,56 @@ export function AccountBilling() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Get 2Z on Free2Z</CardTitle>
-        <CardDescription>Buy usage credits on your Free2Z account page. Zcash first, card second.</CardDescription>
+        <CardTitle>{uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingTitle)}</CardTitle>
+        <CardDescription>
+          {uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingDescription)}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {user && (
           <p className="break-words text-sm">
-            In your browser, sign in as <BidiIdentifier value={user.username} className="break-all" /> to fund this account.
-            Your browser may be signed in to a different account.
+            <Trans
+              i18nKey={MESSAGE_KEYS.featuresWalletFundingAccountBillingSignInAs}
+              components={{
+                part1: (
+                  <BidiIdentifier value={user.username} className="break-all" />
+                ),
+              }}
+            />
           </p>
         )}
         <p className="text-sm text-muted-foreground">
-          Free2Z shows the shielded address, required account memo and current estimated amount.
-          Estimates do not lock a rate or reserve credits. Stale pricing or unavailable funding must be resolved there before sending.
+          {uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingPricing)}
         </p>
         <Button onClick={openBilling} disabled={loading || opening}>
           <ExternalLink className="h-4 w-4" aria-hidden />
-          {user ? "Open Free2Z billing" : "Log in to get 2Z"}
+          {user
+            ? uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingOpen)
+            : uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingLogIn)}
         </Button>
-        {openError && <Callout role="alert" tone="destructive">{openError}</Callout>}
+        {openError && (
+          <Callout role="alert" tone="destructive">
+            {uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingOpenFailed)}
+          </Callout>
+        )}
         <p className="text-sm text-muted-foreground">
-          After confirmations, Free2Z credits the ZEC actually received at the processing rate.
-          Returning here does not confirm a payment. If you already sent ZEC, keep the original transaction and receipt references;
-          do not send again because confirmation or credit is delayed.
+          {uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingAfterConfirmations)}
         </p>
         {user && (
           <Button variant="outline" onClick={checkBalance} disabled={checking}>
             <RefreshCw className="h-4 w-4" aria-hidden />
-            {checking ? "Checking account balance…" : "Refresh account balance"}
+            {checking
+              ? uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingChecking)
+              : uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingRefresh)}
           </Button>
         )}
-        <p role="status" className="text-sm text-muted-foreground">{message}</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          {messageKey === MESSAGE_KEYS.featuresWalletFundingAccountBillingRefreshed
+            ? uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingRefreshed)
+            : messageKey === MESSAGE_KEYS.featuresWalletFundingAccountBillingRefreshFailed
+              ? uiT(MESSAGE_KEYS.featuresWalletFundingAccountBillingRefreshFailed)
+              : ""}
+        </p>
       </CardContent>
     </Card>
   );

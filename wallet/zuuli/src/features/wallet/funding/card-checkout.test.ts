@@ -209,8 +209,9 @@ describe("card checkout failure guidance", () => {
     expect(
       cardCheckoutFeedback(new CheckoutLinkError("untrusted-host")).title,
     ).toBe("Checkout link blocked");
-    expect(cardCheckoutFeedback(new CheckoutOpenError()).title).toBe(
-      "Couldn't open checkout",
-    );
+    expect(cardCheckoutFeedback(new CheckoutOpenError())).toMatchObject({
+      title: "Couldn't open checkout",
+      description: "Allow ZUULI to open external links, then try again.",
+    });
   });
 });

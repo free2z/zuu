@@ -1,8 +1,15 @@
-import { useTranslation } from "react-i18next";
+import { useTranslation as useUiTranslation } from "react-i18next";
 import { MESSAGE_KEYS } from "@/i18n/messages";
 import { useEffect, useId, useRef, useState } from "react";
 import { openNetworkUrl as openUrl } from "@/lib/network";
-import { AlertTriangle, Check, Copy, ExternalLink, Mail, MessagesSquare } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  Mail,
+  MessagesSquare,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
@@ -20,10 +27,7 @@ import {
   type FeedbackDraft,
 } from "@/lib/feedback";
 import { isTauri } from "@/lib/platform";
-import {
-  resolveAboutMessages,
-  type AboutMessages,
-} from "@/lib/about-copy";
+import { resolveAboutMessages, type AboutMessages } from "@/lib/about-copy";
 
 type FeedbackStage = "compose" | "preview";
 type FeedbackNotice =
@@ -95,7 +99,7 @@ export function FeedbackComposer({
   openExternal = defaultOpenExternal,
   copyText = defaultCopyText,
 }: FeedbackComposerProps) {
-  const { t } = useTranslation();
+  const { t: uiT } = useUiTranslation();
   const [includeDiagnostics, setIncludeDiagnostics] = useState(false);
   const [attachment, setAttachment] = useState("");
   const channelLegendId = useId();
@@ -132,10 +136,7 @@ export function FeedbackComposer({
   };
 
   const validateVisibleDraft = (): FeedbackDraft | null => {
-    const reviewed = reviewFeedbackDraft(
-      draft,
-      messages.feedbackRedactedValue,
-    );
+    const reviewed = reviewFeedbackDraft(draft, messages.feedbackRedactedValue);
     if (
       reviewed.findings.length > 0 ||
       reviewed.draft.subject !== draft.subject ||
@@ -194,20 +195,24 @@ export function FeedbackComposer({
 
   if (stage === "preview") {
     return (
-      <section className="min-w-0 space-y-5" aria-labelledby="feedback-preview-title" aria-busy={busy}>
+      <section
+        className="min-w-0 space-y-5"
+        aria-labelledby="feedback-preview-title"
+        aria-busy={busy}
+      >
         <div className="min-w-0 space-y-1">
           <h2
             ref={headingRef}
             id="feedback-preview-title"
             tabIndex={-1}
-            className="max-w-full wrap-anywhere text-xl font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="wrap-anywhere max-w-full text-xl font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {messages.feedbackPreviewTitle}
           </h2>
-          <p className="max-w-full wrap-anywhere text-sm text-muted-foreground">
+          <p className="wrap-anywhere max-w-full text-sm text-muted-foreground">
             {messages.feedbackPreviewDescription}
           </p>
-          <p className="max-w-full wrap-anywhere text-sm font-medium text-foreground">
+          <p className="wrap-anywhere max-w-full text-sm font-medium text-foreground">
             {channel === "email"
               ? messages.feedbackEmailName
               : messages.feedbackGithubName}
@@ -221,11 +226,27 @@ export function FeedbackComposer({
         {notice ? (
           <Callout
             id={noticeId}
-            role={notice === "copied" || notice === "handoff-opened" ? "status" : "alert"}
-            aria-live={notice === "copied" || notice === "handoff-opened" ? "polite" : "assertive"}
-            tone={notice === "copied" || notice === "handoff-opened" ? "success" : "warning"}
-            icon={notice === "copied" || notice === "handoff-opened" ? Check : AlertTriangle}
-            className="min-w-0 wrap-anywhere"
+            role={
+              notice === "copied" || notice === "handoff-opened"
+                ? "status"
+                : "alert"
+            }
+            aria-live={
+              notice === "copied" || notice === "handoff-opened"
+                ? "polite"
+                : "assertive"
+            }
+            tone={
+              notice === "copied" || notice === "handoff-opened"
+                ? "success"
+                : "warning"
+            }
+            icon={
+              notice === "copied" || notice === "handoff-opened"
+                ? Check
+                : AlertTriangle
+            }
+            className="wrap-anywhere min-w-0"
           >
             {noticeMessage(notice, messages)}
           </Callout>
@@ -243,7 +264,10 @@ export function FeedbackComposer({
             readOnly={busy}
             aria-describedby={notice ? noticeId : undefined}
             onChange={(event) => {
-              setDraft((current) => ({ ...current, subject: event.target.value }));
+              setDraft((current) => ({
+                ...current,
+                subject: event.target.value,
+              }));
               setNotice(null);
             }}
           />
@@ -267,35 +291,74 @@ export function FeedbackComposer({
         </div>
 
         <div className="min-w-0 space-y-1">
-          <Button type="button" variant="outline" disabled={busy || !attachment || !draft.body.includes(attachment)} onClick={() => { setDraft((current) => ({ ...current, body: current.body.split(attachment).join("").trim() })); setAttachment(""); }} aria-describedby="preview-diagnostics-state" className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || !attachment || !draft.body.includes(attachment)}
+            onClick={() => {
+              setDraft((current) => ({
+                ...current,
+                body: current.body.split(attachment).join("").trim(),
+              }));
+              setAttachment("");
+            }}
+            aria-describedby="preview-diagnostics-state"
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
+          >
             {messages.feedbackRemoveDiagnosticsAction}
           </Button>
-          <p id="preview-diagnostics-state" className="max-w-full wrap-anywhere text-xs text-muted-foreground">
-            {t(MESSAGE_KEYS.diagnosticsFeedbackDescription)}
+          <p
+            id="preview-diagnostics-state"
+            className="wrap-anywhere max-w-full text-xs text-muted-foreground"
+          >
+            {uiT(MESSAGE_KEYS.diagnosticsFeedbackDescription)}
           </p>
         </div>
 
         <div className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void copyReviewed()} className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void copyReviewed()}
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
+          >
             <Copy aria-hidden />
             {messages.feedbackCopyAction}
           </Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => {
-            setStage("compose");
-            setNotice(null);
-          }} className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setStage("compose");
+              setNotice(null);
+            }}
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
+          >
             {messages.feedbackEditAction}
           </Button>
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => {
-            setStage("compose");
-            setChannel(null);
-            setDescription("");
-            setDraft({ subject: "", body: "" });
-            setNotice(null);
-          }} className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setStage("compose");
+              setChannel(null);
+              setDescription("");
+              setDraft({ subject: "", body: "" });
+              setNotice(null);
+            }}
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
+          >
             {messages.feedbackCancelAction}
           </Button>
-          <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere sm:col-span-2" disabled={busy} onClick={() => void continueToApp()}>
+          <Button
+            type="button"
+            className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal sm:col-span-2"
+            disabled={busy}
+            onClick={() => void continueToApp()}
+          >
             <ExternalLink aria-hidden />
             {messages.feedbackContinueAction}
           </Button>
@@ -305,27 +368,33 @@ export function FeedbackComposer({
   }
 
   return (
-    <section className="min-w-0 space-y-5" aria-labelledby="feedback-compose-title">
+    <section
+      className="min-w-0 space-y-5"
+      aria-labelledby="feedback-compose-title"
+    >
       <div className="min-w-0 space-y-1">
         <h2
           ref={headingRef}
           id="feedback-compose-title"
           tabIndex={-1}
-          className="max-w-full wrap-anywhere text-xl font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className="wrap-anywhere max-w-full text-xl font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {messages.feedbackHeading}
         </h2>
-        <p className="max-w-full wrap-anywhere text-sm text-muted-foreground">
+        <p className="wrap-anywhere max-w-full text-sm text-muted-foreground">
           {messages.feedbackDescription}
         </p>
       </div>
 
       <fieldset className="min-w-0 space-y-3">
-        <legend id={channelLegendId} className="max-w-full wrap-anywhere text-sm font-semibold">
+        <legend
+          id={channelLegendId}
+          className="wrap-anywhere max-w-full text-sm font-semibold"
+        >
           {messages.feedbackChannelLegend}
         </legend>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <Label className="min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal [overflow-wrap:anywhere] has-[:checked]:border-primary has-[:checked]:bg-primary/10">
+          <Label className="wrap-anywhere min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal has-[:checked]:border-primary has-[:checked]:bg-primary/10">
             <input
               className="mt-1 h-5 w-5 shrink-0 accent-primary"
               type="radio"
@@ -335,11 +404,16 @@ export function FeedbackComposer({
               onChange={() => setChannel("email")}
             />
             <span className="min-w-0 space-y-1">
-              <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere font-semibold"><Mail className="h-4 w-4" aria-hidden />{messages.feedbackEmailName}</span>
-              <span className="block max-w-full wrap-anywhere text-sm text-muted-foreground">{messages.feedbackEmailPrivacy}</span>
+              <span className="wrap-anywhere flex min-w-0 flex-wrap items-center gap-2 font-semibold">
+                <Mail className="h-4 w-4" aria-hidden />
+                {messages.feedbackEmailName}
+              </span>
+              <span className="wrap-anywhere block max-w-full text-sm text-muted-foreground">
+                {messages.feedbackEmailPrivacy}
+              </span>
             </span>
           </Label>
-          <Label className="min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal [overflow-wrap:anywhere] has-[:checked]:border-primary has-[:checked]:bg-primary/10">
+          <Label className="wrap-anywhere min-tap flex min-w-0 max-w-full cursor-pointer items-start gap-3 rounded-xl border border-border p-4 leading-normal has-[:checked]:border-primary has-[:checked]:bg-primary/10">
             <input
               className="mt-1 h-5 w-5 shrink-0 accent-primary"
               type="radio"
@@ -349,8 +423,13 @@ export function FeedbackComposer({
               onChange={() => setChannel("github")}
             />
             <span className="min-w-0 space-y-1">
-              <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere font-semibold"><MessagesSquare className="h-4 w-4" aria-hidden />{messages.feedbackGithubName}</span>
-              <span className="block max-w-full wrap-anywhere text-sm text-muted-foreground">{messages.feedbackGithubPrivacy}</span>
+              <span className="wrap-anywhere flex min-w-0 flex-wrap items-center gap-2 font-semibold">
+                <MessagesSquare className="h-4 w-4" aria-hidden />
+                {messages.feedbackGithubName}
+              </span>
+              <span className="wrap-anywhere block max-w-full text-sm text-muted-foreground">
+                {messages.feedbackGithubPrivacy}
+              </span>
             </span>
           </Label>
         </div>
@@ -368,28 +447,48 @@ export function FeedbackComposer({
           aria-describedby="feedback-description-hint feedback-mnemonic-scope-hint"
           onChange={(event) => setDescription(event.target.value)}
         />
-        <p id="feedback-description-hint" className="max-w-full wrap-anywhere text-xs text-muted-foreground">
+        <p
+          id="feedback-description-hint"
+          className="wrap-anywhere max-w-full text-xs text-muted-foreground"
+        >
           {messages.feedbackDescriptionHint}
         </p>
-        <p id="feedback-mnemonic-scope-hint" className="max-w-full wrap-anywhere text-xs text-muted-foreground">
+        <p
+          id="feedback-mnemonic-scope-hint"
+          className="wrap-anywhere max-w-full text-xs text-muted-foreground"
+        >
           {messages.feedbackMnemonicLanguageScope}
         </p>
       </div>
 
       <div className="grid min-w-0 max-w-full gap-3 rounded-xl border border-border p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
         {/* Keep the opt-in touch target at least 44px on narrow screens. */}
-        <Switch checked={includeDiagnostics} onCheckedChange={setIncludeDiagnostics} aria-describedby={diagnosticsDescriptionId} aria-label={t(MESSAGE_KEYS.diagnosticsFeedback)} className="min-tap justify-self-start" />
+        <Switch
+          checked={includeDiagnostics}
+          onCheckedChange={setIncludeDiagnostics}
+          aria-describedby={diagnosticsDescriptionId}
+          aria-label={uiT(MESSAGE_KEYS.diagnosticsFeedback)}
+          className="min-tap justify-self-start"
+        />
         <div className="min-w-0 space-y-1">
-          <p className="max-w-full wrap-anywhere text-sm font-medium">
-            {t(MESSAGE_KEYS.diagnosticsFeedback)}
+          <p className="wrap-anywhere max-w-full text-sm font-medium">
+            {uiT(MESSAGE_KEYS.diagnosticsFeedback)}
           </p>
-          <p id={diagnosticsDescriptionId} className="max-w-full wrap-anywhere text-sm text-muted-foreground">
-            {t(MESSAGE_KEYS.diagnosticsFeedbackDescription)}
+          <p
+            id={diagnosticsDescriptionId}
+            className="wrap-anywhere max-w-full text-sm text-muted-foreground"
+          >
+            {uiT(MESSAGE_KEYS.diagnosticsFeedbackDescription)}
           </p>
         </div>
       </div>
 
-      <Button type="button" disabled={channel === null || description.trim().length === 0} onClick={beginReview} className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere">
+      <Button
+        type="button"
+        disabled={channel === null || description.trim().length === 0}
+        onClick={beginReview}
+        className="wrap-anywhere h-auto min-h-11 max-w-full whitespace-normal"
+      >
         {messages.feedbackReviewAction}
       </Button>
     </section>

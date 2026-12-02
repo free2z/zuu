@@ -1,3 +1,11 @@
+import { errorKey, useMessageError } from "@/i18n/errors";
+import { UiError } from "@/i18n/errors";
+import { translate } from "@/i18n/translate";
+import {
+  DECLARED_MESSAGE_KEYS,
+  MESSAGE_KEYS,
+  type MessageKey,
+} from "@/i18n/messages";
 // The shared Login-with-Zcash state machine.
 //
 // Drives the challenge/response flow end-to-end:
@@ -16,8 +24,6 @@
 // Both reuse this exact stepper so the crypto is never duplicated.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { MESSAGE_KEYS } from "@/i18n/messages";
 import { wallet } from "@/lib/wallet/bridge";
 import type { SignedChallenge } from "@/lib/wallet/types";
 import { auth } from "@/lib/api/free2z";
@@ -71,10 +77,11 @@ const freshSteps = (): Steps => ({
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function errMessage(e: unknown): string {
-  if (e instanceof Error && e.message) return e.message;
-  if (typeof e === "string" && e) return e;
-  return "Something went wrong. Please try again.";
+function errMessage(e: unknown): MessageKey {
+  return errorKey(
+    e,
+    MESSAGE_KEYS.featuresAuthUseZcashChallengeFlowSomethingWentWrongPleaseTryAgain,
+  );
 }
 
 export interface ZcashChallengeFlowState {
@@ -130,28 +137,31 @@ export interface ChallengeVerification {
   token?: string;
 }
 
-// A friendly, step-aware message for the user. We NEVER surface the raw
-// backend string (e.g. "Challenge is missing, expired or does not match") —
-// it leaks server internals and doesn't tell the user what to do. Local
-// wallet/key errors ("prepare"/"sign") carry actionable messages we author,
-// so we keep those; server errors ("challenge"/"verify") get a clean, generic
-// message. The raw error is always logged for debugging.
+// Frontend preconditions carry typed UiError keys. HTTP/native failures use a
+// caller-authored localized fallback; raw diagnostic text is never UI copy.
 function friendlyError(
   stage: StepKey,
   e: unknown,
   verifyErrorMessage: string,
-): string {
+): MessageKey {
   console.error(`Zcash challenge flow failed at "${stage}":`, e);
   switch (stage) {
     case "prepare":
     case "sign":
       return errMessage(e);
     case "challenge":
-      return "Couldn't reach free2z to start the Zcash challenge. Check your connection and try again.";
+      return errorKey(
+        e,
+        MESSAGE_KEYS.featuresAuthUseZcashChallengeFlowCouldnTReachFree2zToStartThe,
+      );
     case "verify":
-      // `verify` errors (e.g. a 409 conflict) already carry a caller-authored,
-      // user-safe message (see auth.zcashAssociate) — surface it as-is.
-      return errMessage(e) || verifyErrorMessage;
+      // Keep verification failures behind the same safe display boundary.
+      return errorKey(
+        e,
+        DECLARED_MESSAGE_KEYS.includes(verifyErrorMessage as MessageKey)
+          ? (verifyErrorMessage as MessageKey)
+          : MESSAGE_KEYS.errorRequest,
+      );
   }
 }
 
@@ -159,14 +169,13 @@ export function useZcashChallengeFlow(
   config: ChallengeFlowConfig,
 ): ZcashChallengeFlowState {
   const { verify, verifyErrorMessage, onVerified, afterSuccess, usernameChoice } = config;
-  const { t } = useTranslation();
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [steps, setSteps] = useState<Steps>(freshSteps);
   const [address, setAddress] = useState<string | null>(null);
   const [seedPhrase, setSeedPhrase] = useState<string | null>(null);
   const [backupWalletId, setBackupWalletId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useMessageError();
   const sensitiveSeed = useRef<SensitiveSeedSession | null>(null);
   if (!sensitiveSeed.current) {
     sensitiveSeed.current = new SensitiveSeedSession(
@@ -229,8 +238,10 @@ export function useZcashChallengeFlow(
             status.activeWalletId !== expectedWalletId ||
             status.backupRequired
           ) {
-            throw new Error(
-              "The selected Zcash identity is no longer active. Try again.",
+            throw new UiError(
+              usernameChoice
+                ? MESSAGE_KEYS.usernameIdentityInactive
+                : MESSAGE_KEYS.errorWalletIdentity,
             );
           }
         }
@@ -257,8 +268,10 @@ export function useZcashChallengeFlow(
             status.activeWalletId !== expectedWalletId ||
             status.backupRequired
           ) {
-            throw new Error(
-              "The selected Zcash identity is no longer active. Try again.",
+            throw new UiError(
+              usernameChoice
+                ? MESSAGE_KEYS.usernameIdentityInactive
+                : MESSAGE_KEYS.errorWalletIdentity,
             );
           }
         }
@@ -285,9 +298,7 @@ export function useZcashChallengeFlow(
         const signed = await wallet.signChallenge(challenge);
         if (!isCurrent()) return;
         if (signed.address !== addr || signed.challenge !== challenge) {
-          throw new Error(
-            "The active Zcash identity changed before signing. No login was sent.",
-          );
+          throw new UiError(MESSAGE_KEYS.errorSignerChanged);
         }
         setStep("sign", "done");
 
@@ -299,22 +310,22 @@ export function useZcashChallengeFlow(
         if (usernameChoice && expectedWalletId) {
           const status = await wallet.getWalletStatus();
           if (!isCurrent()) return;
-          if (!sessionCurrent()) throw new Error(t(MESSAGE_KEYS.usernameSessionChanged));
+          if (!sessionCurrent()) throw new UiError(MESSAGE_KEYS.usernameSessionChanged);
           if (!status.initialized || status.activeWalletId !== expectedWalletId || status.backupRequired) {
-            throw new Error("The selected Zcash identity is no longer active. Try again.");
+            throw new UiError(MESSAGE_KEYS.usernameIdentityInactive);
           }
         }
-        if (usernameChoice && !sessionCurrent()) throw new Error(t(MESSAGE_KEYS.usernameSessionChanged));
+        if (usernameChoice && !sessionCurrent()) throw new UiError(MESSAGE_KEYS.usernameSessionChanged);
         const result = await verify(signed, desiredUsername);
         if (!isCurrent()) return;
         if (usernameChoice && expectedWalletId) {
           const status = await wallet.getWalletStatus();
           if (!isCurrent()) return;
           if (!status.initialized || status.activeWalletId !== expectedWalletId || status.backupRequired) {
-            throw new Error("The selected Zcash identity is no longer active. Try again.");
+            throw new UiError(MESSAGE_KEYS.usernameIdentityInactive);
           }
         }
-        if (usernameChoice && !sessionCurrent()) throw new Error(t(MESSAGE_KEYS.usernameSessionChanged));
+        if (usernameChoice && !sessionCurrent()) throw new UiError(MESSAGE_KEYS.usernameSessionChanged);
         setStep("verify", "done");
 
         // 5 — Land the result and let the caller react.
@@ -327,7 +338,13 @@ export function useZcashChallengeFlow(
         const code = e instanceof ApiError && e.body && typeof e.body === "object" ? (e.body as { code?: string }).code : undefined;
         if (usernameChoice && expectedWalletId && sessionCurrent() && (code === "username_required" || code === "username_taken" || code === "username_invalid")) {
           choiceContext.current = { walletId: expectedWalletId, generation: session.generation };
-          setError(code === "username_required" ? null : code);
+          setError(
+            code === "username_taken"
+              ? MESSAGE_KEYS.usernameTaken
+              : code === "username_invalid"
+                ? MESSAGE_KEYS.usernameInvalid
+                : null,
+          );
           setPhase("usernameChoice");
           return;
         }
@@ -338,7 +355,7 @@ export function useZcashChallengeFlow(
         if (isCurrent()) runningRef.current = false;
       }
     },
-    [afterSuccess, onVerified, setStep, verify, verifyErrorMessage, usernameChoice, t],
+    [afterSuccess, onVerified, setStep, verify, verifyErrorMessage, usernameChoice],
   );
 
   // Step 1 — ensure a wallet exists, then either pause for creation or run.
@@ -362,7 +379,7 @@ export function useZcashChallengeFlow(
         return;
       }
       if (!status.activeWalletId) {
-        throw new Error("The active Zcash identity is unavailable.");
+        throw new UiError(MESSAGE_KEYS.errorWalletIdentity);
       }
       if (status.backupRequired) {
         runningRef.current = false;
@@ -414,7 +431,9 @@ export function useZcashChallengeFlow(
         const restoration = wallet.restoreWallet(
           seedPhrase,
           birthdayHeight,
-          "Recovered identity",
+          translate(
+            MESSAGE_KEYS.featuresAuthUseZcashChallengeFlowRecoveredIdentity,
+          ),
         );
         // Drop this flow-local binding before waiting on native I/O. JavaScript
         // strings cannot be zeroized, and the IPC argument object may retain its
@@ -437,7 +456,7 @@ export function useZcashChallengeFlow(
       } catch (error) {
         if (!isCurrent()) return;
         if (error instanceof WalletIdentityError) {
-          setError(error.message);
+          setError(MESSAGE_KEYS.errorWalletIdentity);
           setPhase("restoreIdentity");
           return;
         }
@@ -446,7 +465,7 @@ export function useZcashChallengeFlow(
         // while acknowledging that words, birthday, network, or native custody
         // can each prevent restoration.
         setError(
-          "Couldn't restore this identity. Check the recovery words, birthday, and connection, then try again.",
+          MESSAGE_KEYS.featuresAuthUseZcashChallengeFlowCouldnTRestoreThisIdentityCheckThe,
         );
         setPhase("restoreIdentity");
       } finally {
@@ -490,7 +509,7 @@ export function useZcashChallengeFlow(
       const status = await wallet.getWalletStatus();
       if (!isCurrent()) return;
       if (!status.initialized || !status.activeWalletId) {
-        throw new Error("The Zcash identity is no longer available.");
+        throw new UiError(MESSAGE_KEYS.errorWalletIdentity);
       }
       if (!status.backupRequired) {
         setStep("prepare", "done");
@@ -544,7 +563,7 @@ export function useZcashChallengeFlow(
     const snapshot = getTokenSnapshot();
     if (snapshot.token || snapshot.generation !== context.generation) {
       choiceContext.current = null;
-      setError(t(MESSAGE_KEYS.usernameSessionChanged));
+      setError(MESSAGE_KEYS.usernameSessionChanged);
       setPhase("error");
       return;
     }
@@ -555,7 +574,7 @@ export function useZcashChallengeFlow(
     setStep("prepare", "done");
     setPhase("running");
     void runCrypto(isCurrent, context.walletId, username);
-  }, [attempt, runCrypto, setStep, t]);
+  }, [attempt, runCrypto, setStep]);
 
   const retry = useCallback(() => {
     void prepareAndRun();

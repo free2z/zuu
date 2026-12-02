@@ -1,3 +1,5 @@
+import { useTranslation, useTranslation as useUiTranslation } from "react-i18next";
+import { MESSAGE_KEYS } from "@/i18n/messages";
 // The showpiece — Login with Zcash, rendered as an animated stepper.
 //
 // One <ZcashLoginFlow> owns the whole primary panel and swaps its body by
@@ -14,8 +16,6 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { MESSAGE_KEYS } from "@/i18n/messages";
 import { auth } from "@/lib/api/free2z";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -79,7 +79,9 @@ function UsernameChoice({ error, onSubmit }: { error: string | null; onSubmit: (
     }, 300);
     return () => { current = false; window.clearTimeout(timer); };
   }, [value]);
-  const status = result?.input === value ? result.status : value.trim() ? "checking" : error === "username_taken" ? "taken" : error === "username_invalid" ? "invalid" : null;
+  const takenMessage = t(MESSAGE_KEYS.usernameTaken);
+  const invalidMessage = t(MESSAGE_KEYS.usernameInvalid);
+  const status = result?.input === value ? result.status : value.trim() ? "checking" : error === takenMessage ? "taken" : error === invalidMessage ? "invalid" : null;
   return <div className="space-y-4">
     <h2 className="text-lg font-semibold">{t(MESSAGE_KEYS.usernameTitle)}</h2>
     <p>{t(MESSAGE_KEYS.usernameDescription)}</p>
@@ -111,7 +113,7 @@ export function ZcashLoginFlow({
   loginDestination?: LoginDestination;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { t: uiT } = useUiTranslation();
   const flow = useZcashLogin(loginDestination);
   const {
     phase,
@@ -151,7 +153,9 @@ export function ZcashLoginFlow({
             <Fingerprint aria-hidden />
           </span>
           <p className="text-sm text-muted-foreground">
-            Your key signs a one-time challenge and never leaves this device.
+            {uiT(
+              MESSAGE_KEYS.featuresAuthZcashLoginFlowYourKeySignsAOneTimeChallenge,
+            )}
           </p>
         </div>
         <Button
@@ -163,7 +167,7 @@ export function ZcashLoginFlow({
           }}
         >
           <Sparkles className="h-5 w-5" aria-hidden />
-          Continue
+          {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowContinue)}
         </Button>
       </div>
     );
@@ -173,10 +177,16 @@ export function ZcashLoginFlow({
     const loading = phase === "loadingSeed";
     return (
       <div className="animate-slide-up space-y-5">
-        <Callout icon={ShieldAlert} title="Back up your recovery phrase">
+        <Callout
+          icon={ShieldAlert}
+          title={uiT(
+            MESSAGE_KEYS.featuresAuthZcashLoginFlowBackUpYourRecoveryPhrase,
+          )}
+        >
           <p className="text-muted-foreground">
-            This identity was created, but its required backup was not
-            confirmed. Finish that step before logging in.
+            {uiT(
+              MESSAGE_KEYS.featuresAuthZcashLoginFlowThisIdentityWasCreatedButItsRequired,
+            )}
           </p>
         </Callout>
         {error && (
@@ -198,7 +208,9 @@ export function ZcashLoginFlow({
           ) : (
             <Fingerprint className="h-5 w-5" aria-hidden />
           )}
-          {loading ? "Opening secure backup…" : "Reveal recovery phrase"}
+          {loading
+            ? uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowOpeningSecureBackup)
+            : uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowRevealRecoveryPhrase)}
         </Button>
       </div>
     );
@@ -225,10 +237,14 @@ export function ZcashLoginFlow({
       <div className="animate-slide-up space-y-4">
         <div className="rounded-lg border border-border bg-background/40 p-3">
           <p className="text-sm font-medium">
-            No Zcash identity on this device
+            {uiT(
+              MESSAGE_KEYS.featuresAuthZcashLoginFlowNoZcashIdentityOnThisDevice,
+            )}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Restore the key already linked to your account.
+            {uiT(
+              MESSAGE_KEYS.featuresAuthZcashLoginFlowRestoreTheKeyAlreadyLinkedToYour,
+            )}
           </p>
         </div>
         <Button
@@ -238,19 +254,22 @@ export function ZcashLoginFlow({
           disabled={creating}
         >
           <Fingerprint className="h-5 w-5" aria-hidden />
-          Use existing identity
+          {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowUseExistingIdentity)}
         </Button>
 
         <div className="flex items-center gap-3" aria-hidden>
           <span className="h-px flex-1 bg-border" />
-          <span className="eyebrow text-muted-foreground">or</span>
+          <span className="eyebrow text-muted-foreground">
+            {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowOr)}
+          </span>
           <span className="h-px flex-1 bg-border" />
         </div>
 
         <div className="space-y-3 rounded-lg border border-warning/30 bg-warning/10 p-3">
           <p className="text-sm text-warning">
-            A new key creates a distinct identity and may open a different
-            account.
+            {uiT(
+              MESSAGE_KEYS.featuresAuthZcashLoginFlowANewKeyCreatesADistinctIdentity,
+            )}
           </p>
           <Button
             size="lg"
@@ -267,7 +286,9 @@ export function ZcashLoginFlow({
             ) : (
               <Sparkles className="h-5 w-5" aria-hidden />
             )}
-            {creating ? "Creating identity…" : "Create new identity"}
+            {creating
+              ? uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowCreatingIdentity)
+              : uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowCreateNewIdentity)}
           </Button>
         </div>
       </div>
@@ -302,9 +323,11 @@ export function ZcashLoginFlow({
           <Check className="h-7 w-7" aria-hidden />
         </span>
         <div>
-          <p className="text-lg font-semibold">Identity verified</p>
+          <p className="text-lg font-semibold">
+            {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowIdentityVerified)}
+          </p>
           <p className="text-sm text-muted-foreground">
-            Logging you in to ZUULI…
+            {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowLoggingYouInToZUULI)}
           </p>
         </div>
       </div>
@@ -316,7 +339,9 @@ export function ZcashLoginFlow({
     <div className="animate-slide-up space-y-5">
       {address && (
         <div className="flex items-center justify-between rounded-lg border border-border bg-background/40 px-4 py-2.5">
-          <span className="eyebrow text-muted-foreground">Signing as</span>
+          <span className="eyebrow text-muted-foreground">
+            {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowSigningAs)}
+          </span>
           <BidiIdentifier
             value={address}
             shorten
@@ -325,7 +350,10 @@ export function ZcashLoginFlow({
         </div>
       )}
 
-      <ol className="space-y-1" aria-label="Login progress">
+      <ol
+        className="space-y-1"
+        aria-label={uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowLoginProgress)}
+      >
         {STEP_ORDER.map((key, i) => {
           const status = steps[key];
           const meta = STEP_META[key];
@@ -360,7 +388,7 @@ export function ZcashLoginFlow({
               </div>
               {status === "active" && (
                 <Badge variant="default" className="h-fit self-start">
-                  working
+                  {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowWorking)}
                 </Badge>
               )}
             </li>
@@ -376,9 +404,12 @@ export function ZcashLoginFlow({
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>
-              {error === t(MESSAGE_KEYS.usernameSessionChanged)
-                ? t(MESSAGE_KEYS.usernameSessionChanged)
-                : (error ?? "The login could not be completed.")}
+              {error === uiT(MESSAGE_KEYS.usernameSessionChanged)
+                ? uiT(MESSAGE_KEYS.usernameSessionChanged)
+                : (error ??
+                    uiT(
+                      MESSAGE_KEYS.featuresAuthZcashLoginFlowTheLoginCouldNotBeCompleted,
+                    ))}
             </span>
           </div>
           <Button
@@ -389,7 +420,7 @@ export function ZcashLoginFlow({
             }}
           >
             <RotateCw className="h-4 w-4" aria-hidden />
-            Try again
+            {uiT(MESSAGE_KEYS.featuresAuthZcashLoginFlowTryAgain)}
           </Button>
         </div>
       )}
