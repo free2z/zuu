@@ -1,3 +1,7 @@
+import { translate } from "@/i18n/translate";
+import { useTranslation as useUiTranslation } from "react-i18next";
+import { MESSAGE_KEYS } from "@/i18n/messages";
+import { Trans } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -51,7 +55,11 @@ import {
   settleZecTopUpDemo,
   type ZecTopUpDemoRuntime,
 } from "./zec-top-up-demo";
-import { cardCheckoutFeedback, openCardCheckout } from "./card-checkout";
+import {
+  cardCheckoutFeedback,
+  CheckoutOpenError,
+  openCardCheckout,
+} from "./card-checkout";
 import { AccountBilling } from "./AccountBilling";
 import { getTokenSnapshot } from "@/lib/api/http";
 import {
@@ -79,12 +87,16 @@ export function BuyTab() {
     ),
     tauri: isTauri(),
   };
-  return canRunZecTopUpDemo(runtime)
-    ? <DemoBuyTab />
-    : <AccountBilling key={username ?? "guest"} />;
+  return canRunZecTopUpDemo(runtime) ? (
+    <DemoBuyTab />
+  ) : (
+    <AccountBilling key={username ?? "guest"} />
+  );
 }
 
 function DemoBuyTab() {
+  const { t: uiT } = useUiTranslation();
+
   const navigate = useNavigate();
   const user = useSession((s) => s.user);
   const sessionLoading = useSession((s) => s.loading);
@@ -262,18 +274,38 @@ function DemoBuyTab() {
         order.url !== reviewedCard.order.url ||
         order.expires_at !== reviewedCard.order.expires_at ||
         order.expires_at * 1000 <= Date.now()
-      )
-        throw new Error(
-          "Review the original purchase again before opening checkout.",
+      ) {
+        toast.error(
+          translate(MESSAGE_KEYS.featuresWalletFundingCardCheckoutCouldnTOpenCheckout),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabReviewOriginalAgain,
+            ),
+          },
         );
-      await openCardCheckout(order.url);
+        return;
+      }
+      try {
+        await openCardCheckout(order.url);
+      } catch (cause) {
+        throw new CheckoutOpenError(cause);
+      }
     } catch (error) {
-      toast.error("Couldn't open checkout", {
-        description:
-          error instanceof Error
-            ? error.message
-            : "Retry the original purchase.",
-      });
+      if (!(error instanceof Error)) {
+        toast.error(
+          translate(
+            MESSAGE_KEYS.featuresWalletFundingCardCheckoutCouldnTOpenCheckout,
+          ),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabRetryOriginalPurchase,
+            ),
+          },
+        );
+      } else {
+        const feedback = cardCheckoutFeedback(error);
+        toast.error(feedback.title, { description: feedback.description });
+      }
     } finally {
       cardBusy.current = false;
       setCardLoading(false);
@@ -292,29 +324,50 @@ function DemoBuyTab() {
       );
       if (!current()) return;
       if (status.status === "credited") {
-        if (status.tuzisCredited !== reviewedCard.order.quote.tuzis)
-          throw new Error(
-            "The receipt does not match the original purchase. Contact support.",
+        if (status.tuzisCredited !== reviewedCard.order.quote.tuzis) {
+          toast.error(
+            translate(MESSAGE_KEYS.featuresWalletFundingBuyTabCouldntVerifyPurchase),
+            {
+              description: translate(
+                MESSAGE_KEYS.featuresWalletFundingBuyTabReceiptMismatch,
+              ),
+            },
           );
+          return;
+        }
         clearCreditedCardPurchase(reviewedCard.pending);
         setCardPurchase(null);
         await useSession.getState().refresh({ isCurrent: current });
         if (!current()) return;
         toast.success(
-          `${formatTuzis(status.tuzisCredited)} purchase confirmed`,
-          { description: "Free2Z verified the original credit receipt." },
+          translate(MESSAGE_KEYS.featuresWalletFundingBuyTabPurchaseConfirmed, {
+            value1: formatTuzis(status.tuzisCredited),
+          }),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabVerifiedCreditReceipt,
+            ),
+          },
         );
       } else
-        toast.info("Payment processing", {
-          description:
-            "No credit receipt yet. Retry this check; keep the original purchase.",
-        });
-    } catch (error) {
+        toast.info(
+          translate(MESSAGE_KEYS.featuresWalletFundingBuyTabPaymentProcessing),
+          {
+            description: translate(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabNoCreditReceiptYet,
+            ),
+          },
+        );
+    } catch {
       if (!current()) return;
-      toast.error("Couldn't verify purchase", {
-        description:
-          error instanceof Error ? error.message : "Retry the receipt check.",
-      });
+      toast.error(
+        translate(MESSAGE_KEYS.featuresWalletFundingBuyTabCouldntVerifyPurchase),
+        {
+          description: translate(
+            MESSAGE_KEYS.featuresWalletFundingBuyTabRetryReceiptCheck,
+          ),
+        },
+      );
     } finally {
       cardBusy.current = false;
       if (cardMounted.current) setCardLoading(false);
@@ -339,9 +392,16 @@ function DemoBuyTab() {
     setZecLoading(true);
     try {
       await settleZecTopUpDemo(zecDemoRuntime, amount, adjustTuzis);
-      toast.success(`Demo: added ${formatTuzis(amount)}`, {
-        description: "Local mock balance only. No ZEC was sent.",
-      });
+      toast.success(
+        translate(MESSAGE_KEYS.featuresWalletFundingBuyTabDemoAdded, {
+          value1: formatTuzis(amount),
+        }),
+        {
+          description: translate(
+            MESSAGE_KEYS.featuresWalletFundingBuyTabLocalMockBalanceOnlyNoZECWas,
+          ),
+        },
+      );
       setZecConfirm(false);
     } finally {
       setZecLoading(false);
@@ -353,9 +413,13 @@ function DemoBuyTab() {
       {/* Packs + custom */}
       <div className="min-w-0 space-y-5">
         <div>
-          <h2 className="text-sm font-semibold">Choose an amount</h2>
+          <h2 className="text-sm font-semibold">
+            {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabChooseAnAmount)}
+          </h2>
           <p className="text-sm text-muted-foreground">
-            2Zs never expire and power AI, tips, pay-per-view and subscriptions.
+            {uiT(
+              MESSAGE_KEYS.featuresWalletFundingBuyTab2ZsNeverExpireAndPowerAITips,
+            )}
           </p>
         </div>
 
@@ -371,7 +435,13 @@ function DemoBuyTab() {
                   setCustom("");
                 }}
                 aria-pressed={active}
-                aria-label={`Select ${formatTuzis(pack)}; face value ${formatUsd(tuzisToUsd(pack))} before card fees`}
+                aria-label={uiT(
+                  MESSAGE_KEYS.featuresWalletFundingBuyTabSelectFaceValue,
+                  {
+                    value1: formatTuzis(pack),
+                    value2: formatUsd(tuzisToUsd(pack)),
+                  },
+                )}
                 className={cn(
                   "min-tap group relative flex flex-col items-start gap-1 rounded-xl border p-4 text-start transition-all focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   active
@@ -397,12 +467,16 @@ function DemoBuyTab() {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="custom-tuzis">Custom amount (2Z)</Label>
+          <Label htmlFor="custom-tuzis">
+            {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabCustomAmount2Z)}
+          </Label>
           <div className="relative">
             <Input
               id="custom-tuzis"
               inputMode="numeric"
-              placeholder={`e.g. ${tuziInputExample()}`}
+              placeholder={uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabEG, {
+                value1: tuziInputExample(),
+              })}
               maxLength={tuziInputMaxLength(MAX_TUZIS)}
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
@@ -424,9 +498,14 @@ function DemoBuyTab() {
             className="min-h-[1rem] text-xs text-destructive"
           >
             {hasCustomAmount && customAmount.error === "tooLarge"
-              ? `Max ${MAX_TUZIS.toLocaleString()} 2Z per purchase.`
+              ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabMax2ZPerPurchase, {
+                  value1: MAX_TUZIS.toLocaleString(),
+                })
               : hasCustomAmount && customAmount.error !== null
-                ? `Enter a positive whole 2Z amount, e.g. ${tuziInputExample()}.`
+                ? uiT(
+                    MESSAGE_KEYS.featuresWalletFundingBuyTabEnterAPositiveWhole2ZAmountE,
+                    { value1: tuziInputExample() },
+                  )
                 : null}
           </div>
         </div>
@@ -438,8 +517,8 @@ function DemoBuyTab() {
           <CardTitle className="flex flex-col items-start gap-2">
             <span>
               {reviewedCard
-                ? "Card total, including fees"
-                : "Face value before card fees"}
+                ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabCardTotalIncludingFees)
+                : uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabFaceValueBeforeCardFees)}
             </span>
             <span className="text-2xl font-bold bidi-number tabular-nums">
               {reviewedCard
@@ -450,12 +529,13 @@ function DemoBuyTab() {
             </span>
           </CardTitle>
           <CardDescription className="bidi-number tabular-nums">
-            for{" "}
-            {reviewedCard
-              ? formatTuzis(reviewedCard.order.quote.tuzis)
-              : valid && amount !== null
-                ? formatTuzis(amount)
-                : "—"}
+            {uiT(MESSAGE_KEYS.fundingForAmount, {
+              amount: reviewedCard
+                ? formatTuzis(reviewedCard.order.quote.tuzis)
+                : valid && amount !== null
+                  ? formatTuzis(amount)
+                  : "—",
+            })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -472,24 +552,24 @@ function DemoBuyTab() {
             ) : (
               <CreditCard className="h-4 w-4" />
             )}
-            {user ? "Review card purchase" : "Log in to buy"}
+            {user
+              ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabReviewCardPurchase)
+              : uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabLogInToBuy)}
           </Button>
           {reviewedCard && (
             <div className="space-y-3" aria-live="polite">
               <p className="text-sm">
-                Exact server quote:{" "}
-                {formatTuzis(reviewedCard.order.quote.tuzis)} for{" "}
-                {formatUsd(reviewedCard.order.quote.amount_cents / 100)} USD,
-                including fees.
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabExactServerQuote, {
+                  value1: formatTuzis(reviewedCard.order.quote.tuzis),
+                  value2: formatUsd(reviewedCard.order.quote.amount_cents / 100),
+                })}
               </p>
               <p className="text-xs text-muted-foreground">
-                Keep this original purchase until Free2Z confirms its receipt.
-                Returning from Stripe does not confirm payment.
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabKeepOriginalPurchase)}
               </p>
               {cardExpired && (
                 <p role="status">
-                  This checkout quote expired. Check the original receipt or
-                  contact support before another purchase.
+                  {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabQuoteExpired)}
                 </p>
               )}
               <Button
@@ -497,8 +577,9 @@ function DemoBuyTab() {
                 disabled={cardLoading || cardExpired}
                 onClick={confirmCard}
               >
-                Pay with card{" "}
-                {formatUsd(reviewedCard.order.quote.amount_cents / 100)} USD
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabPayWithCard, {
+                  value1: formatUsd(reviewedCard.order.quote.amount_cents / 100),
+                })}
               </Button>
               <Button
                 className="w-full"
@@ -506,18 +587,22 @@ function DemoBuyTab() {
                 disabled={cardLoading}
                 onClick={checkCardReceipt}
               >
-                Check payment receipt
+                {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabCheckPaymentReceipt)}
               </Button>
             </div>
           )}
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <ShieldCheck className="h-3.5 w-3.5 text-success" />
-            Secured by Stripe. We never see your card details.
+            {uiT(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabSecuredByStripeWeNeverSeeYour,
+            )}
           </p>
 
           <div className="flex items-center gap-3">
             <Separator className="flex-1" />
-            <span className="text-xs text-muted-foreground">or</span>
+            <span className="text-xs text-muted-foreground">
+              {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabOr)}
+            </span>
             <Separator className="flex-1" />
           </div>
 
@@ -542,19 +627,23 @@ function DemoBuyTab() {
               <Wallet className="h-4 w-4" />
             )}
             {!user
-              ? "Log in to pay with ZEC"
+              ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabLogInToPayWithZEC)
               : zecDemoEnabled
-                ? "Demo: Pay with ZEC"
-                : "Pay with ZEC unavailable"}
+                ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabDemoPayWithZEC)
+                : uiT(
+                    MESSAGE_KEYS.featuresWalletFundingBuyTabPayWithZECUnavailable,
+                  )}
           </Button>
           {user && zecDemoEnabled ? (
             <>
               <div className="space-y-1 text-xs">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span className="flex items-center gap-1">
-                    {isEstimate ? "Est. demo cost" : "Demo cost"}
+                    {isEstimate
+                      ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabEstDemoCost)
+                      : uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabDemoCost)}
                     <Badge variant="zec" className="px-1.5 py-0 text-xs">
-                      demo only
+                      {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabDemoOnly)}
                     </Badge>
                   </span>
                   <span className="bidi-number tabular-nums text-zec">
@@ -563,36 +652,48 @@ function DemoBuyTab() {
                       : quoteLoading
                         ? "…"
                         : validQuote && quote
-                          ? `${quote.zec_amount} ZEC`
+                          ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabZEC, {
+                              value1: quote.zec_amount,
+                            })
                           : "—"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-muted-foreground">
-                  <span>Mock wallet spendable</span>
+                  <span>
+                    {uiT(
+                      MESSAGE_KEYS.featuresWalletFundingBuyTabMockWalletSpendable,
+                    )}
+                  </span>
                   <span className="bidi-number tabular-nums">
                     {formatZecTrim(spendable)} ZEC
                   </span>
                 </div>
                 {valid && quoteUnavailable && (
                   <p className="pt-1 text-destructive">
-                    Demo pricing unavailable — try again.
+                    {uiT(
+                      MESSAGE_KEYS.featuresWalletFundingBuyTabDemoPricingUnavailableTryAgain,
+                    )}
                   </p>
                 )}
                 {valid && validQuote && !enoughZec && (
                   <p className="pt-1 text-destructive">
-                    Not enough mock ZEC for this demo.
+                    {uiT(
+                      MESSAGE_KEYS.featuresWalletFundingBuyTabNotEnoughMockZECForThisDemo,
+                    )}
                   </p>
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                Demo only: this changes a local mock 2Z balance. It does not
-                send ZEC or create a real purchase.
+                {uiT(
+                  MESSAGE_KEYS.featuresWalletFundingBuyTabDemoOnlyThisChangesALocalMock,
+                )}
               </p>
             </>
           ) : user ? (
             <p className="text-xs text-muted-foreground">
-              ZEC top-ups are not available yet. No ZEC will be sent and no 2Z
-              balance will change. Pay with card for now.
+              {uiT(
+                MESSAGE_KEYS.featuresWalletFundingBuyTabZECTopUpsAreNotAvailableYet,
+              )}
             </p>
           ) : null}
         </CardContent>
@@ -605,37 +706,55 @@ function DemoBuyTab() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Confirm demo ZEC payment</DialogTitle>
+            <DialogTitle>
+              {uiT(
+                MESSAGE_KEYS.featuresWalletFundingBuyTabConfirmDemoZECPayment,
+              )}
+            </DialogTitle>
             <DialogDescription>
-              Simulate funding a local mock 2Z balance. No ZEC will be sent.
+              {uiT(
+                MESSAGE_KEYS.featuresWalletFundingBuyTabSimulateFundingALocalMock2ZBalance,
+              )}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 rounded-lg border border-border bg-secondary/40 p-4 text-sm">
             <Row
-              label="You receive"
+              label={uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabYouReceive)}
               value={amount !== null ? formatTuzis(amount) : "—"}
               strong
             />
-            <Row label="Price" value={formatUsd(usd)} />
+            <Row
+              label={uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabPrice)}
+              value={formatUsd(usd)}
+            />
             <Separator />
             <Row
               label={
                 <span className="flex items-center gap-1.5">
-                  {isEstimate ? "Estimated ZEC" : "ZEC to send"}
+                  {isEstimate
+                    ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabEstimatedZEC)
+                    : uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabZECToSend)}
                   {isEstimate && (
                     <Badge variant="zec" className="px-1.5 py-0 text-xs">
-                      estimated
+                      {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabEstimated)}
                     </Badge>
                   )}
                 </span>
               }
-              value={quote ? `${quote.zec_amount} ZEC` : "—"}
+              value={
+                quote
+                  ? uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabZEC, {
+                      value1: quote.zec_amount,
+                    })
+                  : "—"
+              }
               accent
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            Demo only: no transaction is proposed, signed, broadcast, or
-            settled.
+            {uiT(
+              MESSAGE_KEYS.featuresWalletFundingBuyTabDemoOnlyNoTransactionIsProposedSigned,
+            )}
           </p>
           <DialogFooter>
             <Button
@@ -643,11 +762,23 @@ function DemoBuyTab() {
               onClick={() => setZecConfirm(false)}
               disabled={zecLoading}
             >
-              Cancel
+              {uiT(MESSAGE_KEYS.featuresWalletFundingBuyTabCancel)}
             </Button>
             <Button variant="zec" onClick={payWithZec} disabled={zecLoading}>
-              {zecLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Run demo purchase
+              <Trans
+                i18nKey={
+                  MESSAGE_KEYS.featuresWalletFundingBuyTabRunDemoPurchase
+                }
+                components={{
+                  part1: (
+                    <>
+                      {zecLoading && (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      )}
+                    </>
+                  ),
+                }}
+              />
             </Button>
           </DialogFooter>
         </DialogContent>

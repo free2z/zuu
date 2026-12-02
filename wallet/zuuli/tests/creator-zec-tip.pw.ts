@@ -1,4 +1,22 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { MESSAGE_KEYS, type MessageKey } from "../src/i18n/messages";
+
+type ReceiptLocale = "en" | "es" | "fr";
+
+function catalogMessage(locale: ReceiptLocale, key: MessageKey): string {
+  let value: unknown = JSON.parse(
+    readFileSync(
+      new URL(`../src/i18n/locales/${locale}.json`, import.meta.url),
+      "utf8",
+    ),
+  );
+  for (const segment of key.split("."))
+    value = (value as Record<string, unknown>)[segment];
+  if (typeof value !== "string")
+    throw new Error(`missing test catalog value: ${locale} ${key}`);
+  return value;
+}
 
 const PHONE = { width: 320, height: 568 };
 
@@ -78,7 +96,7 @@ test("a forged creator-tip route state cannot unlock the destination", async ({
 // Read-only receipt navigation uses the native wallet history adapter, never
 // transaction values supplied by the link. These are controlled browser fixtures,
 // not evidence of a signed mobile App Link or a real payment.
-for (const locale of ["en", "es", "fr"]) {
+for (const locale of ["en", "es", "fr"] as const) {
   test(`a receipt selects exact durable-history state and an unknown id stays unknown (${locale})`, async ({
     page,
   }) => {
@@ -89,6 +107,14 @@ for (const locale of ["en", "es", "fr"]) {
       },
       { language: locale },
     );
+    const copyTransactionId = catalogMessage(
+      locale,
+      MESSAGE_KEYS.featuresWalletHistoryCopyTransactionID,
+    );
+    const missingTitle = catalogMessage(
+      locale,
+      MESSAGE_KEYS.walletHistoryMissingTitle,
+    );
     const txid =
       "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2";
     await page.goto(`/wallet/history?txid=${txid}`);
@@ -96,7 +122,7 @@ for (const locale of ["en", "es", "fr"]) {
     await expect(transaction).toBeVisible({ timeout: 15_000 });
     await expect(transaction.getByText(txid, { exact: true })).toBeVisible();
     await expect(
-      transaction.getByRole("button", { name: "Copy transaction ID" }),
+      transaction.getByRole("button", { name: copyTransactionId, exact: true }),
     ).toHaveCount(1);
     await page.reload();
     await expect(transaction.getByText(txid, { exact: true })).toBeVisible();
@@ -105,16 +131,11 @@ for (const locale of ["en", "es", "fr"]) {
     );
     await expect(transaction).toBeVisible();
     await expect(
-      transaction.getByRole("button", { name: "Copy transaction ID" }),
+      transaction.getByRole("button", { name: copyTransactionId, exact: true }),
     ).toHaveCount(0);
     await expect(transaction).not.toContainText("Mallory");
     await expect(transaction).not.toContainText("999");
     await expect(transaction.getByRole("button")).toHaveCount(2);
-    const missingTitle = {
-      en: "Transaction not found in this wallet",
-      es: "Transacción no encontrada en esta cartera",
-      fr: "Transaction introuvable dans ce portefeuille",
-    }[locale];
-    await expect(transaction).toContainText(missingTitle!);
+    await expect(transaction).toContainText(missingTitle);
   });
 }
