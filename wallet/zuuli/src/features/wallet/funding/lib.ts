@@ -1,3 +1,5 @@
+import { translate } from "@/i18n/translate";
+import { MESSAGE_KEYS } from "@/i18n/messages";
 // Shared constants + helpers for the 2Z platform-credit feature.
 //
 // 2Z ("Tuzi") is a prepaid platform credit, not a currency — it has a
@@ -43,11 +45,41 @@ interface KindMeta {
 }
 
 const KIND_META: Record<Kind, KindMeta> = {
-  buy: { label: "Purchase", icon: CreditCard, badge: "success" },
-  donate: { label: "Tip", icon: Gift, badge: "default" },
-  ai: { label: "AI", icon: Sparkles, badge: "default" },
-  ppv: { label: "Pay-per-view", icon: Video, badge: "ppv" },
-  subscribe: { label: "Subscription", icon: Star, badge: "sub" },
+  buy: {
+    get label() {
+      return translate(MESSAGE_KEYS.featuresWalletFundingLibPurchase);
+    },
+    icon: CreditCard,
+    badge: "success",
+  },
+  donate: {
+    get label() {
+      return translate(MESSAGE_KEYS.featuresWalletFundingLibTip);
+    },
+    icon: Gift,
+    badge: "default",
+  },
+  ai: {
+    get label() {
+      return translate(MESSAGE_KEYS.fundingAi);
+    },
+    icon: Sparkles,
+    badge: "default",
+  },
+  ppv: {
+    get label() {
+      return translate(MESSAGE_KEYS.fundingPayPerView);
+    },
+    icon: Video,
+    badge: "ppv",
+  },
+  subscribe: {
+    get label() {
+      return translate(MESSAGE_KEYS.featuresWalletFundingLibSubscription);
+    },
+    icon: Star,
+    badge: "sub",
+  },
 };
 
 export function kindMeta(kind?: Kind): KindMeta {
@@ -55,7 +87,7 @@ export function kindMeta(kind?: Kind): KindMeta {
     (kind && Object.prototype.hasOwnProperty.call(KIND_META, kind)
       ? KIND_META[kind as Kind]
       : undefined) ?? {
-      label: "Activity",
+      label: translate(MESSAGE_KEYS.featuresWalletFundingLibActivity),
       icon: Coins,
       badge: "secondary" as const,
     }

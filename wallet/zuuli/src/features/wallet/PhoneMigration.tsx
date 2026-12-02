@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useTranslation as useUiTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { wallet } from "@/lib/wallet/bridge";
@@ -9,7 +9,7 @@ import { useWallet } from "@/store/wallet";
 
 /** No custody enters React state. Comparison metadata stays local to this view. */
 export function PhoneMigration() {
-  const { t } = useTranslation();
+  const { t: uiT } = useUiTranslation();
   const activeId = useWallet((s) => s.activeWalletId);
   const identities = useWallet((s) => s.wallets);
   const custodyState = useWallet((s) => s.status?.custodyState);
@@ -80,61 +80,61 @@ export function PhoneMigration() {
   const reason = custodyError ?? custodyState;
 
   return <section className="mx-auto max-w-2xl space-y-5" aria-labelledby="phone-title">
-    <h1 id="phone-title" className="text-2xl font-bold">{t(MESSAGE_KEYS.phoneTitle)}</h1>
-    <p>{t(MESSAGE_KEYS.phoneLimitation)}</p>
-    <p>{t(MESSAGE_KEYS.phonePreserve)}</p>
-    {reason === "missing" || reason === "missingKey" ? <p role="alert">{t(MESSAGE_KEYS.phoneMissing)}</p> : null}
-    {reason === "corrupt" ? <p role="alert">{t(MESSAGE_KEYS.phoneCorrupt)}</p> : null}
-    {reason === "locked" || reason === "cancelled" || reason === "authentication_failed" ? <p role="alert">{t(MESSAGE_KEYS.phoneLocked)}</p> : null}
-    {reason === "dataUnavailable" || reason === "unavailable" ? <p role="alert">{t(MESSAGE_KEYS.phoneFiles)}</p> : null}
-    <label htmlFor="phone-wallet" className="block text-sm font-medium">{t(MESSAGE_KEYS.phoneWallet)}</label>
+    <h1 id="phone-title" className="text-2xl font-bold">{uiT(MESSAGE_KEYS.phoneTitle)}</h1>
+    <p>{uiT(MESSAGE_KEYS.phoneLimitation)}</p>
+    <p>{uiT(MESSAGE_KEYS.phonePreserve)}</p>
+    {reason === "missing" || reason === "missingKey" ? <p role="alert">{uiT(MESSAGE_KEYS.phoneMissing)}</p> : null}
+    {reason === "corrupt" ? <p role="alert">{uiT(MESSAGE_KEYS.phoneCorrupt)}</p> : null}
+    {reason === "locked" || reason === "cancelled" || reason === "authentication_failed" ? <p role="alert">{uiT(MESSAGE_KEYS.phoneLocked)}</p> : null}
+    {reason === "dataUnavailable" || reason === "unavailable" ? <p role="alert">{uiT(MESSAGE_KEYS.phoneFiles)}</p> : null}
+    <label htmlFor="phone-wallet" className="block text-sm font-medium">{uiT(MESSAGE_KEYS.phoneWallet)}</label>
     <select id="phone-wallet" value={activeId ?? ""} disabled={working || identities.length === 0}
       className="min-tap w-full max-w-full rounded-md border border-border bg-background p-2 cursor-pointer disabled:cursor-default"
       onChange={(event) => { setChecked(false); setAcknowledged(false); void switchIdentity(event.target.value).catch(() => setError(true)); }}>
       {!activeId ? <option value="">—</option> : null}
       {identities.map((identity) => <option key={identity.id} value={identity.id}>{identity.name}</option>)}
     </select>
-    <h2 className="text-lg font-semibold">{t(MESSAGE_KEYS.phoneOld)}</h2>
-    <p>{t(MESSAGE_KEYS.phoneOldSteps)}</p>
-    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" disabled={working || !activeId} onClick={() => void run("read")}>{t(MESSAGE_KEYS.phoneInventory)}</Button>
-    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" variant="outline" disabled={working || !activeId || !snapshot} onClick={() => void run("backup")}>{t(MESSAGE_KEYS.phoneBackup)}</Button>
-    {snapshot ? <textarea readOnly aria-label={t(MESSAGE_KEYS.phoneSource)} value={JSON.stringify(snapshot.plan, null, 2)} className="min-h-32 w-full rounded-md border border-border bg-background p-3 font-mono text-sm" /> : null}
-    <h2 className="text-lg font-semibold">{t(MESSAGE_KEYS.phoneNew)}</h2>
-    <p>{t(MESSAGE_KEYS.phoneNewSteps)}</p>
-    <p>{t(MESSAGE_KEYS.phoneUnavailable)}</p>
-    <label htmlFor="phone-metadata" className="block text-sm font-medium">{t(MESSAGE_KEYS.phoneMetadata)}</label>
+    <h2 className="text-lg font-semibold">{uiT(MESSAGE_KEYS.phoneOld)}</h2>
+    <p>{uiT(MESSAGE_KEYS.phoneOldSteps)}</p>
+    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" disabled={working || !activeId} onClick={() => void run("read")}>{uiT(MESSAGE_KEYS.phoneInventory)}</Button>
+    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" variant="outline" disabled={working || !activeId || !snapshot} onClick={() => void run("backup")}>{uiT(MESSAGE_KEYS.phoneBackup)}</Button>
+    {snapshot ? <textarea readOnly aria-label={uiT(MESSAGE_KEYS.phoneSource)} value={JSON.stringify(snapshot.plan, null, 2)} className="min-h-32 w-full rounded-md border border-border bg-background p-3 font-mono text-sm" /> : null}
+    <h2 className="text-lg font-semibold">{uiT(MESSAGE_KEYS.phoneNew)}</h2>
+    <p>{uiT(MESSAGE_KEYS.phoneNewSteps)}</p>
+    <p>{uiT(MESSAGE_KEYS.phoneUnavailable)}</p>
+    <label htmlFor="phone-metadata" className="block text-sm font-medium">{uiT(MESSAGE_KEYS.phoneMetadata)}</label>
     <Textarea id="phone-metadata" value={metadata} maxLength={262144} disabled={working}
       onChange={(e) => { setMetadata(e.target.value); setChecked(false); setAcknowledged(false); }}
       spellCheck={false} autoComplete="off" className="min-h-32 font-mono" />
-    <p className="text-sm text-muted-foreground">{t(MESSAGE_KEYS.phoneMetadataNote)}</p>
+    <p className="text-sm text-muted-foreground">{uiT(MESSAGE_KEYS.phoneMetadataNote)}</p>
     <label className={`min-tap flex items-start gap-3 ${working ? "cursor-default" : "cursor-pointer"}`}>
       <input type="checkbox" checked={acknowledged} disabled={working} className="mt-1 cursor-pointer disabled:cursor-default"
         onChange={(e) => setAcknowledged(e.target.checked)} />
-      <span>{t(MESSAGE_KEYS.phoneConsent)}</span>
+      <span>{uiT(MESSAGE_KEYS.phoneConsent)}</span>
     </label>
     <label className={`min-tap flex items-start gap-3 ${working ? "cursor-default" : "cursor-pointer"}`}><input type="checkbox" checked={newIdentity} disabled={working} className="mt-1 cursor-pointer disabled:cursor-default"
-      onChange={(e) => setNewIdentity(e.target.checked)} /><span>{t(MESSAGE_KEYS.phoneSeparate)}</span></label>
-    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" disabled={working || !acknowledged || !metadata} onClick={() => void run("recover")}>{t(MESSAGE_KEYS.phoneRecover)}</Button>
-    <h2 className="text-lg font-semibold">{t(MESSAGE_KEYS.phoneChecks)}</h2>
-    <p>{t(MESSAGE_KEYS.phoneCheckSteps)}</p>
-    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" disabled={working || !activeId || !metadata} onClick={() => void run("verify")}>{t(MESSAGE_KEYS.phoneVerify)}</Button>
+      onChange={(e) => setNewIdentity(e.target.checked)} /><span>{uiT(MESSAGE_KEYS.phoneSeparate)}</span></label>
+    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" disabled={working || !acknowledged || !metadata} onClick={() => void run("recover")}>{uiT(MESSAGE_KEYS.phoneRecover)}</Button>
+    <h2 className="text-lg font-semibold">{uiT(MESSAGE_KEYS.phoneChecks)}</h2>
+    <p>{uiT(MESSAGE_KEYS.phoneCheckSteps)}</p>
+    <Button className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default" disabled={working || !activeId || !metadata} onClick={() => void run("verify")}>{uiT(MESSAGE_KEYS.phoneVerify)}</Button>
     {snapshot ? <div className="space-y-2 break-all" aria-live="polite">
-      <p>{t(MESSAGE_KEYS.phoneScope, { count: snapshot.walletCount })}</p>
+      <p>{uiT(MESSAGE_KEYS.phoneScope, { count: snapshot.walletCount })}</p>
       {snapshot.plan.accounts.map((account) => <p key={account.index} className="font-mono text-sm">
-        {snapshot.plan.network} · ZIP32 {account.index} · {account.birthday} · {account.address}
+        {snapshot.plan.network} · {"ZIP32"} {account.index} · {account.birthday} · {account.address}
       </p>)}
-      <p>{checked ? t(MESSAGE_KEYS.phoneChecked) : t(MESSAGE_KEYS.phoneIncomplete)}</p>
+      <p>{checked ? uiT(MESSAGE_KEYS.phoneChecked) : uiT(MESSAGE_KEYS.phoneIncomplete)}</p>
     </div> : null}
-    {error ? <p role="alert" className="text-destructive">{t(MESSAGE_KEYS.phoneError)}</p> : null}
+    {error ? <p role="alert" className="text-destructive">{uiT(MESSAGE_KEYS.phoneError)}</p> : null}
     {error || (reason && !["none", "present", "unchecked"].includes(reason)) ? <Button
       className="h-auto min-h-11 max-w-full whitespace-normal break-words cursor-pointer disabled:cursor-default"
       disabled={working} onClick={() => {
         epoch.current++; setError(false); setCustodyError(null); setSnapshot(null); setChecked(false); setAcknowledged(false);
         void useWallet.getState().bootstrap();
-      }}>{t(MESSAGE_KEYS.commonRetry)}</Button> : null}
-    {working ? <p role="status">{t(MESSAGE_KEYS.commonLoading)}</p> : null}
-    <p className="font-semibold">{t(MESSAGE_KEYS.phoneExternal)}</p>
-    <h2 className="text-lg font-semibold">{t(MESSAGE_KEYS.phoneFamily)}</h2>
-    <p>{t(MESSAGE_KEYS.phoneFamilySteps)}</p>
+      }}>{uiT(MESSAGE_KEYS.commonRetry)}</Button> : null}
+    {working ? <p role="status">{uiT(MESSAGE_KEYS.commonLoading)}</p> : null}
+    <p className="font-semibold">{uiT(MESSAGE_KEYS.phoneExternal)}</p>
+    <h2 className="text-lg font-semibold">{uiT(MESSAGE_KEYS.phoneFamily)}</h2>
+    <p>{uiT(MESSAGE_KEYS.phoneFamilySteps)}</p>
   </section>;
 }
