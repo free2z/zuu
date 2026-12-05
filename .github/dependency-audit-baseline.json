@@ -22,6 +22,16 @@
       "follow_up": "Pin the first deepmerge release that fixes GHSA-gcqx-w48m-w2h4, or drop it when the dependents above stop requiring it (react-player 3.x has no deepmerge dependency), and remove this exception. Re-check by expiry. This exception is void if any code passes a config prop to ReactPlayer, or otherwise feeds request, user or network data to deepmerge.",
       "reviewed_on": "2026-10-28",
       "expires": "2026-11-28"
+    },
+    {
+      "ecosystem": "npm",
+      "package": "glob",
+      "advisory": "GHSA-c6wh-w8c3-cv3g",
+      "rationale": "The scanner range is <= 14.0.5, patched in 14.0.6. The bug is in src/ignore.ts, which pastes a root path into a glob string and re-parses it without magicalBraces, so braces in root/cwd drop an absolute ignore. That file belongs to the TypeScript glob implementation. The only hoisted copy npm audit sees in ts/react/free2z is glob@7.2.3, which has no src/ignore.ts. Forcing 14.0.6 makes require('glob') an ESM module object with no callable default. react-scripts 5.0.1, Jest 27.5.1, workbox-build 6.6.0, test-exclude 6.0.0, and rimraf 3.0.2 then throw (glob.sync missing, promisify of a non-function, glob is not a function). There is no smaller lockfile edit that drops the advisory without replacing that glob 7 copy.",
+      "reachability": "glob 7.2.3 is a transitive build and test dependency of react-scripts. It is not a shipped runtime we call with a user-controlled root that contains braces. The vulnerable ignore composer is absent from this version, so the advisory does not describe the code that is installed.",
+      "follow_up": "Remove this entry if any audited project resolves glob >= 10.0.0 and < 14.0.6, or when the react-scripts/Jest toolchain can load glob >= 14.0.6. This entry does not cover a modern glob. Submodule trees that pin glob 14.0.x are outside this npm audit project and are not excused here.",
+      "reviewed_on": "2026-12-05",
+      "expires": "2027-01-05"
     }
   ]
 }
