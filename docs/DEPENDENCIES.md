@@ -39,9 +39,9 @@ Every row in §3 now names the file that verifies it and every number in it is a
 | | |
 |---|---|
 | **Kind** | Reviewed submodule source bridge |
-| **Points at** | `https://github.com/free2z/librustzcash`, branch `f2z/parameter-download-tls-nu7`, commit `a83a5bb45fbc624561ac81673289a019d2e955b5` |
+| **Points at** | `https://github.com/free2z/librustzcash`, branch `f2z/parameter-download-tls-nu7`, commit `60e8e5a4406e89e813e2ef8bfdbb41a877c4605e` |
 | **Upstream** | `zcash/librustzcash`, `main` |
-| **Base** | Upstream `main` at `b0e6e347eb` (2026-11-12), which carries mainnet NU6.2, NU6.3 and NU7 activation heights with no `zcash_unstable` cfg |
+| **Base** | Upstream `main` at `70310fe87b` (2026-12-03), which carries mainnet NU6.2, NU6.3, NU7 and NU8 activation heights with no `zcash_unstable` cfg |
 | **Delta** | One commit: move proving-parameter downloads to minreq 3 on the maintained rustls 0.23 line and adapt the lazy response reader, with loopback tests. |
 | **Exit condition** | Upstream ships a maintained parameter-download TLS client. Verify all incident chains and shipping wallet builds before returning to upstream. |
 | **Security tracking** | `free2z/zuu#1235` |
@@ -56,7 +56,7 @@ secp256k1 0.33 and the released `bip32 0.6` (`c1d750af45`), so
 zcash/librustzcash#3010 no longer carries anything this bridge needs. The
 upstream minreq proposal was discussed in issue #2334, which closed without the
 port. No upstream PR for the port is claimed. This row was verified on
-2026-11-14.
+2026-12-05.
 
 The previous pin `473543ce22` stays reachable on the fork's
 `fix/parameter-download-tls-trust` branch; it lacked mainnet NU7, so wallets
@@ -159,7 +159,7 @@ same badge as the ones that are checked.
 | `rand` | 0.10 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:94-95` (`rand = "0.10"`, `rand_core = "0.10"`). `WalletDb` takes our RNG as a type parameter bounded by rand 0.10's `Rng`, so ours must be on the same line. The shipping wallet lock carries **0.8.7, 0.9.5 and 0.10.2** (`rand_core` 0.6.4, 0.9.5 and 0.10.1): 0.8 is `zbus`/`secret-service`'s and 0.9 is secp256k1 0.33's, neither ours | `z/zcash/librustzcash/Cargo.toml`; `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`rand` entry) |
 | `sha2` | 0.10 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:103` (`sha2 = "0.10"`) — see the correction below | [`rs/Cargo.toml`](../rs/Cargo.toml) (`sha2` entry) |
 | `ripemd` | 0.1 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:81`. `zcash_transparent` and `zcash_script` resolve to `ripemd 0.1.3`, and so does ours. Bumping to 0.2 adds no copy — `bip32` already carries 0.2.0 — but 0.2 is on `digest 0.11`, so `hash160`'s `Ripemd160` and its `Sha256` would be on **two different `digest` traits in the same function** | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`ripemd` entry) and `src/wallet/keys.rs`'s `hash160` |
-| `nonempty` | 0.11 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:90`. This one crosses an API boundary rather than merely duplicating: `send/native.rs` returns `nonempty::NonEmpty<TxId>` straight out of a librustzcash call, so a second `nonempty` is a type mismatch, not a bigger binary. Single copy (0.11.0), shared by 9 packages in the wallet lock | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`nonempty` entry) |
+| `nonempty` | 0.11 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:90`. This one crosses an API boundary rather than merely duplicating: `send/native.rs` returns `nonempty::NonEmpty<TxId>` straight out of a librustzcash call, so a second `nonempty` is a type mismatch, not a bigger binary. Single copy (0.11.0), shared by 8 packages in the wallet lock | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`nonempty` entry) |
 | `base64` | 0.22 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:109`. 0.22.1 is the **shared** copy — 10 packages, including `zcash_client_backend`, `zip321`, `reqwest`, `tonic` and ZUULI itself (ADR 0017's Contract C client). Bumping ours would not retire it; it would move our crate onto the 0.23 copy used by `ureq`, `ureq-proto`, `tauri-codegen` and `wry` while losing alignment with the Zcash graph | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`base64` entry) |
 | `bip0039` | 0.14 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:187`. Weaker than the rows above, deliberately: upstream declares it only `optional`, behind `zcash_keys`'s `zcashd-compat` and a `zcash_client_sqlite` feature, and neither is on — so today exactly 1 package resolves `bip0039` in the wallet lock, and it is ours (`tauri-plugin-zcash`). Matching 0.14 is what keeps turning either feature on from adding a second BIP-39 | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`bip0039` entry) |
 | `chacha20poly1305` | 0.10 | **Our own choice**, no longer forced by Zcash: the shipping wallet now resolves `zcash_note_encryption 0.5.1`, which is on 0.11. Every wallet lock carries 0.10.1 and 0.11.0. In the shipping ZUULI lock, 0.10 is shared by 2 packages, `tauri-plugin-zcash` and `tauri-plugin-f2zmsg`; they move to 0.11 together or not at all, and the f2zmsg half is covered by the messaging KATs | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` and `wallet/plugins/tauri-plugin-f2zmsg/Cargo.toml` (`chacha20poly1305` entries) |
