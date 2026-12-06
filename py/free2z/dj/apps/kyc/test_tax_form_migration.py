@@ -1,6 +1,7 @@
 """Old application inserts remain valid at each committed schema boundary."""
 import pytest
-from django.db import connection, IntegrityError, transaction
+import psycopg
+from django.db import connection, IntegrityError, OperationalError, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.loader import MigrationLoader
 
@@ -58,4 +59,36 @@ def test_old_workers_insert_at_every_migration_boundary_and_after_repair(creator
         MigrationExecutor(connection).migrate([DEFAULTS])
         OldProfile.objects.create(user_id=users[7])
     finally:
+        MigrationExecutor(connection).migrate(MigrationLoader(connection).graph.leaf_nodes())
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('before,target', [
+    (BEFORE, CLASSIFICATION), (CLASSIFICATION, VERSION), (VERSION, DEFAULTS),
+])
+def test_each_tax_schema_step_bounds_lock_wait_and_can_be_retried(before, target):
+    try:
+        MigrationExecutor(connection).migrate([before])
+        with connection.cursor() as cursor:
+            cursor.execute('SHOW lock_timeout')
+            original_lock_timeout = cursor.fetchone()[0]
+            # A missing lock timeout must fail this test, not leave it hung.
+            cursor.execute("SET statement_timeout = '8s'")
+        with psycopg.connect(**connection.get_connection_params()) as blocker:
+            # SELECT FOR UPDATE (the upload path) retains this table-lock mode
+            # while saving the document to storage.
+            blocker.execute('LOCK TABLE kyc_userprofile IN ROW SHARE MODE')
+            with pytest.raises(OperationalError) as failure:
+                MigrationExecutor(connection).migrate([target])
+            assert failure.value.__cause__.sqlstate == '55P03'  # lock, not statement timeout
+            assert target not in MigrationLoader(connection).applied_migrations
+        with connection.cursor() as cursor:
+            cursor.execute('SHOW lock_timeout')
+            assert cursor.fetchone()[0] == original_lock_timeout
+            cursor.execute('RESET statement_timeout')
+        MigrationExecutor(connection).migrate([target])
+        assert target in MigrationLoader(connection).applied_migrations
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute('RESET statement_timeout')
         MigrationExecutor(connection).migrate(MigrationLoader(connection).graph.leaf_nodes())

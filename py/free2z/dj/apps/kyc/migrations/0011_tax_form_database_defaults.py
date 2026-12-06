@@ -10,6 +10,7 @@ class Migration(migrations.Migration):
     # the database change. Keep the defaults on reversal for older workers.
     operations = [
         migrations.RunSQL(
+            "SET LOCAL lock_timeout = '3s';"
             "ALTER TABLE kyc_userprofile ALTER COLUMN tax_form_classification SET DEFAULT '';"
             "ALTER TABLE kyc_userprofile ALTER COLUMN tax_form_version SET DEFAULT 0;",
             reverse_sql=migrations.RunSQL.noop,
