@@ -14213,7 +14213,7 @@
       "path": "py/free2z/dj/apps/test_pgbouncer_session_state.py",
       "subsystem": "test_pgbouncer_session_state.py",
       "kind": "django-python",
-      "sha256": "4a5d5d438a9f88a070de5619b45f56a59911cbf12f039e263f45aeb64150bda0",
+      "sha256": "a4574ae0802bacfc988dce97cab80f574185cee7f63ab0d2a49c1dfb6be8e16b",
       "facts": [],
       "triage": {
         "owner": "free2z",

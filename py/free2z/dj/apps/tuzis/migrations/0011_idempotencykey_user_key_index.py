@@ -5,6 +5,8 @@ interrupt the build before the statement timeout or migration recording. Retry
 migrate after the previous runner exits: retain a valid matching index, rebuild
 a matching invalid leftover, and refuse any different same-name definition.
 Do not fake the migration or delete a colliding index to make it pass.
+Run migrations on a direct PostgreSQL connection, not a transaction-mode pooler:
+concurrent DDL and its temporary session timeouts must use the same backend.
 """
 
 from django.db import migrations, models
