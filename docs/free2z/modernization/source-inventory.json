@@ -14819,7 +14819,7 @@
       "path": "py/free2z/dj/apps/tuzis/test_subscription_recovery.py",
       "subsystem": "tuzis",
       "kind": "django-python",
-      "sha256": "ea5b69747fbedb46dc4dee66a9036da8b7e36a759a8a35b904d078ac6ae0e007",
+      "sha256": "9ab49091da9fec74b50e29029c100d09c83b692692b4f880faa1bf720f056940",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14943,52 +14943,52 @@
       "path": "py/free2z/dj/apps/tuzis/views.py",
       "subsystem": "tuzis",
       "kind": "django-python",
-      "sha256": "0f90c200fe6fbd417770655ec5b414a34e5bfe7b19a3dce3c1ed732e19be802a",
+      "sha256": "1c1605ebf0cba9845e2d613a224019241f9ce9ded05fac4f1fb47a62b878015f",
       "facts": [
         {
           "type": "declaration",
           "name": "Donate2Z",
-          "line": 1296
+          "line": 1303
         },
         {
           "type": "declaration",
           "name": "IdempotentDonate2Z",
-          "line": 1376
+          "line": 1383
         },
         {
           "type": "declaration",
           "name": "ConfirmedSubscribeView",
-          "line": 1574
+          "line": 1581
         },
         {
           "type": "declaration",
           "name": "SubscriptionStatusView",
-          "line": 1920
+          "line": 1928
         },
         {
           "type": "declaration",
           "name": "CreatorSubscribeView",
-          "line": 1961
+          "line": 1969
         },
         {
           "type": "declaration",
           "name": "SubscriptionIntentRecoveryView",
-          "line": 2680
+          "line": 2689
         },
         {
           "type": "declaration",
           "name": "MySubscribersListView",
-          "line": 2761
+          "line": 2770
         },
         {
           "type": "declaration",
           "name": "MySubscriptionsListView",
-          "line": 2786
+          "line": 2795
         },
         {
           "type": "declaration",
           "name": "MySubscriptionRenewalSummaryView",
-          "line": 2808
+          "line": 2817
         }
       ],
       "triage": {
