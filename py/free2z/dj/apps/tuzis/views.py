@@ -350,6 +350,13 @@ def _subscription_lock_retryable_response():
     )
 
 
+def _set_subscription_lock_timeout():
+    """Bound every lock wait in a membership settlement transaction."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL lock_timeout = %s", ["5s"])
+
+
 def _lock_subscription_intent(star, key, *, reject_abandoned=True):
     """Serialize settlement and recovery for one creator/key across payers.
 
@@ -362,8 +369,8 @@ def _lock_subscription_intent(star, key, *, reject_abandoned=True):
     """
     if not key or connection.vendor != "postgresql":
         return
+    _set_subscription_lock_timeout()
     with connection.cursor() as cursor:
-        cursor.execute("SET LOCAL lock_timeout = %s", ["5s"])
         cursor.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
             [f"subscription-intent:{star.pk}:{key}"],
@@ -1833,6 +1840,7 @@ class ConfirmedSubscribeView(APIView):
 
             try:
                 with transaction.atomic():
+                    _set_subscription_lock_timeout()
                     debounce_at = _recent_subscription_snapshot(fan, star)
                     if debounce_at is None:
                         ledger.lock_in_order(fan, star)
@@ -2326,6 +2334,7 @@ class CreatorSubscribeView(APIView):
                 # together, so the later stale-claim takeover in idempotency.claim
                 # cannot re-run a charge that already happened.
                 with transaction.atomic():
+                    _set_subscription_lock_timeout()
                     debounce_at = _recent_subscription_snapshot(fan, star)
                     if debounce_at is None:
                         ledger.lock_in_order(fan, star)
