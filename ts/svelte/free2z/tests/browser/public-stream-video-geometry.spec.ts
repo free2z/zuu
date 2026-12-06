@@ -1,4 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
+import { devSourceModuleLoader } from "./dev-source-module";
+
+const STORE_LOADER = devSourceModuleLoader(
+  "/src/lib/stores/liveStreamStore.ts",
+);
+
+test.beforeEach(async ({ page }) => {
+  // The provider host is replaced below; keep SDK rendering out of this
+  // application-layout test while allowing the real Svelte branch to mount.
+  await page.addInitScript(() => {
+    customElements.define("rtk-meeting", class extends HTMLElement {});
+  });
+});
 
 const VIEWER_URL = "/livefixture/broadcast";
 const VIEWPORTS = [
@@ -96,21 +109,32 @@ function expectHealthyAttachedFrame(
 }
 
 async function installRtkFaithfulMeeting(page: Page) {
+  // Wait until admission has failed and scheduled its retry, then mark the
+  // fixture connected. The real viewer cancels that retry on connection.
+  await expect(
+    page.getByText("Retrying connection...", { exact: true }),
+  ).toBeVisible();
+  await page.evaluate(async (storeLoader) => {
+    const { liveStreamStore } = await new Function(storeLoader)();
+    const emitter = { on() {}, off() {} };
+    const meeting = {
+      self: { id: "viewer", ...emitter },
+      participants: {
+        ...emitter,
+        joined: Object.assign(new Map(), emitter, { toArray: () => [] }),
+      },
+    };
+    liveStreamStore.init(meeting, "broadcast", false);
+    liveStreamStore.setConnectionStatus("connected");
+  }, STORE_LOADER);
+  await expect(page.locator("rtk-meeting")).toBeAttached();
   await page.locator("[data-public-meeting-frame]").evaluate((liveFrame) => {
-    // Detach the fixture from Svelte's keyed viewer block. Its expected failed
-    // join can continue updating the removed application tree without tearing
-    // down this media fixture between measurements.
-    const frame = liveFrame.cloneNode(false) as HTMLElement;
-    const renderedViewerSurface = liveFrame.firstElementChild;
-    if (!(renderedViewerSurface instanceof HTMLElement)) {
-      throw new Error("LiveStreamViewer surface was not rendered");
-    }
-    // Preserve the real Free2Z frame -> LiveStreamViewer flex chain. Only the
-    // provider-owned element is synthetic; detaching this cloned application
-    // chain keeps a failed mocked API join from removing it mid-measurement.
-    const viewerSurface = renderedViewerSurface.cloneNode(false) as HTMLElement;
-    frame.append(viewerSurface);
-    document.body.replaceChildren(frame);
+    // Clone the FULL rendered Free2Z chain, including LiveStreamViewer's
+    // screen-share layout and InlineRtkMeeting. Only the provider is synthetic.
+    // Detachment isolates the measurements from later application updates.
+    const frame = liveFrame.cloneNode(true) as HTMLElement;
+    const provider = frame.querySelector("rtk-meeting");
+    if (!provider) throw new Error("InlineRtkMeeting was not rendered");
 
     class RtkFaithfulMeeting extends HTMLElement {
       connectedCallback() {
@@ -189,7 +213,12 @@ async function installRtkFaithfulMeeting(page: Page) {
     }
     const meeting = document.createElement("rtk-faithful-meeting");
     meeting.setAttribute("mode", "fill");
-    viewerSurface.append(meeting);
+    // Keep the real host's scoped CSS classes and attributes.
+    for (const attribute of provider.attributes) {
+      meeting.setAttribute(attribute.name, attribute.value);
+    }
+    provider.replaceWith(meeting);
+    document.body.replaceChildren(frame);
   });
   await page.evaluate(async () => {
     await (window as any).__rtkGeometryState.playPromise;
@@ -216,12 +245,15 @@ async function geometry(page: Page) {
     const videoRect = pick("video");
     return {
       frame: (() => {
-        const rect =
-          meeting.parentElement!.parentElement!.getBoundingClientRect();
+        const rect = meeting
+          .closest("[data-public-meeting-frame]")!
+          .getBoundingClientRect();
         return { width: rect.width, height: rect.height };
       })(),
       viewerSurface: (() => {
-        const rect = meeting.parentElement!.getBoundingClientRect();
+        const rect = meeting
+          .closest("[data-public-meeting-frame]")!
+          .firstElementChild!.getBoundingClientRect();
         return { width: rect.width, height: rect.height };
       })(),
       meeting: (() => {
