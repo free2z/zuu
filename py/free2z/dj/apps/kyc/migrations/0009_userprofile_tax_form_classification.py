@@ -6,6 +6,6 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name='userprofile', name='tax_form_classification',
-            field=models.CharField(blank=True, default='', max_length=16),
+            field=models.CharField(blank=True, default='', db_default='', max_length=16),
         ),
     ]

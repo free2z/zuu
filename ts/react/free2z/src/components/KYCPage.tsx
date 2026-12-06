@@ -11,6 +11,7 @@ import { useTransitionNavigate } from '../hooks/useTransitionNavigate';
 import KYCElectronicSignature from './KYCElectronicSignature';
 import KYCLivePhotoCapture from './KYCLivePhotoCapture';
 import axios from 'axios';
+import { taxFormPrecondition, refreshAfterTaxConflict } from './kycContract';
 import { Helmet } from 'react-helmet-async';
 
 
@@ -18,12 +19,14 @@ export type KYCState = {
     activeStep: number;
     is_us: boolean | null;
     is_individual: boolean | null;
-    // tax_form_file: File | null;
+    tax_form_version: number | null;
     tax_form_file_url: string | null;
     uploading: boolean;
 };
 
 export type KYCAction =
+    | { type: 'SET_TAX_FORM_VERSION'; payload: number }
+    | { type: 'REFRESH_TAX_PROFILE'; payload: { is_us: boolean | null; is_individual: boolean | null; tax_form_version: number } }
     | { type: 'NEXT_STEP' }
     | { type: 'PREVIOUS_STEP' }
     | { type: 'SET_IS_US'; payload: boolean | null }
@@ -37,13 +40,17 @@ const initialState = {
     activeStep: 0,
     is_us: null,
     is_individual: null,
-    // tax_form_file: null,
+    tax_form_version: null,
     tax_form_file_url: null,
     uploading: false,
 };
 
 function kycReducer(state: KYCState, action: KYCAction): KYCState {
     switch (action.type) {
+        case 'SET_TAX_FORM_VERSION':
+            return { ...state, tax_form_version: action.payload };
+        case 'REFRESH_TAX_PROFILE':
+            return { ...state, ...action.payload, activeStep: 1, tax_form_file_url: null, uploading: false };
         case 'NEXT_STEP':
             return { ...state, activeStep: state.activeStep + 1 };
         case 'PREVIOUS_STEP':
@@ -212,14 +219,14 @@ export default function KYCPage() {
                                     onClick={() => {
                                         // dispatch({ type: 'NEXT_STEP' })
                                         // POST and set status
-                                        axios.post('/api/kyc/change-status').then((res) => {
+                                        axios.post('/api/kyc/change-status', taxFormPrecondition(state)).then((res) => {
                                             navigate('/profile')
-                                        }).catch(() => {
-                                            // console.error(err);
+                                        }).catch(async (error) => {
+                                            await refreshAfterTaxConflict(error, dispatch);
                                             setSnackbar({
                                                 open: true,
                                                 severity: 'error',
-                                                message: 'Error changing status. Please try again.',
+                                                message: 'Unable to submit. Review the current tax form and try again.',
                                                 duration: null,
                                             })
                                         })

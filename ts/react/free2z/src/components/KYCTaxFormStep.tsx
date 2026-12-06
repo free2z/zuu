@@ -1,6 +1,7 @@
 import React from 'react';
 import { useMutation, useQuery } from 'react-query';
 import axios from 'axios';
+import { taxFormPrecondition, refreshAfterTaxConflict } from './kycContract';
 import { Button, Container, Box, CircularProgress } from '@mui/material';
 import { KYCAction, KYCState } from './KYCPage';
 
@@ -42,7 +43,10 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
 
     const uploadMutation = useMutation((file: File) => {
         const formData = new FormData();
+        const expected = taxFormPrecondition(state);
         formData.append('file', file);
+        formData.append('tax_form_version', String(expected.tax_form_version));
+        formData.append('tax_form_classification', expected.tax_form_classification);
         return axios.post('/api/kyc/upload-tax-form', formData, {
             onUploadProgress: (progressEvent) => {
                 const progress = Math.round((progressEvent.loaded * 100) / progressEvent.total);
@@ -51,17 +55,19 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
         });
     }, {
         onSuccess: (res) => {
+            dispatch({ type: 'SET_TAX_FORM_VERSION', payload: res.data.tax_form_version });
             dispatch({ type: 'SET_UPLOADING', payload: false });
             dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: res.data.file_url });
             setUploadProgress(0);
         },
-        onError: (error: any) => {
+        onError: async (error: any) => {
+            await refreshAfterTaxConflict(error, dispatch);
             console.error('Error uploading file:', error);
             dispatch({ type: 'SET_UPLOADING', payload: false });
             setSnackbar({
                 open: true,
                 severity: 'error',
-                message: error?.data?.message || 'Error uploading file. Please try again.',
+                message: error?.response?.data?.message || 'Error uploading file. Please try again.',
                 duration: null,
             });
             setUploadProgress(0);

@@ -49,6 +49,7 @@
     resumeStepIndex,
     stepCompletion,
     toServerState,
+    taxFormPrecondition,
   } from "$lib/kyc/state.js";
   import {
     IDENTITY_PHOTO_ACCEPT,
@@ -64,6 +65,8 @@
     changeApplicationStatus,
     deleteTaxForm,
     fetchIdentityDocuments,
+    fetchProfile,
+    fetchSignature,
     fetchTaxFormFile,
     saveBasicInfo,
     saveSignature,
@@ -210,9 +213,17 @@
         applicationStatus:
           profile?.application_status ?? state.applicationStatus,
         hasTaxForm: Boolean(taxFormFile?.file),
+        taxFormVersion: profile.tax_form_version,
+        signature:
+          profile.tax_form_version === state.taxFormVersion
+            ? state.signature
+            : "",
       };
+      signatureDraft = state.signature;
+      signatureConsent = Boolean(state.signature);
       await goToStep(activeStep + 1);
     } catch (err) {
+      await refreshAfterConflict(err);
       pageError = describeError(
         err,
         "dashboard.kyc.errors.saveFailed",
@@ -238,11 +249,16 @@
     busy = true;
     pageError = "";
     try {
-      const result = await uploadTaxForm(file);
+      const result = await uploadTaxForm(file, taxFormPrecondition(state));
       taxFormUrl = result?.file_url ?? null;
-      state = { ...state, hasTaxForm: true };
-      await invalidateSignature();
+      state = {
+        ...state,
+        hasTaxForm: true,
+        taxFormVersion: result.tax_form_version,
+      };
+      invalidateSignature();
     } catch (err) {
+      await refreshAfterConflict(err);
       pageError = describeError(
         err,
         "dashboard.kyc.errors.uploadFailed",
@@ -261,8 +277,9 @@
       await deleteTaxForm();
       taxFormUrl = null;
       state = { ...state, hasTaxForm: false };
-      await invalidateSignature();
+      invalidateSignature();
     } catch (err) {
+      await refreshAfterConflict(err);
       pageError = describeError(
         err,
         "dashboard.kyc.errors.removeFailed",
@@ -273,33 +290,41 @@
     }
   }
 
-  /**
-   * Drop a signature that no longer belongs to the document it signed.
-   *
-   * `tax_form_signature` lives on the profile, not on the tax form, so
-   * replacing or deleting the PDF leaves the old typed name attached to a
-   * document nobody signed. An electronic signature that outlives its document
-   * is not a signature, and on this surface that is a tax-compliance problem
-   * rather than a UI wrinkle — so clear it server-side and send the applicant
-   * back through the signature step.
-   *
-   * A no-op when nothing has been signed yet, which is the common path.
-   */
-  async function invalidateSignature() {
-    if (!state.signature.trim()) return;
+  // Upload clears the server signature atomically. After deletion the server
+  // refuses signing or submission without a file; clear the local draft too.
+  function invalidateSignature() {
+    state = { ...state, signature: "" };
+    signatureDraft = "";
+    signatureConsent = false;
+    consentAccepted = false;
+  }
+
+  /** @param {unknown} err */
+  async function refreshAfterConflict(err) {
+    if (!(err instanceof KycRequestError) || err.status !== 409) return;
+    // Do not retry a signature or upload against a version the applicant has
+    // not reviewed. Return to the refreshed tax form for an explicit action.
     try {
-      await saveSignature("");
-      state = { ...state, signature: "" };
-      signatureDraft = "";
+      const profile = await fetchProfile();
+      const taxFormFile = await fetchTaxFormFile();
+      state = {
+        ...state,
+        isUs: profile.is_us ?? null,
+        isIndividual: profile.is_individual ?? null,
+        applicationStatus: profile.application_status,
+        taxFormVersion: profile.tax_form_version,
+        signature: (await fetchSignature()).tax_form_signature ?? "",
+        hasTaxForm: Boolean(taxFormFile?.file),
+      };
+      taxFormUrl = taxFormFile?.file ?? null;
+      signatureDraft = state.signature;
       signatureConsent = false;
-    } catch (err) {
-      // Do not swallow this: leaving the stale signature in place while the
-      // UI shows a new document is exactly the state we are trying to avoid.
-      pageError = describeError(
-        err,
-        "dashboard.kyc.errors.signatureResetFailed",
-        "Your form was saved, but we could not clear your old signature. Please sign again.",
+      consentAccepted = false;
+      await goToStep(
+        KYC_STEPS.indexOf(requiredTaxForm(state) ? "taxForm" : "basicInfo"),
       );
+    } catch {
+      // Keep the conflict visible if the refresh itself fails. Never retry.
     }
   }
 
@@ -307,13 +332,17 @@
     busy = true;
     pageError = "";
     try {
-      const result = await saveSignature(signatureDraft.trim());
+      const result = await saveSignature(
+        signatureDraft.trim(),
+        taxFormPrecondition(state),
+      );
       state = {
         ...state,
         signature: result?.tax_form_signature ?? signatureDraft.trim(),
       };
       await goToStep(activeStep + 1);
     } catch (err) {
+      await refreshAfterConflict(err);
       pageError = describeError(
         err,
         "dashboard.kyc.errors.saveFailed",
@@ -328,11 +357,12 @@
     busy = true;
     pageError = "";
     try {
-      await changeApplicationStatus();
+      await changeApplicationStatus(taxFormPrecondition(state));
       // The endpoint answers with a sentence, not a status. Set what the
       // transition means rather than parsing English out of the response.
       state = { ...state, applicationStatus: "PENDING" };
     } catch (err) {
+      await refreshAfterConflict(err);
       pageError = describeError(
         err,
         "dashboard.kyc.errors.submitFailed",
@@ -351,6 +381,7 @@
       state = { ...state, applicationStatus: "NEW" };
       await goToStep(resumeStepIndex({ ...state, applicationStatus: "NEW" }));
     } catch (err) {
+      await refreshAfterConflict(err);
       pageError = describeError(
         err,
         "dashboard.kyc.errors.reopenFailed",
