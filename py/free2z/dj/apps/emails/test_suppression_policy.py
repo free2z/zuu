@@ -552,7 +552,7 @@ send_password_reset_email(Email.objects.select_related("user").get(pk=int(__impo
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize('lock_kind', ['account', 'address'])
 def test_held_recovery_gate_is_bounded_and_reset_response_remains_generic(
-    creator_factory, api_client, mocker, lock_kind,
+    creator_factory, api_client, mocker, lock_kind, deliver_queued_resets,
 ):
     import time
     from rest_framework.test import APIClient
@@ -590,7 +590,10 @@ def test_held_recovery_gate_is_bounded_and_reset_response_remains_generic(
         unknown = APIClient().post('/api/emails/reset-password', {'email': 'unknown@example.com'}, format='json')
         assert response.status_code == unknown.status_code == 200
         assert response.content == unknown.content
-        assert all(call.args[0] is None for call in send.call_args_list)
+        from django.db import OperationalError
+        with pytest.raises(OperationalError):
+            deliver_queued_resets(raise_errors=True)
+        send.assert_not_called()
         assert not PasswordResetToken.objects.filter(email=address, used=False).exists()
     finally:
         release.set()
@@ -601,6 +604,7 @@ def test_held_recovery_gate_is_bounded_and_reset_response_remains_generic(
     mocker.stop(send)
     retry = APIClient().post('/api/emails/reset-password', {'email': address.email}, format='json')
     assert retry.status_code == 200
+    deliver_queued_resets()
     assert PasswordResetToken.objects.filter(email=address, used=False).exists()
 
 

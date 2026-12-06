@@ -738,6 +738,16 @@ class AccountRecoveryAnonRateThrottle(
     scope = 'anon-recovery'
 
 
+class PasswordResetRequestRateThrottle(AccountRecoveryAnonRateThrottle):
+    """Charge the recovery IP budget to signed-in and anonymous callers alike."""
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            'scope': self.scope,
+            'ident': self.get_ident(request),
+        }
+
+
 class LinkLandingAnonRateThrottle(PublicAnonRateThrottle):
     """One-shot landings from an email we sent: confirm and opt-out.
 
@@ -1383,6 +1393,7 @@ PASSWORD_LOGIN_THROTTLES = _public(PasswordLoginRateThrottle)
 
 #Forgot-password request + consume. Tight; nothing legitimate here bursts.
 ACCOUNT_RECOVERY_THROTTLES = _public(AccountRecoveryAnonRateThrottle)
+PASSWORD_RESET_REQUEST_THROTTLES = _public(PasswordResetRequestRateThrottle)
 
 #Email confirm / opt-out landings. Middling.
 LINK_LANDING_THROTTLES = _public(LinkLandingAnonRateThrottle)

@@ -62,7 +62,7 @@ from dj.free2z.throttling import (
     LINK_LANDING_THROTTLES, LOGIN_PATH_THROTTLES, OAUTH_STATE_THROTTLES,
     OAUTH_COMPLETION_THROTTLES,
     NATIVE_CHECKOUT_RETURN_THROTTLES, OIDC_AUTHORIZE_THROTTLES,
-    OIDC_TOKEN_THROTTLES, PASSWORD_LOGIN_THROTTLES,
+    OIDC_TOKEN_THROTTLES, PASSWORD_LOGIN_THROTTLES, PASSWORD_RESET_REQUEST_THROTTLES,
     POLLING_THROTTLES,
     THIRD_PARTY_OAUTH_THROTTLES,
     THROTTLE_FAIL_OPEN_EVENT,
@@ -96,6 +96,7 @@ ALL_PUBLIC_THROTTLE_LISTS = [
     LOGIN_PATH_THROTTLES,
     PASSWORD_LOGIN_THROTTLES,
     ACCOUNT_RECOVERY_THROTTLES,
+    PASSWORD_RESET_REQUEST_THROTTLES,
     LINK_LANDING_THROTTLES,
     NATIVE_CHECKOUT_RETURN_THROTTLES,
     THIRD_PARTY_OAUTH_THROTTLES,
@@ -1267,7 +1268,7 @@ def test_every_anonymous_reachable_view_has_an_explicit_anon_scope():
 # touches a throttle bucket either. A body marker only that view produces is
 # what proves the request was served, not merely "not throttled".
 SIGNUP_EMPTY = (406, b"ReCAPTCHA not supplied.")
-RESET_REQUESTED = (200, b"If that email is registered and confirmed")
+RESET_REQUESTED = (200, b"Password reset request received")
 CONFIRM_NO_TOKEN = (400, b"This link is incomplete")
 RESET_UNKNOWN_TOKEN = (400, b"Invalid token.")
 
