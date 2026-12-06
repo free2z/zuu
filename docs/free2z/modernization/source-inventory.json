@@ -3427,19 +3427,6 @@
       }
     },
     {
-      "path": "py/free2z/dj/apps/emails/conftest.py",
-      "subsystem": "emails",
-      "kind": "django-python",
-      "sha256": "58db61fd62d30850813530829586686a035548e5dfb97a348754e89fead651d5",
-      "facts": [],
-      "triage": {
-        "owner": "free2z",
-        "disposition": "work-remaining",
-        "evidence": "unreviewed-source",
-        "issue": ""
-      }
-    },
-    {
       "path": "py/free2z/dj/apps/emails/link_origin.py",
       "subsystem": "emails",
       "kind": "django-python",
@@ -3524,7 +3511,20 @@
       "path": "py/free2z/dj/apps/emails/recovery_worker.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "fd1122b616e39a81129952cf4b67348e4c8fdc714abba83452404765530d4875",
+      "sha256": "0e869b54a0c8ad41e459334e6200c7b3346b64ec84ea89fe57dac1a035c434f3",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/emails/reset_admission.py",
+      "subsystem": "emails",
+      "kind": "django-python",
+      "sha256": "58fc6f41800e626ea593ca62f646eb64cc15c83f19976781e0deee4d58430e6c",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3565,25 +3565,6 @@
       "kind": "django-python",
       "sha256": "61481b9e4f8753f3a61ed7358dad23f3112de87b7e5e2176842c52d4c647c24e",
       "facts": [],
-      "triage": {
-        "owner": "free2z",
-        "disposition": "work-remaining",
-        "evidence": "unreviewed-source",
-        "issue": ""
-      }
-    },
-    {
-      "path": "py/free2z/dj/apps/emails/tasks.py",
-      "subsystem": "emails",
-      "kind": "django-python",
-      "sha256": "c5e76d29f097fb6210f78be742c63ecb1e005882c74d236a91c55e8c8e7bd5c6",
-      "facts": [
-        {
-          "type": "declaration",
-          "name": "send_password_reset",
-          "line": 131
-        }
-      ],
       "triage": {
         "owner": "free2z",
         "disposition": "work-remaining",
@@ -3764,7 +3745,7 @@
       "path": "py/free2z/dj/apps/emails/test_link_origin.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "88cff8868b34d56f708b46c2af28b18c7b5026d36063d03654be47f0910e30cf",
+      "sha256": "8ffddd1dff8cc79be5b016717b2b733b0d5725bf8407a0548272f2de30abadb3",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3803,7 +3784,20 @@
       "path": "py/free2z/dj/apps/emails/test_recovery_status.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "d4b78d251102766e8934f4e1e39638e024d260fd9c5e1c6b87e7c5f4f8b9ca85",
+      "sha256": "7537444b19c701d97aeee035191ff4e32e0611371f8aec71fcc25e5915b1c9a3",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/emails/test_reset_admission.py",
+      "subsystem": "emails",
+      "kind": "django-python",
+      "sha256": "33a1a0849b8ac76ad91a29d806744596ee5fa6d7d4a20a47174594a08f54c89d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3816,14 +3810,8 @@
       "path": "py/free2z/dj/apps/emails/test_reset_enumeration.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "c0261f7c6e2d56b8ac7c840c2b6cecfc65086528cc81b78f3a0e2461a0e20d8a",
-      "facts": [
-        {
-          "type": "declaration",
-          "name": "probe",
-          "line": 337
-        }
-      ],
+      "sha256": "11f66dcf8a1c1d6c1b344f9c50062e3055d65da5bfa508233ff292b3dd43295e",
+      "facts": [],
       "triage": {
         "owner": "free2z",
         "disposition": "work-remaining",
@@ -3848,7 +3836,7 @@
       "path": "py/free2z/dj/apps/emails/test_sender_identity.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "3fa9d3cca5a00f9d9b6ddb884f7d351e8dd45a95dd310030bf3e5db332bc0029",
+      "sha256": "a9c31f5774ac13e17efa5964175a996c391bda9e542baa438b1457317a0a796f",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3861,7 +3849,7 @@
       "path": "py/free2z/dj/apps/emails/test_suppression_policy.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "3f9da61f4f53786ff66ba16ee9727fed49d34757d8f95249ec92bb1d1345e830",
+      "sha256": "8c676683e028eb0fc2ad86646ed18cd56004d1969d3c89e2d5f8d8f0d9c661e2",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3953,72 +3941,72 @@
       "path": "py/free2z/dj/apps/emails/views.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "b9df95aa28076365f20870284a85bd59528bbab1b4d9026d55736dca03999e1b",
+      "sha256": "fc7ee5a2f8a0a6391ff01b29c0834d4d1b516210989fb4bedfd0219b745153f9",
       "facts": [
         {
           "type": "declaration",
           "name": "PasswordIsSetView",
-          "line": 895
+          "line": 906
         },
         {
           "type": "declaration",
           "name": "RecoveryStatusView",
-          "line": 916
+          "line": 927
         },
         {
           "type": "declaration",
           "name": "ResendEmailView",
-          "line": 1186
+          "line": 1197
         },
         {
           "type": "declaration",
           "name": "AddEmailView",
-          "line": 1285
+          "line": 1296
         },
         {
           "type": "declaration",
           "name": "ConfirmEmailView",
-          "line": 1538
+          "line": 1549
         },
         {
           "type": "declaration",
           "name": "EmailStatusView",
-          "line": 1688
+          "line": 1699
         },
         {
           "type": "declaration",
           "name": "ToggleEmailPublicView",
-          "line": 1729
+          "line": 1740
         },
         {
           "type": "declaration",
           "name": "ToggleEmailNotificationsView",
-          "line": 1761
+          "line": 1772
         },
         {
           "type": "declaration",
           "name": "DeleteEmailView",
-          "line": 1792
+          "line": 1803
         },
         {
           "type": "declaration",
           "name": "OptOutEmailView",
-          "line": 1832
+          "line": 1843
         },
         {
           "type": "declaration",
           "name": "ChangePasswordView",
-          "line": 2079
+          "line": 2090
         },
         {
           "type": "declaration",
           "name": "RequestResetPasswordView",
-          "line": 2188
+          "line": 2199
         },
         {
           "type": "declaration",
           "name": "ResetPasswordAPIView",
-          "line": 2234
+          "line": 2322
         }
       ],
       "triage": {
@@ -8758,7 +8746,7 @@
       "path": "py/free2z/dj/apps/jobs/reclaim_policy.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "3abe3bce035cbb97760bb1b37a73254e7e723738bc4a399d9cfcb666bf163209",
+      "sha256": "8d9beea23a2d320c539d709f1edfe226a8d12014cf9e7e74d91458e87baa7a6f",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14392,7 +14380,7 @@
       "path": "py/free2z/dj/apps/test_throttling.py",
       "subsystem": "test_throttling.py",
       "kind": "django-python",
-      "sha256": "8072bc464c505f6e7bcb9afcb3239850fe06e8341823a14cf0bbbf712cc76bcb",
+      "sha256": "23b68af6e7cd672dff8b33e144da2f39fca41dacdaad13a5b163e736bdef094e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -17211,7 +17199,7 @@
       "path": "py/free2z/dj/free2z/prod_settings.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "17371f2fc4b61b63b9e728a7412ac2ba3182dcf7151226556440bc48a5435e81",
+      "sha256": "c305314e54409727200af359a710fe2e023832a0d917ae36e362188d011daeb6",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -17351,7 +17339,7 @@
       "path": "py/free2z/dj/free2z/settings.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "f3a8b647c96751e83a736a2bbeb3d48a6e322df9204512c07e4377355424ad7d",
+      "sha256": "c4cfb8083fd63f1d8f94ac1c310d74dc72361bc4cecf3307dfc05ccdc27b83f6",
       "facts": [],
       "triage": {
         "owner": "free2z",

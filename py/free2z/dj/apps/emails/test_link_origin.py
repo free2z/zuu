@@ -95,7 +95,7 @@ def _assert_no_hostile_origin(message):
 
 
 @pytest.mark.django_db
-def test_reset_link_ignores_a_hostile_host_header(deliver_queued_resets, confirmed_email):
+def test_reset_link_ignores_a_hostile_host_header(confirmed_email):
     client = APIClient()
 
     response = client.post(
@@ -104,7 +104,6 @@ def test_reset_link_ignores_a_hostile_host_header(deliver_queued_resets, confirm
         format="json",
         HTTP_HOST=HOSTILE_HOST,
     )
-    deliver_queued_resets()
 
     # The view is anti-enumeration: 200 regardless. What matters is the mail.
     assert response.status_code == 200, response.content
@@ -226,7 +225,7 @@ def test_system_check_is_silent_when_configured(settings):
 
 @pytest.mark.django_db
 def test_reset_send_fails_loudly_and_retracts_the_token(
-    deliver_queued_resets, settings, confirmed_email, caplog
+    settings, confirmed_email, caplog
 ):
     """A misconfigured origin must not mail a half-built link.
 
@@ -244,7 +243,6 @@ def test_reset_send_fails_loudly_and_retracts_the_token(
         format="json",
         HTTP_HOST=HOSTILE_HOST,
     )
-    deliver_queued_resets()
 
     assert response.status_code == 200, response.content
     assert mail.outbox == []

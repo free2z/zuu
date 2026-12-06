@@ -1271,7 +1271,7 @@ def test_every_anonymous_reachable_view_has_an_explicit_anon_scope():
 # touches a throttle bucket either. A body marker only that view produces is
 # what proves the request was served, not merely "not throttled".
 SIGNUP_EMPTY = (406, b"ReCAPTCHA not supplied.")
-RESET_REQUESTED = (200, b"Password reset request received")
+RESET_REQUESTED = (200, b"If that email is registered and confirmed")
 CONFIRM_NO_TOKEN = (400, b"This link is incomplete")
 RESET_UNKNOWN_TOKEN = (400, b"Invalid token.")
 

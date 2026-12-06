@@ -26,10 +26,6 @@ def main():
         if len(sys.argv) != 2 or not bind_parent(int(sys.argv[1])):
             return 23
         message, backend, timeout = pickle.load(sys.stdin.buffer)
-        # This process only invokes the mail provider. In a job worker it
-        # inherits the parent's role marker; Django setup must not configure
-        # a second worker or clear the parent's health/draining sentinels.
-        os.environ.pop('PROCRASTINATE_WORKER_POOL_SIZE', None)
         import django
         django.setup()
         from django.conf import settings

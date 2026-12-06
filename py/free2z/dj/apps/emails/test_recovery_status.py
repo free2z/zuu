@@ -434,7 +434,7 @@ def test_a_suppressed_unconfirmed_address_reads_as_pending_to_the_account(
 
 @pytest.mark.django_db
 def test_the_suppression_the_endpoint_reports_is_real(
-    deliver_queued_resets, api_client, creator_factory, settings
+    api_client, creator_factory, settings
 ):
     """Negative control for the flag above: prove the mail really is dropped.
 
@@ -451,7 +451,6 @@ def test_the_suppression_the_endpoint_reports_is_real(
         "/api/emails/reset-password", {"email": "gone@example.com"},
         format="json",
     )
-    deliver_queued_resets()
     assert len(mail.outbox) == 1, "control: a confirmed address gets mail"
 
     OptOutEmail.objects.create(email="gone@example.com")
@@ -460,7 +459,6 @@ def test_the_suppression_the_endpoint_reports_is_real(
         "/api/emails/reset-password", {"email": "gone@example.com"},
         format="json",
     )
-    deliver_queued_resets()
 
     # The generic 200 is unchanged -- that is the anti-enumeration contract --
     # and nothing was sent. Exactly the silence  is about.
@@ -568,7 +566,7 @@ def test_it_never_returns_the_address_itself(api_client, creator_factory):
 
 
 @pytest.mark.django_db
-def test_the_generic_reset_200_is_untouched(deliver_queued_resets, api_client, creator_factory, caplog):
+def test_the_generic_reset_200_is_untouched(api_client, creator_factory, caplog):
     """ must not become the PR that weakened the thing it complained about."""
     user = creator_factory()
     _make_email(user, "known@example.com", confirmed=True)
@@ -577,12 +575,10 @@ def test_the_generic_reset_200_is_untouched(deliver_queued_resets, api_client, c
         "/api/emails/reset-password", {"email": "known@example.com"},
         format="json",
     )
-    deliver_queued_resets()
     unknown = api_client.post(
         "/api/emails/reset-password", {"email": "nobody@example.com"},
         format="json",
     )
-    deliver_queued_resets()
 
     assert known.status_code == unknown.status_code == 200
     assert known.json() == unknown.json()
@@ -595,7 +591,7 @@ def test_the_generic_reset_200_is_untouched(deliver_queued_resets, api_client, c
 
 @pytest.mark.django_db
 def test_reset_attempt_metric_excludes_unconfirmed_and_opted_out_addresses(
-    deliver_queued_resets, api_client, creator_factory, caplog,
+    api_client, creator_factory, caplog,
 ):
     unconfirmed_user = creator_factory()
     _make_email(unconfirmed_user, "pending@example.com", confirmed=False)
@@ -607,12 +603,10 @@ def test_reset_attempt_metric_excludes_unconfirmed_and_opted_out_addresses(
         "/api/emails/reset-password", {"email": "pending@example.com"},
         format="json",
     )
-    deliver_queued_resets()
     suppressed = api_client.post(
         "/api/emails/reset-password", {"email": "suppressed@example.com"},
         format="json",
     )
-    deliver_queued_resets()
 
     assert pending.status_code == suppressed.status_code == 200
     assert pending.json() == suppressed.json()
@@ -624,7 +618,7 @@ def test_reset_attempt_metric_excludes_unconfirmed_and_opted_out_addresses(
 
 @pytest.mark.django_db
 def test_a_mail_backend_returning_zero_is_not_counted_as_sent(
-    deliver_queued_resets, api_client, creator_factory, mocker, caplog,
+    api_client, creator_factory, mocker, caplog,
 ):
     user = creator_factory()
     _make_email(user, "known@example.com", confirmed=True)
@@ -637,7 +631,6 @@ def test_a_mail_backend_returning_zero_is_not_counted_as_sent(
         "/api/emails/reset-password", {"email": "known@example.com"},
         format="json",
     )
-    deliver_queued_resets()
 
     assert response.status_code == 200  # enumeration-safe response stays generic
     assert "password_reset_delivery_attempt" in caplog.text
@@ -653,7 +646,7 @@ def test_a_mail_backend_returning_zero_is_not_counted_as_sent(
 
 
 @pytest.mark.django_db
-def test_the_whole_flow(deliver_queued_resets, api_client, creator_factory, settings, recent_login):
+def test_the_whole_flow(api_client, creator_factory, settings, recent_login):
     """No password, no email -> can_recover, with a real reset mail at the end.
 
     Every step uses an endpoint that already existed before. That is the
@@ -718,7 +711,6 @@ def test_the_whole_flow(deliver_queued_resets, api_client, creator_factory, sett
         "/api/emails/reset-password", {"email": "rescue@example.com"},
         format="json",
     )
-    deliver_queued_resets()
     assert reset.status_code == 200
     assert len(mail.outbox) == 1
     assert mail.outbox[0].to == ["rescue@example.com"]

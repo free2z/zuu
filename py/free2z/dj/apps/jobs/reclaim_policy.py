@@ -129,12 +129,6 @@ class TaskPolicy:
 #names its source so the next person can re-check it rather than trust
 #it.
 TASK_POLICIES: dict[str, TaskPolicy] = {
-    'emails.send_password_reset': TaskPolicy(
-        NEVER,
-        'password-reset mail uses the bounded recovery provider process and '
-        'retry=False; a timeout or crash may follow provider acceptance, so '
-        'automatic replay must never send a duplicate.',
-    ),
     # -- never reclaimed: an application-level claim or lease ---------------
     'exports.export_publication': TaskPolicy(
         NEVER,

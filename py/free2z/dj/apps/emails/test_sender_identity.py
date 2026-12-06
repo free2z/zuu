@@ -85,7 +85,7 @@ def test_address_confirmation_is_sent_from_the_configured_sender(
 
 
 @pytest.mark.django_db
-def test_password_reset_is_sent_from_the_configured_sender(deliver_queued_resets, confirmed_email):
+def test_password_reset_is_sent_from_the_configured_sender(confirmed_email):
     client = APIClient()
 
     response = client.post(
@@ -93,7 +93,6 @@ def test_password_reset_is_sent_from_the_configured_sender(deliver_queued_resets
         {"email": confirmed_email.email},
         format="json",
     )
-    deliver_queued_resets()
 
     # Anti-enumeration: 200 regardless. What matters is the message.
     assert response.status_code == 200, response.content
@@ -125,7 +124,7 @@ def test_chat_request_mail_is_sent_from_the_configured_sender(
 
 
 @pytest.mark.django_db
-def test_password_reset_still_carries_no_list_unsubscribe(deliver_queued_resets, confirmed_email):
+def test_password_reset_still_carries_no_list_unsubscribe(confirmed_email):
     """Unsubscribing deletes the address row, which cascades the reset token.
 
     A client-rendered one-click Unsubscribe button next to a password-reset
@@ -140,7 +139,6 @@ def test_password_reset_still_carries_no_list_unsubscribe(deliver_queued_resets,
         {"email": confirmed_email.email},
         format="json",
     )
-    deliver_queued_resets()
 
     assert len(mail.outbox) == 1
     headers = mail.outbox[0].extra_headers or {}
