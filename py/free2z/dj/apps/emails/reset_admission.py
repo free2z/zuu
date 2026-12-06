@@ -63,11 +63,14 @@ def reset_deadline(seconds, *, close_database=False):
         or not hasattr(signal, "setitimer")
         or not hasattr(signal, "SIGALRM")
         or not hasattr(signal, "ITIMER_REAL")
+        or not hasattr(signal, "pthread_sigmask")
     ):
         raise ResetAdmissionUnavailable
     previous_handler = signal.getsignal(signal.SIGALRM)
     previous_timer = signal.getitimer(signal.ITIMER_REAL)
-    if previous_handler != signal.SIG_DFL or previous_timer[0] > 0:
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+    if (previous_handler != signal.SIG_DFL or previous_timer[0] > 0
+            or signal.SIGALRM in blocked):
         raise ResetAdmissionUnavailable
 
     def expired(_signum, _frame):
@@ -92,7 +95,7 @@ def reset_deadline(seconds, *, close_database=False):
 
 @contextmanager
 def provider_call_boundary():
-    """Keep the ownership gate until subprocess.run kills and reaps its child."""
+    """Keep the ownership gate until the provider child is killed and reaped."""
     previous = _PROVIDER_CALL_ACTIVE.get()
     try:
         try:
@@ -105,7 +108,7 @@ def provider_call_boundary():
         # so restoring the marker here cannot strand a future request in it.
         _PROVIDER_CALL_ACTIVE.set(previous)
         try:
-            # subprocess.run has finished its BaseException cleanup before
+            # The invocation has finished its BaseException cleanup before
             # this boundary unwinds. Close before Django's atomic __exit__,
             # preserving both authorization ordering and bounded rollback.
             if connection.connection is not None:

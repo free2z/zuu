@@ -530,11 +530,12 @@ def _recovery_send_gate(email_instance, *, password=None, epoch=None, reset_toke
 def _bounded_recovery_send(email):
     """Run the provider in a killable process while the caller holds the gate.
 
-    On deadline subprocess.run kills and reaps the worker before returning. A
+    On deadline the parent kills and reaps the worker before returning. A
     timeout or crash is ambiguous: the provider may already have accepted the
     message, so the caller must keep its issuance and quota claim.
     """
     from .reset_admission import provider_call_boundary
+    import signal
 
     if email is not None:
         _recovery_provider_started.set(True)
@@ -542,18 +543,33 @@ def _bounded_recovery_send(email):
     worker_started = time.monotonic()
     try:
         with provider_call_boundary():
-            result = subprocess.run(
-                [sys.executable, '-m', 'dj.apps.emails.recovery_worker', str(os.getpid())],
-                input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=settings.EMAIL_SEND_TIMEOUT_SECONDS, check=False,
-            )
+            # Popen construction can spawn a child before returning its handle.
+            # Defer this alarm only across construction; unmask inside the
+            # established cleanup region so a pending deadline cannot orphan it.
+            previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+            try:
+                child = subprocess.Popen(
+                    [sys.executable, '-m', 'dj.apps.emails.recovery_worker', str(os.getpid())],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                with child:
+                    try:
+                        signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+                        child.communicate(input=payload, timeout=settings.EMAIL_SEND_TIMEOUT_SECONDS)
+                    except BaseException:
+                        child.kill()
+                        child.wait()
+                        raise
+                returncode = child.returncode
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
     except subprocess.TimeoutExpired:
         raise TimeoutError('recovery mail provider outcome unknown') from None
     finally:
         _recovery_worker_elapsed.set(
             _recovery_worker_elapsed.get() + time.monotonic() - worker_started
         )
-    if result.returncode == 0:
+    if returncode == 0:
         # The local-memory backend lives in the child; mirror its accepted
         # message for Django's documented in-process development/test outbox.
         if email is not None and settings.EMAIL_BACKEND == 'django.core.mail.backends.locmem.EmailBackend':
@@ -562,7 +578,7 @@ def _bounded_recovery_send(email):
                 mail.outbox = []
             mail.outbox.append(email)
         return 1
-    if result.returncode in (20, 21):
+    if returncode in (20, 21):
         raise RuntimeError('recovery mail provider refused the message')
     raise TimeoutError('recovery mail provider outcome unknown')
 

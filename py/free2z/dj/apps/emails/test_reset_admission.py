@@ -102,6 +102,12 @@ def test_unsupported_thread_and_existing_alarm_fail_closed():
         assert signal.getsignal(signal.SIGALRM) is handler
     finally:
         signal.signal(signal.SIGALRM, previous)
+    old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+    try:
+        with pytest.raises(admission.ResetAdmissionUnavailable):
+            admission.acquire_reset_request()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
 
 
 def test_deadline_during_provider_marker_cleanup_still_closes_database(mocker):
@@ -267,6 +273,49 @@ def test_outer_deadline_kills_provider_and_retains_ambiguous_issuance(api_client
     assert admission._PROVIDER_CALL_ACTIVE.get() is False
     time.sleep(3.5)
     assert not finished.exists(), 'provider continued after the outer deadline'
+
+
+@pytest.mark.django_db(transaction=True)
+def test_pending_deadline_after_actual_spawn_kills_and_reaps_mail_child(api_client, mocker):
+    original = views.subprocess.Popen._execute_child
+    children = []
+    def slow_return(instance, *args, **kwargs):
+        original(instance, *args, **kwargs)
+        children.append(instance.pid)
+        time.sleep(.2)
+    mocker.patch.object(views.subprocess.Popen, '_execute_child', slow_return)
+    mocker.patch.object(admission, 'RESET_REQUEST_SECONDS', .1)
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+    before = time.monotonic()
+    assert api_client.post(URL, {'email': 'missing@example.com'}, format='json').status_code == 200
+    assert time.monotonic() - before < 1
+    assert len(children) == 1
+    with pytest.raises(ChildProcessError):
+        os.waitpid(children[0], os.WNOHANG)
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == mask
+    assert admission._PROVIDER_CALL_ACTIVE.get() is False
+
+
+class AlarmMaskBackend:
+    def __init__(self, **kwargs):
+        pass
+
+    def send_messages(self, messages):
+        from pathlib import Path
+        assert signal.SIGALRM not in signal.pthread_sigmask(signal.SIG_BLOCK, set())
+        Path(os.environ['RESET_ALARM_MASK_MARKER']).write_text('unmasked')
+        return len(messages)
+
+
+def test_actual_provider_child_restores_its_alarm_mask(settings, monkeypatch, tmp_path):
+    from django.core.mail import EmailMessage
+    settings.EMAIL_BACKEND = 'dj.apps.emails.test_reset_admission.AlarmMaskBackend'
+    settings.EMAIL_SEND_TIMEOUT_SECONDS = 3
+    marker = tmp_path / 'alarm-mask'
+    monkeypatch.setenv('RESET_ALARM_MASK_MARKER', str(marker))
+    message = EmailMessage('fixture', 'fixture', to=['fixture@example.com'])
+    assert views._bounded_recovery_send(message) == 1
+    assert marker.read_text() == 'unmasked'
 
 
 @pytest.mark.django_db
