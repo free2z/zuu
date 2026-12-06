@@ -3524,7 +3524,7 @@
       "path": "py/free2z/dj/apps/emails/reset_admission.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "58fc6f41800e626ea593ca62f646eb64cc15c83f19976781e0deee4d58430e6c",
+      "sha256": "343764f5d289c3f3dd5540a6a99aed7dea537fa769ca412a7fbd2e2c10af9c6b",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3797,7 +3797,7 @@
       "path": "py/free2z/dj/apps/emails/test_reset_admission.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "17e9453e90b7e02e909ebbd2d91a6390502fbd828236869f9bce46327171f1a3",
+      "sha256": "27d471668835ef4f14e92adc46189fa4a4fd4c45719bc2eaf414adbf146189ff",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3941,72 +3941,72 @@
       "path": "py/free2z/dj/apps/emails/views.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "fc7ee5a2f8a0a6391ff01b29c0834d4d1b516210989fb4bedfd0219b745153f9",
+      "sha256": "b4442e9a8f1684e73c9d558120c2106e194f0b95f0f4bbf3a5d89728d5711306",
       "facts": [
         {
           "type": "declaration",
           "name": "PasswordIsSetView",
-          "line": 906
+          "line": 909
         },
         {
           "type": "declaration",
           "name": "RecoveryStatusView",
-          "line": 927
+          "line": 930
         },
         {
           "type": "declaration",
           "name": "ResendEmailView",
-          "line": 1197
+          "line": 1200
         },
         {
           "type": "declaration",
           "name": "AddEmailView",
-          "line": 1296
+          "line": 1299
         },
         {
           "type": "declaration",
           "name": "ConfirmEmailView",
-          "line": 1549
+          "line": 1552
         },
         {
           "type": "declaration",
           "name": "EmailStatusView",
-          "line": 1699
+          "line": 1702
         },
         {
           "type": "declaration",
           "name": "ToggleEmailPublicView",
-          "line": 1740
+          "line": 1743
         },
         {
           "type": "declaration",
           "name": "ToggleEmailNotificationsView",
-          "line": 1772
+          "line": 1775
         },
         {
           "type": "declaration",
           "name": "DeleteEmailView",
-          "line": 1803
+          "line": 1806
         },
         {
           "type": "declaration",
           "name": "OptOutEmailView",
-          "line": 1843
+          "line": 1846
         },
         {
           "type": "declaration",
           "name": "ChangePasswordView",
-          "line": 2090
+          "line": 2093
         },
         {
           "type": "declaration",
           "name": "RequestResetPasswordView",
-          "line": 2199
+          "line": 2202
         },
         {
           "type": "declaration",
           "name": "ResetPasswordAPIView",
-          "line": 2322
+          "line": 2325
         }
       ],
       "triage": {

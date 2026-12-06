@@ -534,16 +534,19 @@ def _bounded_recovery_send(email):
     timeout or crash is ambiguous: the provider may already have accepted the
     message, so the caller must keep its issuance and quota claim.
     """
+    from .reset_admission import provider_call_boundary
+
     if email is not None:
         _recovery_provider_started.set(True)
     payload = pickle.dumps((email, settings.EMAIL_BACKEND, settings.EMAIL_SEND_TIMEOUT_SECONDS))
     worker_started = time.monotonic()
     try:
-        result = subprocess.run(
-            [sys.executable, '-m', 'dj.apps.emails.recovery_worker', str(os.getpid())],
-            input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=settings.EMAIL_SEND_TIMEOUT_SECONDS, check=False,
-        )
+        with provider_call_boundary():
+            result = subprocess.run(
+                [sys.executable, '-m', 'dj.apps.emails.recovery_worker', str(os.getpid())],
+                input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=settings.EMAIL_SEND_TIMEOUT_SECONDS, check=False,
+            )
     except subprocess.TimeoutExpired:
         raise TimeoutError('recovery mail provider outcome unknown') from None
     finally:

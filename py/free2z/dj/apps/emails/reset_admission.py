@@ -7,6 +7,7 @@ Production requires shared Redis and a synchronous main-thread request worker.
 """
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import logging
 import secrets
@@ -25,6 +26,7 @@ RESET_REQUEST_SECONDS = 45
 RESET_LEASE_SECONDS = 90
 RESET_CACHE_SECONDS = 2
 _LOCAL_LOCK = threading.Lock()
+_PROVIDER_CALL_ACTIVE = ContextVar('password_reset_provider_call_active', default=False)
 _RELEASE_SCRIPT = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then
     return redis.call('DEL', KEYS[1])
@@ -70,7 +72,8 @@ def reset_deadline(seconds, *, close_database=False):
 
     def expired(_signum, _frame):
         try:
-            if close_database and connection.connection is not None:
+            if (close_database and not _PROVIDER_CALL_ACTIVE.get()
+                    and connection.connection is not None):
                 # PQfinish closes the socket without waiting for a ROLLBACK.
                 # Django marks an active atomic block closed_in_transaction,
                 # so its __exit__ cannot wait for a network rollback.
@@ -85,6 +88,30 @@ def reset_deadline(seconds, *, close_database=False):
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous_handler)
+
+
+@contextmanager
+def provider_call_boundary():
+    """Keep the ownership gate until subprocess.run kills and reaps its child."""
+    previous = _PROVIDER_CALL_ACTIVE.get()
+    try:
+        try:
+            _PROVIDER_CALL_ACTIVE.set(True)
+            yield
+        finally:
+            _PROVIDER_CALL_ACTIVE.set(previous)
+    except ResetRequestDeadline:
+        # Also covers an alarm during the inner finally. The alarm is one-shot,
+        # so restoring the marker here cannot strand a future request in it.
+        _PROVIDER_CALL_ACTIVE.set(previous)
+        try:
+            # subprocess.run has finished its BaseException cleanup before
+            # this boundary unwinds. Close before Django's atomic __exit__,
+            # preserving both authorization ordering and bounded rollback.
+            if connection.connection is not None:
+                connection.close()
+        finally:
+            raise ResetRequestDeadline
 
 
 def _store():

@@ -192,6 +192,8 @@ def test_provider_observes_committed_issuance(api_client, creator_factory, mocke
 
 @pytest.mark.django_db(transaction=True)
 def test_outer_deadline_kills_provider_and_retains_ambiguous_issuance(api_client, creator_factory, settings, monkeypatch, mocker, tmp_path):
+    import psycopg
+    from psycopg import sql
     settings.EMAIL_SEND_TIMEOUT_SECONDS = 30
     settings.EMAIL_BACKEND = 'dj.apps.emails.test_suppression_policy.DelayedProviderBackend'
     started, finished = tmp_path / 'started', tmp_path / 'finished'
@@ -207,6 +209,23 @@ def test_outer_deadline_kills_provider_and_retains_ambiguous_issuance(api_client
         child_pids.append(child.pid)
         return child
     mocker.patch.object(views.subprocess, 'Popen', side_effect=spawn)
+    close = connection.close
+    close_observations = []
+    lock_query = sql.SQL('SELECT id FROM {} WHERE id=%s FOR UPDATE NOWAIT').format(
+        sql.Identifier(email.user._meta.db_table))
+    params = connection.get_connection_params()
+    def close_after_reap():
+        assert len(child_pids) == 1
+        with pytest.raises(ChildProcessError):
+            os.waitpid(child_pids[0], os.WNOHANG)
+        # The authorization gate is held even after child death, right up
+        # until the timeout cleanup explicitly closes the Django connection.
+        with psycopg.connect(**params) as observer:
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                observer.execute(lock_query, [email.user_id])
+        close_observations.append('reaped-before-gate-release')
+        close()
+    mocker.patch.object(connection, 'close', side_effect=close_after_reap)
     before = time.monotonic()
     response = api_client.post(URL, {'email': email.email}, format='json')
     assert response.status_code == 200
@@ -218,6 +237,10 @@ def test_outer_deadline_kills_provider_and_retains_ambiguous_issuance(api_client
     assert len(child_pids) == 1
     with pytest.raises(ChildProcessError):
         os.waitpid(child_pids[0], os.WNOHANG)
+    assert close_observations == ['reaped-before-gate-release']
+    with psycopg.connect(**params) as observer:
+        observer.execute(lock_query, [email.user_id])
+    assert admission._PROVIDER_CALL_ACTIVE.get() is False
     time.sleep(3.5)
     assert not finished.exists(), 'provider continued after the outer deadline'
 
