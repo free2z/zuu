@@ -160,7 +160,7 @@ def test_requests_store_only_bound_identifiers_and_never_start_provider(api_clie
 
 @pytest.mark.django_db
 def test_full_admission_is_identical_for_known_and_unknown(api_client, creator_factory, monkeypatch):
-    monkeypatch.setattr(tasks, 'RESET_MAX_ACTIVE_JOBS', 1)
+    monkeypatch.setattr(tasks, 'RESET_MAX_UNEXPIRED_REQUESTS', 1)
     _make_email(creator_factory(), 'known@example.com', confirmed=True)
     assert api_client.post('/api/emails/reset-password', {'email': 'first@example.com'}, format='json').status_code == 200
     replies = [api_client.post('/api/emails/reset-password', {'email': address}, format='json')
@@ -168,8 +168,8 @@ def test_full_admission_is_identical_for_known_and_unknown(api_client, creator_f
     assert [response.status_code for response in replies] == [503, 503]
     assert replies[0].content == replies[1].content
     assert replies[0]['Retry-After'] == '5'
-    # An already-accepted duplicate remains acknowledged even at capacity.
-    assert api_client.post('/api/emails/reset-password', {'email': 'first@example.com'}, format='json').status_code == 200
+    # Capacity is checked before recipient-specific duplicate handling.
+    assert api_client.post('/api/emails/reset-password', {'email': 'first@example.com'}, format='json').status_code == 503
 
 
 @pytest.mark.django_db
@@ -195,7 +195,11 @@ def test_worker_never_sends_a_stale_or_ineligible_request(state, creator_factory
     elif state == 'key':
         settings.SECRET_KEY = 'rotated-test-key'
     provider = mocker.patch('dj.apps.emails.views._bounded_recovery_send')
-    tasks.send_password_reset(**args)
+    if state == 'expired':
+        with pytest.raises(tasks.ResetRequestExpired):
+            tasks.send_password_reset(**args)
+    else:
+        tasks.send_password_reset(**args)
     provider.assert_not_called()
 
 
@@ -234,12 +238,13 @@ def test_signed_in_and_anonymous_requests_share_ip_budget(api_client, creator_fa
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize('held_resource', ['admission', 'enqueue'])
-def test_busy_admission_does_not_wait_for_another_request(api_client, held_resource):
+def test_busy_admission_does_not_wait_for_another_request(api_client, held_resource, monkeypatch):
     import threading
     import time
     from django.db import connections, transaction
     held, release = threading.Event(), threading.Event()
     errors = []
+    monkeypatch.setattr(tasks.secrets, 'token_hex', lambda size: 'fixed-request')
 
     def hold():
         try:
@@ -249,7 +254,7 @@ def test_busy_admission_does_not_wait_for_another_request(api_client, held_resou
                 else:
                     # An independent producer holds an uncommitted queue insert.
                     # Our admission lock is free; timeout must cover defer itself.
-                    key = f"password-reset:{tasks.address_digest('waiting@example.com')}"
+                    key = f"password-reset:{tasks.address_digest('waiting@example.com')}:fixed-request"
                     tasks.send_password_reset.configure(lock=key, queueing_lock=key).defer(
                         email_id=None, user_id=None, epoch=None,
                         recipient_digest=tasks.address_digest('waiting@example.com'),
@@ -345,3 +350,88 @@ def test_worker_does_not_retry_an_ambiguous_delivery(creator_factory, mocker):
     assert row.attempts == 1
     provider.assert_called_once()
     assert PasswordResetToken.objects.filter(email=email, used=False).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('state', ['doing', 'aborting'])
+def test_expired_ambiguous_job_does_not_block_a_fresh_explicit_request(state, creator_factory, mocker):
+    import json
+    email = _make_email(creator_factory(), 'retry-expired@example.com', confirmed=True)
+    tasks.enqueue_password_reset(email.email)
+    old = ProcrastinateJob.objects.get(task_name=tasks.RESET_TASK_NAME)
+    old_args = dict(old.args, expires_at=int(timezone.now().timestamp()) - 1)
+    with connection.cursor() as cursor:
+        cursor.execute('UPDATE procrastinate_jobs SET status=%s, args=%s WHERE id=%s', [state, json.dumps(old_args), old.pk])
+    tasks.enqueue_password_reset(email.email)
+    fresh = ProcrastinateJob.objects.filter(task_name=tasks.RESET_TASK_NAME).exclude(pk=old.pk).get()
+    old.refresh_from_db()
+    assert old.status == state
+    assert old.args == old_args
+    assert fresh.status == 'todo'
+    assert fresh.lock != old.lock
+    assert fresh.queueing_lock != old.queueing_lock
+    assert fresh.args['email_id'] == email.pk
+    assert fresh.args['expires_at'] > timezone.now().timestamp()
+    from procrastinate.contrib.django import app, DjangoApp
+    test_app = DjangoApp(connector=app.connector)
+    test_app.tasks[tasks.RESET_TASK_NAME] = tasks.send_password_reset
+    provider = mocker.patch('dj.apps.emails.views._bounded_recovery_send', return_value=1)
+    with test_app.replace_connector(app.connector.get_worker_connector()) as worker:
+        worker.run_worker(wait=False, concurrency=1, queues=['default'],
+                          install_signal_handlers=False, listen_notify=False)
+    fresh.refresh_from_db()
+    old.refresh_from_db()
+    assert fresh.status == 'succeeded'
+    assert old.status == state
+    provider.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_expired_history_does_not_spend_current_request_capacity(monkeypatch):
+    import json
+    monkeypatch.setattr(tasks, 'RESET_MAX_UNEXPIRED_REQUESTS', 2)
+    for index in range(5):
+        tasks.enqueue_password_reset(f'expired-{index}@example.com')
+        row = ProcrastinateJob.objects.filter(task_name=tasks.RESET_TASK_NAME, status='todo').get()
+        args = dict(row.args, expires_at=int(timezone.now().timestamp()) - 1)
+        with connection.cursor() as cursor:
+            cursor.execute("UPDATE procrastinate_jobs SET status='doing', args=%s WHERE id=%s", [json.dumps(args), row.pk])
+    tasks.enqueue_password_reset('fresh@example.com')
+    assert ProcrastinateJob.objects.filter(task_name=tasks.RESET_TASK_NAME, status='doing').count() == 5
+    assert ProcrastinateJob.objects.filter(task_name=tasks.RESET_TASK_NAME, status='todo').count() == 1
+
+
+@pytest.mark.django_db
+def test_saturation_answers_identically_when_known_and_unknown_jobs_drain(api_client, creator_factory, monkeypatch):
+    monkeypatch.setattr(tasks, 'RESET_MAX_UNEXPIRED_REQUESTS', 2)
+    email = _make_email(creator_factory(), 'slow@example.com', confirmed=True)
+    tasks.enqueue_password_reset(email.email)
+    tasks.enqueue_password_reset('finished@example.com')
+    rows = list(ProcrastinateJob.objects.filter(task_name=tasks.RESET_TASK_NAME).order_by('id'))
+    with connection.cursor() as cursor:
+        cursor.execute("UPDATE procrastinate_jobs SET status='doing' WHERE id=%s", [rows[0].pk])
+        cursor.execute("UPDATE procrastinate_jobs SET status='succeeded' WHERE id=%s", [rows[1].pk])
+    tasks.enqueue_password_reset('fill@example.com')
+    replies = [api_client.post('/api/emails/reset-password', {'email': address}, format='json')
+               for address in (email.email, 'finished@example.com')]
+    assert [response.status_code for response in replies] == [503, 503]
+    assert replies[0].content == replies[1].content
+
+
+@pytest.mark.django_db(transaction=True)
+def test_expiry_is_a_failed_job_without_provider_work(mocker):
+    from procrastinate.contrib.django import app, DjangoApp
+    task_id = tasks.send_password_reset.defer(
+        email_id=None, user_id=None, epoch=None, recipient_digest='fixture',
+        expires_at=int(timezone.now().timestamp()) - 1,
+    )
+    test_app = DjangoApp(connector=app.connector)
+    test_app.tasks[tasks.RESET_TASK_NAME] = tasks.send_password_reset
+    provider = mocker.patch('dj.apps.emails.views._bounded_recovery_send')
+    with test_app.replace_connector(app.connector.get_worker_connector()) as worker:
+        worker.run_worker(wait=False, concurrency=1, queues=['default'],
+                          install_signal_handlers=False, listen_notify=False)
+    row = ProcrastinateJob.objects.get(pk=task_id)
+    assert row.status == 'failed'
+    assert row.attempts == 1
+    provider.assert_not_called()

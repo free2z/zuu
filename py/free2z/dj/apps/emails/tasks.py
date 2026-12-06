@@ -4,6 +4,7 @@ Requests queue only row identifiers, an account epoch and a keyed address digest
 The worker checks that identity again before using the existing delivery gate.
 Jobs expire after five minutes and never retry an ambiguous provider outcome.
 Workers share the application SECRET_KEY; rotating it invalidates pending jobs.
+Deploy the default-queue consumer before activating the HTTP producer.
 """
 
 from contextlib import contextmanager
@@ -19,7 +20,7 @@ from procrastinate.exceptions import AlreadyEnqueued, ConnectorException
 from .models import Email
 
 RESET_TASK_NAME = "emails.send_password_reset"
-RESET_MAX_ACTIVE_JOBS = 32
+RESET_MAX_UNEXPIRED_REQUESTS = 32
 RESET_QUEUE_TTL_SECONDS = 300
 # Transaction-scoped, shared across every API replica; does not wait for an
 # occupied admission slot. Two-key namespace avoids single-key app locks.
@@ -28,6 +29,10 @@ RESET_ADMISSION_LOCK = (0x46325A, 0x525354)
 
 class ResetAdmissionUnavailable(Exception):
     """Admission is busy or unavailable; no request was accepted."""
+
+
+class ResetRequestExpired(Exception):
+    """The queued request expired before delivery could begin."""
 
 
 def address_digest(address):
@@ -62,7 +67,6 @@ def _bounded_admission():
 def enqueue_password_reset(address):
     """Admit the same bounded work for known and unknown valid addresses."""
     digest = address_digest(address)
-    queue_key = f"password-reset:{digest}"
     try:
         with _bounded_admission():
             with connection.cursor() as cursor:
@@ -77,18 +81,26 @@ def enqueue_password_reset(address):
                 "user_id",
                 "user__kt_account_epoch",
             ).first() or (None, None, None)
+            now = timezone.now().timestamp()
             active = ProcrastinateJob.objects.filter(
                 task_name=RESET_TASK_NAME,
                 status__in=("todo", "doing", "aborting"),
+                args__expires_at__gt=now,
             )
-            if active.filter(lock=queue_key).exists():
-                return
-            # Read at most the cap, rather than counting an unbounded backlog.
-            if (
-                len(list(active.values_list("pk", flat=True)[:RESET_MAX_ACTIVE_JOBS]))
-                >= RESET_MAX_ACTIVE_JOBS
-            ):
+            # The cap concerns unexpired requests, not historical orphan rows.
+            # Check it before recipient dedupe so saturation answers identically
+            # for a slow delivery and an unknown recipient whose task finished.
+            pending_ids = list(
+                active.values_list("pk", flat=True)[:RESET_MAX_UNEXPIRED_REQUESTS]
+            )
+            if len(pending_ids) >= RESET_MAX_UNEXPIRED_REQUESTS:
                 raise ResetAdmissionUnavailable
+            if active.filter(args__recipient_digest=digest).exists():
+                return
+            # An expired ambiguous attempt stays recorded and is never replayed.
+            # A fresh explicit request needs its own execution identity so the
+            # former attempt's unique doing-lock cannot block it indefinitely.
+            queue_key = f"password-reset:{digest}:{secrets.token_hex(16)}"
             try:
                 with transaction.atomic():
                     send_password_reset.configure(
@@ -117,21 +129,23 @@ def send_password_reset(*, email_id, user_id, epoch, recipient_digest, expires_a
     requester can submit a fresh request. Never replay a failed delivery job.
     """
     if timezone.now().timestamp() >= expires_at:
-        return
-    email = (
-        Email.objects.select_related("user")
-        .filter(
-            pk=email_id,
-            user_id=user_id,
-            confirmed_at__isnull=False,
+        raise ResetRequestExpired
+    with _bounded_admission():
+        email = (
+            Email.objects.select_related("user")
+            .filter(
+                pk=email_id,
+                user_id=user_id,
+                confirmed_at__isnull=False,
+            )
+            .first()
         )
-        .first()
-    )
+    if timezone.now().timestamp() >= expires_at:
+        raise ResetRequestExpired
     if (
         email is None
         or email.user.kt_account_epoch != epoch
         or not secrets.compare_digest(address_digest(email.email), recipient_digest)
-        or timezone.now().timestamp() >= expires_at
     ):
         return
     from .views import send_password_reset_email

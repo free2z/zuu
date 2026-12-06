@@ -627,3 +627,24 @@ def test_recovery_timeout_settings_do_not_leak_from_nested_transaction():
         with connection.cursor() as cursor:
             cursor.execute("SELECT current_setting('lock_timeout'), current_setting('statement_timeout')")
             assert cursor.fetchone() == ('9s', '19s')
+
+
+@pytest.mark.skipif(not __import__('sys').platform.startswith('linux'), reason='Linux provider parent-death binding')
+def test_provider_child_preserves_parent_worker_health_files(monkeypatch, settings, tmp_path):
+    import os
+    from django.core.mail import EmailMultiAlternatives
+    from dj.apps.emails.views import _bounded_recovery_send
+    alive = tmp_path / 'worker-alive'
+    draining = tmp_path / 'worker-draining'
+    alive.write_text('parent heartbeat')
+    draining.write_text('parent draining')
+    monkeypatch.setenv('PROCRASTINATE_WORKER_POOL_SIZE', '1')
+    monkeypatch.setenv('PROCRASTINATE_ALIVE_FILE', str(alive))
+    monkeypatch.setenv('PROCRASTINATE_DRAINING_FILE', str(draining))
+    settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    settings.EMAIL_SEND_TIMEOUT_SECONDS = 10
+    message = EmailMultiAlternatives('Fixture', 'Fixture body', 'from@example.com', ['to@example.com'])
+    assert _bounded_recovery_send(message) == 1
+    assert alive.read_text() == 'parent heartbeat'
+    assert draining.read_text() == 'parent draining'
+    assert os.environ['PROCRASTINATE_WORKER_POOL_SIZE'] == '1'

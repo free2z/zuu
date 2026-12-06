@@ -3524,7 +3524,7 @@
       "path": "py/free2z/dj/apps/emails/recovery_worker.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "0e869b54a0c8ad41e459334e6200c7b3346b64ec84ea89fe57dac1a035c434f3",
+      "sha256": "fd1122b616e39a81129952cf4b67348e4c8fdc714abba83452404765530d4875",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3576,12 +3576,12 @@
       "path": "py/free2z/dj/apps/emails/tasks.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "c6121119c5b1fab819924cf56fd904a0c42cad35432b8fe106b25328d0c6f791",
+      "sha256": "b4d355df1591c90fc0d1023614a0957562d1dff18a2038f937e258ae159ef780",
       "facts": [
         {
           "type": "declaration",
           "name": "send_password_reset",
-          "line": 112
+          "line": 124
         }
       ],
       "triage": {
@@ -3816,12 +3816,12 @@
       "path": "py/free2z/dj/apps/emails/test_reset_enumeration.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "073c2ebee04c1031ab5aeab6f7e02bb8ef277ea026a4e1881a7efa4a62f0f1b9",
+      "sha256": "1be91b879ff167b07c5ef1beec71766c59088c67b91d56d7ac5b6c1533960eb8",
       "facts": [
         {
           "type": "declaration",
           "name": "probe",
-          "line": 295
+          "line": 300
         }
       ],
       "triage": {
@@ -3861,7 +3861,7 @@
       "path": "py/free2z/dj/apps/emails/test_suppression_policy.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "a3760425d015e1a0baabc29cc8efe0384488e3d69f47775ac433b36ce78ee6f6",
+      "sha256": "3f9da61f4f53786ff66ba16ee9727fed49d34757d8f95249ec92bb1d1345e830",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3953,7 +3953,7 @@
       "path": "py/free2z/dj/apps/emails/views.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "cb9c320dda723e05275636ab4fdce9836fbdb997e8c724c7fdf23309c5a3204b",
+      "sha256": "b9df95aa28076365f20870284a85bd59528bbab1b4d9026d55736dca03999e1b",
       "facts": [
         {
           "type": "declaration",
@@ -4018,7 +4018,7 @@
         {
           "type": "declaration",
           "name": "ResetPasswordAPIView",
-          "line": 2231
+          "line": 2234
         }
       ],
       "triage": {
@@ -14392,7 +14392,7 @@
       "path": "py/free2z/dj/apps/test_throttling.py",
       "subsystem": "test_throttling.py",
       "kind": "django-python",
-      "sha256": "85fc2c4a3de173ede3a294e0293b701581dd691508dc8c9af493c681d7b3d3bb",
+      "sha256": "8072bc464c505f6e7bcb9afcb3239850fe06e8341823a14cf0bbbf712cc76bcb",
       "facts": [],
       "triage": {
         "owner": "free2z",

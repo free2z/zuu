@@ -2192,8 +2192,11 @@ class RequestResetPasswordView(APIView):
     def post(self, request):
         from .tasks import enqueue_password_reset, ResetAdmissionUnavailable
 
+        email_address = request.data.get('email')
+        if not email_address:
+            return Response({"message": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            address = serializers.EmailField(max_length=254).run_validation(request.data.get('email'))
+            address = serializers.EmailField(max_length=254).run_validation(email_address)
         except serializers.ValidationError:
             return Response({"message": "A valid email is required"}, status=status.HTTP_400_BAD_REQUEST)
         try:
