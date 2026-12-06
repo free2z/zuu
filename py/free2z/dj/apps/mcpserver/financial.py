@@ -61,12 +61,30 @@ def _mismatch():
     )
 
 
-def execute(actor, operation, recipient, body, key, ceiling, native, original):
-    from dj.apps.g12f.models import Creator, Subscription
-    from dj.apps.tuzis.models import IdempotencyKey, uuid4_key
+def _receipts_for_intent(payer_ids, key, operation):
+    from dj.apps.tuzis.models import IdempotencyKey
     from dj.apps.tuzis.views import (
         CONFIRMED_SUBSCRIBE_SCOPE, LEGACY_SUBSCRIBE_SCOPE, SUBSCRIBE_SHARED_SCOPE,
     )
+
+    receipt_scopes = (
+        Q(scope="donate-idempotent")
+        if operation == DONATE
+        else (
+            Q(scope=CONFIRMED_SUBSCRIBE_SCOPE)
+            | Q(scope__startswith=f"{LEGACY_SUBSCRIBE_SCOPE}:")
+            | Q(scope__startswith=f"{SUBSCRIBE_SHARED_SCOPE}:")
+        )
+    )
+    return IdempotencyKey.objects.filter(
+        receipt_scopes, user_id__in=payer_ids, key=key,
+    )
+
+
+def execute(actor, operation, recipient, body, key, ceiling, native, original):
+    from dj.apps.g12f.models import Creator, Subscription
+    from dj.apps.tuzis.models import uuid4_key
+    from dj.apps.tuzis.views import CONFIRMED_SUBSCRIBE_SCOPE, SUBSCRIBE_SHARED_SCOPE
 
     star = Creator.objects.get(pk=recipient)  # already locked by authorization
     native_body = {
@@ -84,23 +102,12 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
             "body": body,
             "max_charge_tuzis": ceiling,
         }
-        receipt_scopes = (
-            Q(scope="donate-idempotent")
-            if operation == DONATE
-            else (
-                Q(scope=CONFIRMED_SUBSCRIBE_SCOPE)
-                | Q(scope__startswith=f"{LEGACY_SUBSCRIBE_SCOPE}:")
-                | Q(scope__startswith=f"{SUBSCRIBE_SHARED_SCOPE}:")
-            )
-        )
         # A connection can select several payers. Reusing its pending handle
         # with another selected payer is changed intent, not a second gift.
         # Use only this connection's linked accounts and native receipt indexes;
         # the connection lifecycle lock serializes this check with its calls.
         payer_ids = actor.connection.account_grants.values_list("user_id", flat=True)
-        prior = IdempotencyKey.objects.filter(
-            receipt_scopes, user_id__in=payer_ids, key=key
-        )
+        prior = _receipts_for_intent(payer_ids, key, operation)
         for record in prior:
             stored = (record.response_body or {}).get("_mcp_financial")
             # Native browser receipts have looser cross-route compatibility;
