@@ -11869,7 +11869,7 @@
       "path": "py/free2z/dj/apps/openai/test_warm_tiktoken_cache.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "2f353998d9211b82cfe886d362ed035e59e813760e884fab01ef4b3d7e1619dc",
+      "sha256": "4d946046b1f553251bceb8822f5ca11ac892e3c09825bea9c04e78c26a5c9916",
       "facts": [],
       "triage": {
         "owner": "free2z",
