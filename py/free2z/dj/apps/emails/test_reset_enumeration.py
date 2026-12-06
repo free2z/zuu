@@ -172,6 +172,43 @@ def test_full_admission_is_identical_for_known_and_unknown(api_client, creator_f
     assert api_client.post('/api/emails/reset-password', {'email': 'first@example.com'}, format='json').status_code == 503
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('change', ['registration', 'epoch', 'owner'])
+def test_obsolete_identity_does_not_suppress_a_fresh_request(change, api_client, creator_factory, mocker):
+    from procrastinate.contrib.django import app, DjangoApp
+    address = 'new-identity@example.com'
+    if change != 'registration':
+        email = _make_email(creator_factory(), address, confirmed=True)
+    first = api_client.post('/api/emails/reset-password', {'email': address}, format='json')
+    old = ProcrastinateJob.objects.get(task_name=tasks.RESET_TASK_NAME)
+    if change == 'registration':
+        email = _make_email(creator_factory(), address, confirmed=True)
+    elif change == 'epoch':
+        type(email.user).objects.filter(pk=email.user_id).update(kt_account_epoch=email.user.kt_account_epoch + 1)
+    else:
+        Email.objects.filter(pk=email.pk).update(user=creator_factory())
+    second = api_client.post('/api/emails/reset-password', {'email': address}, format='json')
+    duplicate = api_client.post('/api/emails/reset-password', {'email': address}, format='json')
+    assert first.status_code == second.status_code == duplicate.status_code == 200
+    assert first.content == second.content == duplicate.content
+    fresh = ProcrastinateJob.objects.filter(task_name=tasks.RESET_TASK_NAME).exclude(pk=old.pk).get()
+    old.refresh_from_db()
+    assert old.status == fresh.status == 'todo'
+    assert old.args != fresh.args
+    test_app = DjangoApp(connector=app.connector)
+    test_app.tasks[tasks.RESET_TASK_NAME] = tasks.send_password_reset
+    provider = mocker.patch('dj.apps.emails.views._bounded_recovery_send', return_value=1)
+    with test_app.replace_connector(app.connector.get_worker_connector()) as worker:
+        worker.run_worker(wait=False, concurrency=1, queues=['default'],
+                          install_signal_handlers=False, listen_notify=False)
+    old.refresh_from_db()
+    fresh.refresh_from_db()
+    assert old.status == fresh.status == 'succeeded'
+    assert old.attempts == fresh.attempts == 1
+    provider.assert_called_once()
+    assert provider.call_args.args[0].to == [address]
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize('state', ['unknown', 'unconfirmed', 'suppressed', 'address', 'owner', 'epoch', 'expired', 'deleted', 'key'])
 def test_worker_never_sends_a_stale_or_ineligible_request(state, creator_factory, mocker, settings):

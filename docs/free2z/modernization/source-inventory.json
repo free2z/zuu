@@ -3576,12 +3576,12 @@
       "path": "py/free2z/dj/apps/emails/tasks.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "b4d355df1591c90fc0d1023614a0957562d1dff18a2038f937e258ae159ef780",
+      "sha256": "c5e76d29f097fb6210f78be742c63ecb1e005882c74d236a91c55e8c8e7bd5c6",
       "facts": [
         {
           "type": "declaration",
           "name": "send_password_reset",
-          "line": 124
+          "line": 131
         }
       ],
       "triage": {
@@ -3816,12 +3816,12 @@
       "path": "py/free2z/dj/apps/emails/test_reset_enumeration.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "1be91b879ff167b07c5ef1beec71766c59088c67b91d56d7ac5b6c1533960eb8",
+      "sha256": "c0261f7c6e2d56b8ac7c840c2b6cecfc65086528cc81b78f3a0e2461a0e20d8a",
       "facts": [
         {
           "type": "declaration",
           "name": "probe",
-          "line": 300
+          "line": 337
         }
       ],
       "triage": {

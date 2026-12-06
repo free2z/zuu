@@ -95,7 +95,14 @@ def enqueue_password_reset(address):
             )
             if len(pending_ids) >= RESET_MAX_UNEXPIRED_REQUESTS:
                 raise ResetAdmissionUnavailable
-            if active.filter(args__recipient_digest=digest).exists():
+            # A request bound to an obsolete account identity cannot satisfy a
+            # fresh request after registration, transfer, or password change.
+            if active.filter(
+                args__recipient_digest=digest,
+                args__email_id=identity[0],
+                args__user_id=identity[1],
+                args__epoch=identity[2],
+            ).exists():
                 return
             # An expired ambiguous attempt stays recorded and is never replayed.
             # A fresh explicit request needs its own execution identity so the
