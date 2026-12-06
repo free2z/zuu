@@ -104,6 +104,30 @@ def test_unsupported_thread_and_existing_alarm_fail_closed():
         signal.signal(signal.SIGALRM, previous)
 
 
+def test_deadline_during_provider_marker_cleanup_still_closes_database(mocker):
+    class InterruptedMarker:
+        value = False
+        interrupted = False
+
+        def get(self):
+            return self.value
+
+        def set(self, value):
+            if self.value and not value and not self.interrupted:
+                self.interrupted = True
+                raise admission.ResetRequestDeadline
+            self.value = value
+
+    marker = InterruptedMarker()
+    mocker.patch.object(admission, '_PROVIDER_CALL_ACTIVE', marker)
+    db = mocker.patch.object(admission, 'connection')
+    with pytest.raises(admission.ResetRequestDeadline):
+        with admission.provider_call_boundary():
+            pass
+    assert marker.interrupted and marker.value is False
+    db.close.assert_called_once()
+
+
 @pytest.mark.django_db
 def test_known_stale_lease_never_reaches_lookup(api_client, mocker):
     stale = admission.ResetLease('stale-test-owner', time.monotonic() - 1)
