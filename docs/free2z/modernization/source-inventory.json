@@ -10130,7 +10130,7 @@
       "path": "py/free2z/dj/apps/mcpserver/test_financial.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "16b5128e7b50d56e76a1d829e10571bdbd572ef33c6360f46a26e6a37d329387",
+      "sha256": "b611a6b24999077bb1f328f9b87689b928f8d0af1fe7ba2a8d0f36bcf8fb05d0",
       "facts": [],
       "triage": {
         "owner": "free2z",

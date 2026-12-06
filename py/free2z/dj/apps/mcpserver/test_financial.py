@@ -514,6 +514,15 @@ def test_bound_receipt_alias_replays_original_charge_after_price_and_policy_chan
     before = list(receipts.order_by("pk").values())
     assert call(raw, grant["id"], CANCEL, **policy(star))["status"] == 200
     Creator.objects.filter(pk=star.pk).update(member_price=9)
+    browser = APIClient()
+    browser.force_authenticate(user=fan)
+    legacy = browser.post(
+        f"/api/tuzis/subscribe/{star.username}", {}, format="json",
+        HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
+    )
+    assert legacy.status_code == 200 and legacy.data["replayed"], legacy.content
+    # Cross-route replay returns before settlement and retains no legacy alias.
+    assert list(receipts.order_by("pk").values()) == before
     replay = call(raw, grant["id"], PURCHASE, **args)
     assert replay["status"] == 200 and replay["data"]["replayed"], replay
     assert replay["charge_tuzis"] == "5"
