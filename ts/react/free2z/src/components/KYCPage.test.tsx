@@ -107,25 +107,34 @@ test('an upload conflict refreshes the profile without replaying the file', asyn
 });
 
 
-test('a delayed document lookup cannot overwrite a completed upload preview', async () => {
+test.each(['pending', 'failed'])('a successful upload supersedes a %s document lookup', async (readState) => {
     const client = await openToUpload();
     const post = http.post.getMockImplementation()!;
     const get = http.get.getMockImplementation()!;
     let completeUpload: () => Promise<void>;
     let completePreview: () => void;
+    let rejectPreview: () => void;
     http.post.mockImplementation((url, raw) => url.endsWith('upload-tax-form')
         ? new Promise((resolve) => { completeUpload = async () => { resolve(await post(url, raw)); }; })
         : post(url, raw));
     fireEvent.click(screen.getByRole('button', { name: 'Upload fixture' }));
     await waitFor(() => expect(completeUpload).toBeDefined());
     http.get.mockImplementation((url) => url.endsWith('get-tax-form-file')
-        ? new Promise((resolve) => { completePreview = () => resolve({ data: { file: '/private/old.pdf' } }); })
+        ? new Promise((resolve, reject) => {
+            completePreview = () => resolve({ data: { file: '/private/old.pdf' } });
+            rejectPreview = () => reject(new Error('document lookup unavailable'));
+        })
         : get(url));
     void client.invalidateQueries('initialTaxForm');
     await waitFor(() => expect(completePreview).toBeDefined());
+    if (readState === 'failed') await act(async () => { rejectPreview(); });
     await act(async () => { await completeUpload(); });
-    await act(async () => { completePreview(); });
     expect(await screen.findByRole('link', { name: 'Download Finished Form' })).toHaveAttribute('href', '/private/tax.pdf');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    if (readState === 'pending') await act(async () => { completePreview(); });
+    expect(screen.getByRole('link', { name: 'Download Finished Form' })).toHaveAttribute('href', '/private/tax.pdf');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Type Your Full Name');
     client.clear();
 });
 

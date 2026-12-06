@@ -1,5 +1,5 @@
 import React from 'react';
-import { useMutation, useQuery } from 'react-query';
+import { useMutation, useQuery, useQueryClient } from 'react-query';
 import axios from 'axios';
 import { taxFormPrecondition, refreshAfterTaxConflict } from './kycContract';
 import { Button, Container, Box, CircularProgress } from '@mui/material';
@@ -22,6 +22,7 @@ export type KYCTaxFormProps = {
 
 export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps) {
     const [uploadProgress, setUploadProgress] = React.useState(0);
+    const queryClient = useQueryClient();
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
 
     const fetchInitialState = useQuery('initialTaxForm', async () => {
@@ -57,7 +58,11 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
             }
         });
     }, {
-        onSuccess: (res) => {
+        onSuccess: async (res) => {
+            // The upload response is authoritative. An older pending/failed
+            // read must neither replace its preview nor prevent continuing.
+            await queryClient.cancelQueries('initialTaxForm');
+            queryClient.setQueryData('initialTaxForm', { data: { file: res.data.file_url } });
             dispatch({ type: 'SET_TAX_FORM_VERSION', payload: res.data.tax_form_version });
             dispatch({ type: 'SET_UPLOADING', payload: false });
             dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: res.data.file_url });
