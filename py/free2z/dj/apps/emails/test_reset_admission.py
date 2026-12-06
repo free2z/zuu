@@ -118,13 +118,19 @@ def test_deadline_before_lookup_starts_no_dummy_or_padding(api_client, mocker):
     mocker.patch.object(admission, 'RESET_REQUEST_SECONDS', .05)
     mocker.patch.object(Email.objects, 'get', side_effect=lambda **kwargs: time.sleep(2))
     provider = mocker.patch.object(views, '_bounded_recovery_send')
-    before = time.monotonic()
-    response = api_client.post(URL, {'email': 'missing@example.com'}, format='json')
-    assert response.status_code == 200
-    assert time.monotonic() - before < 1
-    provider.assert_not_called()
-    assert views._recovery_provider_started.get() is False
-    assert views._recovery_worker_elapsed.get() == 0
+    previous_provider = views._recovery_provider_started.set(True)
+    previous_elapsed = views._recovery_worker_elapsed.set(17.0)
+    try:
+        before = time.monotonic()
+        response = api_client.post(URL, {'email': 'missing@example.com'}, format='json')
+        assert response.status_code == 200
+        assert time.monotonic() - before < 1
+        provider.assert_not_called()
+        assert views._recovery_provider_started.get() is True
+        assert views._recovery_worker_elapsed.get() == 17.0
+    finally:
+        views._recovery_worker_elapsed.reset(previous_elapsed)
+        views._recovery_provider_started.reset(previous_provider)
     with pytest.raises(admission.ResetAdmissionUnavailable):
         admission.acquire_reset_request()
 
