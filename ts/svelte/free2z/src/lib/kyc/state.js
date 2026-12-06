@@ -15,6 +15,7 @@
  * @property {ApplicationStatus} applicationStatus
  * @property {boolean|null} isUs           US person for tax purposes
  * @property {boolean|null} isIndividual   individual rather than an entity
+ * @property {number|null} taxFormVersion
  * @property {boolean} hasTaxForm          a tax form PDF is stored
  * @property {string} signature            the typed electronic signature
  * @property {boolean} hasIdFront
@@ -77,6 +78,25 @@ export function requiredTaxForm({ isUs, isIndividual }) {
   if (isIndividual === null || isIndividual === undefined) return null;
   if (isUs) return TAX_FORMS["W-9"];
   return isIndividual ? TAX_FORMS["W-8BEN"] : TAX_FORMS["W-8BEN-E"];
+}
+
+/** Bind a write to the answers and document the applicant actually reviewed.
+ * @param {KycServerState} state
+ */
+export function taxFormPrecondition(state) {
+  const form = requiredTaxForm(state);
+  if (
+    !form ||
+    state.taxFormVersion === null ||
+    !Number.isSafeInteger(state.taxFormVersion) ||
+    state.taxFormVersion < 0
+  ) {
+    throw new Error("Reload your tax form before continuing.");
+  }
+  return {
+    tax_form_version: /** @type {number} */ (state.taxFormVersion),
+    tax_form_classification: form.id,
+  };
 }
 
 /** @param {ApplicationStatus} status */
@@ -195,6 +215,7 @@ export function toServerState(input) {
     ),
     isUs: profile.is_us ?? null,
     isIndividual: profile.is_individual ?? null,
+    taxFormVersion: profile.tax_form_version ?? null,
     hasTaxForm: Boolean(input?.hasTaxForm),
     signature:
       typeof profile.tax_form_signature === "string"

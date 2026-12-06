@@ -2,14 +2,14 @@
   "version": 2,
   "granularity": "source-file",
   "census": {
-    "classic-react-source": 266,
-    "django-python": 989,
+    "classic-react-source": 267,
+    "django-python": 990,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
     "svelte-route-source": 96,
     "svelte-source": 549,
-    "tests-or-migrations": 545
+    "tests-or-migrations": 547
   },
   "rows": [
     {
@@ -9447,7 +9447,7 @@
       "path": "py/free2z/dj/apps/kyc/models.py",
       "subsystem": "kyc",
       "kind": "django-python",
-      "sha256": "645d35e0af2095090a0f89f25d8eede0d75b6d144566b129fdaa48f7d26085f0",
+      "sha256": "414da90fe52393b89f620f95f90fb4a2d11a55e56db1443ab8263abf51b9efed",
       "facts": [
         {
           "type": "declaration",
@@ -9457,17 +9457,17 @@
         {
           "type": "declaration",
           "name": "W9",
-          "line": 252
+          "line": 253
         },
         {
           "type": "declaration",
           "name": "W8BEN",
-          "line": 296
+          "line": 297
         },
         {
           "type": "declaration",
           "name": "W8BENE",
-          "line": 352
+          "line": 353
         }
       ],
       "triage": {
@@ -9534,6 +9534,19 @@
       "subsystem": "kyc",
       "kind": "django-python",
       "sha256": "3a994fac615de931754fb5c44a39894c436185ee6defae7475a9df6ef545dd8f",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/kyc/test_tax_form_migration.py",
+      "subsystem": "kyc",
+      "kind": "django-python",
+      "sha256": "73d412d96d5126aaca5ea4c69ed4cc124e728914b7017415a7c0e11fcb075daf",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -20540,7 +20553,7 @@
       "path": "ts/react/free2z/src/components/KYCBasicInfoStep.tsx",
       "subsystem": "classic-react",
       "kind": "classic-react-source",
-      "sha256": "b1900d68c336854563cbec11f3490d1fba3429fa2dfdd2e5009bd7d0769b0142",
+      "sha256": "b6441d540e289b7a4fc4122d91571d6070ea448335e3987b54c560ab67788bc0",
       "facts": [
         {
           "type": "component-candidate",
@@ -20578,7 +20591,7 @@
       "path": "ts/react/free2z/src/components/KYCElectronicSignature.tsx",
       "subsystem": "classic-react",
       "kind": "classic-react-source",
-      "sha256": "cfee518ba68560809d6f3a744bcb0020e91b5f97b570c8c5b496ea65840e04cc",
+      "sha256": "9e44fbc7d11468320d2bb98681fb1ef0328e36ccf8962acf9fdc4d728ef48a08",
       "facts": [
         {
           "type": "component-candidate",
@@ -20635,7 +20648,7 @@
       "path": "ts/react/free2z/src/components/KYCPage.tsx",
       "subsystem": "classic-react",
       "kind": "classic-react-source",
-      "sha256": "b63bdf0265bc17232a02e5f8699fa2f800f279cad4a07e845fe8c6fee13b1680",
+      "sha256": "77691ae1ef1a7d8e6eae05f706f2db5088e2da212fea60beabd5127459419ece",
       "facts": [
         {
           "type": "component-candidate",
@@ -20673,7 +20686,7 @@
       "path": "ts/react/free2z/src/components/KYCTaxFormStep.tsx",
       "subsystem": "classic-react",
       "kind": "classic-react-source",
-      "sha256": "7bfdf915aa095b622141f101c679041ded732e4ab890a2f3b1b28968c20b5711",
+      "sha256": "f2a43b87fc7ba9738b3ecc81a817a352574156edeb6b1ded2c423a9ad788d8c9",
       "facts": [
         {
           "type": "component-candidate",
@@ -22505,6 +22518,19 @@
           "line": 1
         }
       ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "ts/react/free2z/src/components/kycContract.ts",
+      "subsystem": "classic-react",
+      "kind": "classic-react-source",
+      "sha256": "d349da6edbd40269a0e86922cdb062c492822aa68b6832ebd9cb254ed230a277",
+      "facts": [],
       "triage": {
         "owner": "free2z",
         "disposition": "work-remaining",
@@ -29900,7 +29926,7 @@
       "path": "ts/svelte/free2z/src/lib/kyc/client.js",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "5d8fdbd060a893a4fc1bb9b8e767939a47bdcb681a181272a98d1ce918288372",
+      "sha256": "142893fc5bbe64eb5a50e1553a8fa636b0e1aa43fe2dd825627d490ff49aabc6",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -29913,7 +29939,7 @@
       "path": "ts/svelte/free2z/src/lib/kyc/state.js",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "ec9f7980b59ef2470ed87942142abb838ae893fbde50da455011635c53d98d9e",
+      "sha256": "d5594f1c3442d129006578344950378641127a49d15eddf761ec1ffe7867f4ff",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -32165,7 +32191,7 @@
       "path": "ts/svelte/free2z/src/routes/[username]/dashboard/kyc/+page.server.ts",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "b9e839f9f78325f01d2e2a9076badcc569f03531e71022a003d70fb54bab5eb3",
+      "sha256": "bc9d67f6c17d8f4420bdc3e70de65a9878193a85b2545ce0e83b061378febce8",
       "facts": [
         {
           "type": "route-file",
@@ -32184,7 +32210,7 @@
       "path": "ts/svelte/free2z/src/routes/[username]/dashboard/kyc/+page.svelte",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "8c143473b0e1a43342fa085b80d09ab585aafe07d0c37ff28b3cba13429bca70",
+      "sha256": "2abd95906b48979eb7e8f505c9e29b83067f3441137ff120b79d35da8bcbe771",
       "facts": [
         {
           "type": "route-file",

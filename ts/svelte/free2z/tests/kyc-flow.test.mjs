@@ -262,8 +262,8 @@ test("replacing or removing the tax form invalidates the signature that covered 
   // tax_form_signature lives on the profile, not on the tax form. Without this
   // the typed name outlives the document it signed, and the review step happily
   // reports "Signed as..." about a PDF nobody signed.
-  assert.ok(pageSource.includes("async function invalidateSignature()"));
-  assert.ok(pageSource.includes('await saveSignature("")'));
+  assert.ok(pageSource.includes("function invalidateSignature()"));
+  assert.ok(pageSource.includes('state = { ...state, signature: "" }'));
 
   const upload = pageSource.slice(
     pageSource.indexOf("async function handleTaxFormFile"),

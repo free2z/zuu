@@ -81,9 +81,10 @@ class UserProfile(models.Model):
     # https://www.irs.gov/newsroom/details-on-using-e-signatures-for-certain-forms
     tax_form_signature = models.CharField(max_length=255, blank=True)
     # Classification for which the current file and typed signature were
-    # supplied. Null means legacy/unbound and must be re-completed.
-    tax_form_classification = models.CharField(max_length=16, blank=True, default='')
-    tax_form_version = models.PositiveBigIntegerField(default=0)
+    # supplied. Blank means legacy/unbound and must be re-completed.
+    # Database defaults keep inserts from older workers valid during rollout.
+    tax_form_classification = models.CharField(max_length=16, blank=True, default='', db_default='')
+    tax_form_version = models.PositiveBigIntegerField(default=0, db_default=0)
     created_at = models.DateField(auto_now_add=True)
     updated_at = models.DateField(auto_now=True)
 

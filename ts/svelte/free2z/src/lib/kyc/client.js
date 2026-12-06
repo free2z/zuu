@@ -80,6 +80,11 @@ export function saveBasicInfo({ isUs, isIndividual }) {
   });
 }
 
+/** @returns {Promise<import("$lib/api/f2z.schemas").BasicInfo>} */
+export function fetchProfile() {
+  return request("/api/kyc/user-profile", { method: "GET" });
+}
+
 /** @returns {Promise<import("$lib/api/f2z.schemas").TaxFormFile>} */
 export function fetchTaxFormFile() {
   return request("/api/kyc/get-tax-form-file", { method: "GET" });
@@ -87,11 +92,14 @@ export function fetchTaxFormFile() {
 
 /**
  * @param {File} file
+ * @param {{tax_form_version: number, tax_form_classification: string}} expected
  * @returns {Promise<import("$lib/api/f2z.schemas").TaxFormUploadResponse>}
  */
-export function uploadTaxForm(file) {
+export function uploadTaxForm(file, expected) {
   const body = new FormData();
   body.append("file", file);
+  body.append("tax_form_version", String(expected.tax_form_version));
+  body.append("tax_form_classification", expected.tax_form_classification);
   // No Content-Type header: the browser must set the multipart boundary.
   return request("/api/kyc/upload-tax-form", { method: "POST", body });
 }
@@ -128,15 +136,21 @@ export function deleteIdentityDocument(docType) {
   });
 }
 
+/** @returns {Promise<{tax_form_signature: string}>} */
+export function fetchSignature() {
+  return request("/api/kyc/tax-form-signature", { method: "GET" });
+}
+
 /**
  * @param {string} signature
+ * @param {{tax_form_version: number, tax_form_classification: string}} expected
  * @returns {Promise<{tax_form_signature: string}>}
  */
-export function saveSignature(signature) {
+export function saveSignature(signature, expected) {
   return request("/api/kyc/tax-form-signature", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tax_form_signature: signature }),
+    body: JSON.stringify({ tax_form_signature: signature, ...expected }),
   });
 }
 
@@ -145,8 +159,13 @@ export function saveSignature(signature) {
  * (APPROVED -> NEW). The server decides which; there is no way to ask for a
  * particular transition, and in particular no client path to APPROVED.
  *
+ * @param {{tax_form_version: number, tax_form_classification: string}} [expected]
  * @returns {Promise<import("$lib/api/f2z.schemas").ApplicationStatusChange>}
  */
-export function changeApplicationStatus() {
-  return request("/api/kyc/change-status", { method: "POST" });
+export function changeApplicationStatus(expected) {
+  return request("/api/kyc/change-status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(expected ?? {}),
+  });
 }
