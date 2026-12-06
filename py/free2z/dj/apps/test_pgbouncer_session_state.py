@@ -97,6 +97,13 @@ ALLOWLIST: dict[tuple[str, str], str] = {
         "dj/apps/oidc/migrations/0004_ai_report_unsafe_index.py",
         "session-set",
     ): _CONCURRENTLY_MIGRATION,
+    (
+        "dj/apps/tuzis/migrations/0011_idempotencykey_user_key_index.py",
+        "session-set-config",
+    ): "atomic=False CREATE/DROP INDEX CONCURRENTLY requires a direct PostgreSQL "
+    "migration connection, never the transaction-mode pooler. The receipt-index "
+    "migration restores both prior timeout values in finally after success or "
+    "failure; session settings cannot be replaced by SET LOCAL outside a transaction.",
 }
 
 _ADVISORY_SESSION_RE = re.compile(
