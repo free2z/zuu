@@ -438,3 +438,186 @@ def test_retry_cannot_switch_selected_payer(
     assert changed["status"] == 409, changed
     assert Creator.objects.get(pk=payers[1].pk).tuzis == 100
     assert Creator.objects.get(pk=star.pk).tuzis == (3 if operation == DONATE else 5)
+
+
+@pytest.mark.parametrize(
+    "route, retained",
+    [("legacy", "both"), ("legacy", "route"), ("legacy", "shared"),
+     ("confirmed", "both"), ("confirmed", "route"), ("confirmed", "shared")],
+)
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_browser_membership_receipts_are_rejected_before_native_dispatch(
+    signed_in, user, creator_factory, monkeypatch, route, retained, cancelled,
+):
+    from . import dispatch
+
+    raw = issue(signed_in, user)[2]["access_token"]
+    fan = creator_factory(tuzis=100)
+    star = creator_factory(tuzis=0, member_price=5)
+    grant, _ = link(raw, fan, scopes=["mcp:transfer", "mcp:renew"])
+    args = purchase(star, 0 if cancelled else 5)
+    browser = APIClient()
+    browser.force_authenticate(user=fan)
+    path = "subscribe" if route == "legacy" else "subscribe-confirmed"
+    body = {} if route == "legacy" else {"creator_id": star.pk, "expected_price": 5}
+    first = browser.post(
+        f"/api/tuzis/{path}/{star.username}", body, format="json",
+        HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
+    )
+    assert first.status_code == 200 and first.data["charged"], first.content
+    receipts = IdempotencyKey.objects.filter(user=fan, key=args["idempotency_key"])
+    shared_scope = f"subscribe-intent:{star.pk}"
+    # Retain real native bodies, including the legacy shape with no subscription.
+    # Missing aliases model receipts written before the shared namespace.
+    if retained == "route":
+        receipts.filter(scope=shared_scope).delete()
+    elif retained == "shared":
+        receipts.exclude(scope=shared_scope).delete()
+    if cancelled:
+        response = browser.delete(f"/api/tuzis/subscribe/{star.username}")
+        assert response.status_code == 200
+    before = list(receipts.order_by("pk").values())
+    sub = Subscription.objects.get(fan=fan, star=star)
+    expiry, cap = sub.expires, sub.max_price
+    args["body"]["expected_price"] = 9
+    args["max_charge_tuzis"] = "9"
+
+    def unexpected_dispatch(*a, **kw):
+        pytest.fail("unbound browser receipt reached native dispatch")
+
+    monkeypatch.setattr(dispatch, "_native", unexpected_dispatch)
+    result = call(raw, grant["id"], PURCHASE, **args)
+    assert result["status"] == 409 and result["data"]["code"] == "idempotency_mismatch", result
+    assert list(receipts.order_by("pk").values()) == before
+    sub.refresh_from_db()
+    assert (sub.expires, sub.max_price) == (expiry, cap)
+    assert Creator.objects.get(pk=fan.pk).tuzis == 95
+    assert Creator.objects.get(pk=star.pk).tuzis == 5
+
+
+@pytest.mark.parametrize("retained", ["both", "confirmed", "shared"])
+def test_bound_receipt_alias_replays_original_charge_after_price_and_policy_change(
+    signed_in, user, creator_factory, retained,
+):
+    raw = issue(signed_in, user)[2]["access_token"]
+    fan = creator_factory(tuzis=100)
+    star = creator_factory(tuzis=0, member_price=5)
+    grant, _ = link(raw, fan, scopes=["mcp:transfer", "mcp:renew"])
+    args = purchase(star, 5)
+    first = call(raw, grant["id"], PURCHASE, **args)
+    assert first["status"] == 200 and first["charge_tuzis"] == "5", first
+    receipts = IdempotencyKey.objects.filter(user=fan, key=args["idempotency_key"])
+    if retained == "confirmed":
+        receipts.exclude(scope="subscribe-confirmed").delete()
+    elif retained == "shared":
+        receipts.filter(scope="subscribe-confirmed").delete()
+    before = list(receipts.order_by("pk").values())
+    assert call(raw, grant["id"], CANCEL, **policy(star))["status"] == 200
+    Creator.objects.filter(pk=star.pk).update(member_price=9)
+    replay = call(raw, grant["id"], PURCHASE, **args)
+    assert replay["status"] == 200 and replay["data"]["replayed"], replay
+    assert replay["charge_tuzis"] == "5"
+    assert replay["data"]["expires"] == first["data"]["expires"]
+    assert not replay["renewal_policy"]["automatic_renewal"]
+    assert list(receipts.order_by("pk").values()) == before
+    assert Creator.objects.get(pk=fan.pk).tuzis == 95
+    assert Creator.objects.get(pk=star.pk).tuzis == 5
+
+
+@pytest.mark.parametrize("switch", ["payer", "recipient"])
+def test_legacy_receipt_cannot_be_reused_by_another_hosted_intent(
+    signed_in, user, creator_factory, monkeypatch, switch,
+):
+    from . import dispatch
+
+    raw = issue(signed_in, user)[2]["access_token"]
+    payers = [creator_factory(tuzis=100) for _ in range(2)]
+    grants = [link(raw, fan, scopes=["mcp:transfer", "mcp:renew"])[0] for fan in payers]
+    stars = [creator_factory(tuzis=0, member_price=5) for _ in range(2)]
+    args = purchase(stars[0], 5)
+    browser = APIClient()
+    browser.force_authenticate(user=payers[0])
+    first = browser.post(
+        f"/api/tuzis/subscribe/{stars[0].username}", {}, format="json",
+        HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
+    )
+    assert first.status_code == 200
+    if switch == "recipient":
+        args["body"]["recipient_id"] = stars[1].pk
+        args["path"]["username"] = stars[1].username
+    selected = grants[1 if switch == "payer" else 0]
+
+    def unexpected_dispatch(*a, **kw):
+        pytest.fail("changed legacy intent reached native dispatch")
+
+    monkeypatch.setattr(dispatch, "_native", unexpected_dispatch)
+    result = call(raw, selected["id"], PURCHASE, **args)
+    assert result["status"] == 409 and result["data"]["code"] == "idempotency_mismatch", result
+    assert [Creator.objects.get(pk=fan.pk).tuzis for fan in payers] == [95, 100]
+    assert [Creator.objects.get(pk=star.pk).tuzis for star in stars] == [5, 0]
+
+
+@pytest.mark.parametrize("alias_binding", ["unbound", "changed"])
+def test_one_matching_alias_does_not_authorize_a_different_shared_receipt(
+    signed_in, user, creator_factory, monkeypatch, alias_binding,
+):
+    from . import dispatch
+
+    raw = issue(signed_in, user)[2]["access_token"]
+    fan = creator_factory(tuzis=100)
+    star = creator_factory(tuzis=0, member_price=5)
+    grant, _ = link(raw, fan, scopes=["mcp:transfer"])
+    args = purchase(star)
+    assert call(raw, grant["id"], PURCHASE, **args)["status"] == 200
+    shared = IdempotencyKey.objects.get(
+        user=fan, key=args["idempotency_key"], scope=f"subscribe-intent:{star.pk}",
+    )
+    if alias_binding == "unbound":
+        del shared.response_body["_mcp_financial"]
+    else:
+        shared.response_body["_mcp_financial"]["body"]["expected_price"] = 9
+    shared.save(update_fields=["response_body"])
+    before = list(IdempotencyKey.objects.filter(user=fan).order_by("pk").values())
+
+    def unexpected_dispatch(*a, **kw):
+        pytest.fail("a conflicting shared alias reached native dispatch")
+
+    monkeypatch.setattr(dispatch, "_native", unexpected_dispatch)
+    result = call(raw, grant["id"], PURCHASE, **args)
+    assert result["status"] == 409 and result["data"]["code"] == "idempotency_mismatch", result
+    assert list(IdempotencyKey.objects.filter(user=fan).order_by("pk").values()) == before
+    assert Creator.objects.get(pk=fan.pk).tuzis == 95
+    assert Subscription.objects.get(fan=fan, star=star).max_price == 0
+
+
+def test_native_replay_discovered_after_preflight_is_not_adopted(
+    signed_in, user, creator_factory, monkeypatch,
+):
+    from . import dispatch
+
+    raw = issue(signed_in, user)[2]["access_token"]
+    fan = creator_factory(tuzis=100)
+    star = creator_factory(tuzis=0, member_price=5)
+    grant, _ = link(raw, fan, scopes=["mcp:transfer"])
+    args = purchase(star)
+    original = dispatch._native
+
+    def native_after_browser_purchase(*a, **kw):
+        # Exercise a real unbound receipt first seen after the hosted preflight.
+        # Both writes use this test transaction so refusal must roll them back.
+        browser = APIClient()
+        browser.force_authenticate(user=fan)
+        created = browser.post(
+            f"/api/tuzis/subscribe/{star.username}", {}, format="json",
+            HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
+        )
+        assert created.status_code == 200 and created.data["charged"]
+        return original(*a, **kw)
+
+    monkeypatch.setattr(dispatch, "_native", native_after_browser_purchase)
+    result = call(raw, grant["id"], PURCHASE, **args)
+    assert result["status"] == 409 and result["data"]["code"] == "idempotency_mismatch", result
+    assert not IdempotencyKey.objects.filter(user=fan, key=args["idempotency_key"]).exists()
+    assert not Subscription.objects.filter(fan=fan, star=star).exists()
+    assert Creator.objects.get(pk=fan.pk).tuzis == 100
+    assert Creator.objects.get(pk=star.pk).tuzis == 0

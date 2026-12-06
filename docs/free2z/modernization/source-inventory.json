@@ -10007,7 +10007,7 @@
       "path": "py/free2z/dj/apps/mcpserver/financial.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "dbe65dc05ee6d0c7dd5edd338760b885a0841cac7ff83677e21b677821470d5a",
+      "sha256": "6dfb1274b8a6286316393f38b0434233570fbbbd7133605ab567c5786254cd1e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -10130,7 +10130,7 @@
       "path": "py/free2z/dj/apps/mcpserver/test_financial.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "32c0f6335fdf83e04b782055fa3469e7b9960015b37dfe340af52d78e826f380",
+      "sha256": "16b5128e7b50d56e76a1d829e10571bdbd572ef33c6360f46a26e6a37d329387",
       "facts": [],
       "triage": {
         "owner": "free2z",
