@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import { HelmetProvider } from 'react-helmet-async';
 import axios from 'axios';
@@ -102,5 +103,52 @@ test('an upload conflict refreshes the profile without replaying the file', asyn
     await screen.findByText('Are you a US citizen?');
     expect(http.post.mock.calls.filter(([url]) => url.endsWith('upload-tax-form'))).toHaveLength(1);
     expect(mockNavigate).not.toHaveBeenCalled();
+    client.clear();
+});
+
+
+test('a delayed document lookup cannot overwrite a completed upload preview', async () => {
+    const client = await openToUpload();
+    const post = http.post.getMockImplementation()!;
+    const get = http.get.getMockImplementation()!;
+    let completeUpload: () => Promise<void>;
+    let completePreview: () => void;
+    http.post.mockImplementation((url, raw) => url.endsWith('upload-tax-form')
+        ? new Promise((resolve) => { completeUpload = async () => { resolve(await post(url, raw)); }; })
+        : post(url, raw));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload fixture' }));
+    await waitFor(() => expect(completeUpload).toBeDefined());
+    http.get.mockImplementation((url) => url.endsWith('get-tax-form-file')
+        ? new Promise((resolve) => { completePreview = () => resolve({ data: { file: '/private/old.pdf' } }); })
+        : get(url));
+    void client.invalidateQueries('initialTaxForm');
+    await waitFor(() => expect(completePreview).toBeDefined());
+    await act(async () => { await completeUpload(); });
+    await act(async () => { completePreview(); });
+    expect(await screen.findByRole('link', { name: 'Download Finished Form' })).toHaveAttribute('href', '/private/tax.pdf');
+    client.clear();
+});
+
+test('a newer profile version clears the old document and cannot advance on a stalled or failed lookup', async () => {
+    const client = await openThroughUpload();
+    // Another tab replaces the document before this tab revisits its answers.
+    profile.tax_form_version += 1;
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByText('Review and Confirm Your W-9 Form');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByText('Are you a US citizen?');
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Next' })).toHaveLength(1));
+    const get = http.get.getMockImplementation()!;
+    let failPreview: () => void;
+    http.get.mockImplementation((url) => url.endsWith('get-tax-form-file')
+        ? new Promise((_resolve, reject) => { failPreview = () => reject(new Error('document lookup unavailable')); })
+        : get(url));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(failPreview).toBeDefined());
+    await waitFor(() => expect(screen.queryByText('Are you a US citizen?')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await act(async () => { failPreview(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled());
+    expect(screen.queryByRole('link', { name: 'Download Finished Form' })).not.toBeInTheDocument();
     client.clear();
 });

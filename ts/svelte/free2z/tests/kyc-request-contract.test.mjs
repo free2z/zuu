@@ -21,13 +21,16 @@ const stripImports = (source) =>
 
 function intake(profile, respond) {
   const seen = [];
+  const mounts = [];
   const context = vm.createContext({
     ...stateHelpers,
     data: { profile, documents: { id_front: true, live_photo: true } },
     FormData,
     File,
     readErrorDetail,
-    onMount() {},
+    onMount(callback) {
+      mounts.push(callback);
+    },
     tick: async () => {},
     $t: (_key, fallback) => fallback,
     preflightUpload: () => null,
@@ -40,7 +43,7 @@ function intake(profile, respond) {
             ? JSON.parse(init.body)
             : null;
       seen.push({ url, method: init.method, payload });
-      const [body, status = 200] = respond(url, payload, init.method);
+      const [body, status = 200] = await respond(url, payload, init.method);
       return new Response(status === 204 ? null : JSON.stringify(body), {
         status,
       });
@@ -60,11 +63,15 @@ function intake(profile, respond) {
     globalThis.flow = { submitBasicInfo, handleTaxFormFile, removeTaxForm,
       submitSignature, submitApplication, reopenApplication,
       signAs(value) { signatureDraft = value; },
-      snapshot() { return { ...state, pageError, activeStep, signatureConsent, consentAccepted }; }
+      snapshot() { return { ...state, taxFormUrl, pageError, activeStep, signatureConsent, consentAccepted }; }
     };`,
     context,
   );
-  return { flow: context.flow, seen };
+  return {
+    flow: context.flow,
+    seen,
+    mount: () => Promise.all(mounts.map((callback) => callback())),
+  };
 }
 
 for (const [is_us, is_individual, kind] of [
@@ -187,5 +194,39 @@ test("an unknown server version cannot be guessed as zero", () => {
         }),
       ),
     /Reload/,
+  );
+});
+
+test("an older mount preview cannot replace the document returned by a completed upload", async () => {
+  let resolvePreview;
+  const oldPreview = new Promise((resolve) => {
+    resolvePreview = resolve;
+  });
+  const { flow, seen, mount } = intake(
+    { is_us: true, is_individual: true, tax_form_version: 4 },
+    (url) => {
+      if (url.endsWith("get-tax-form-file")) return oldPreview;
+      if (url.endsWith("upload-tax-form"))
+        return [{ file_url: "/private/B.pdf", tax_form_version: 5 }, 201];
+      if (url.endsWith("tax-form-signature"))
+        return [{ tax_form_signature: "Ada" }];
+      return [{}];
+    },
+  );
+  const loading = mount();
+  await flow.handleTaxFormFile({
+    currentTarget: { files: [new File(["B"], "B.pdf")] },
+  });
+  resolvePreview([{ file: "/private/A.pdf" }]);
+  await loading;
+  assert.equal(flow.snapshot().taxFormUrl, "/private/B.pdf");
+  flow.signAs("Ada");
+  await flow.submitSignature();
+  assert.equal(
+    seen.find(
+      ({ url, method }) =>
+        url.endsWith("tax-form-signature") && method === "POST",
+    ).payload.tax_form_version,
+    5,
   );
 });

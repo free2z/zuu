@@ -20635,7 +20635,7 @@
       "path": "ts/react/free2z/src/components/KYCPage.tsx",
       "subsystem": "classic-react",
       "kind": "classic-react-source",
-      "sha256": "97ff0e765f26e1b5ce80a941ae18f3f785451edacb61a54ac3a109caa45894a7",
+      "sha256": "23a5173f09d9619f677b4b913f95d28e1d77d6e3fffc5640a5e83ed9b801d7bc",
       "facts": [
         {
           "type": "component-candidate",
@@ -20673,7 +20673,7 @@
       "path": "ts/react/free2z/src/components/KYCTaxFormStep.tsx",
       "subsystem": "classic-react",
       "kind": "classic-react-source",
-      "sha256": "8cc89a8566554e00d16d9725f8ece7b5c9025faa3a7405a14bda2b078b1f95c3",
+      "sha256": "bc0ebf1cdf7e82931ad3801465abbfcabae9a34c00326ea3b3944603aed7b5c3",
       "facts": [
         {
           "type": "component-candidate",
@@ -32197,7 +32197,7 @@
       "path": "ts/svelte/free2z/src/routes/[username]/dashboard/kyc/+page.svelte",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "04796c143b5f3785d647c89d9dcc1b95442dd1b88c4bebf8f6ff3bd567f75def",
+      "sha256": "2abd95906b48979eb7e8f505c9e29b83067f3441137ff120b79d35da8bcbe771",
       "facts": [
         {
           "type": "route-file",

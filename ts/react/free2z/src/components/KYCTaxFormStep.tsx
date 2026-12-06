@@ -24,10 +24,13 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
     const [uploadProgress, setUploadProgress] = React.useState(0);
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
 
-    const fetchInitialState = useQuery('initialTaxForm', () =>
-        axios.get('/api/kyc/get-tax-form-file'), {
+    const fetchInitialState = useQuery('initialTaxForm', async () => {
+        const previewRevision = state.tax_form_preview_revision;
+        const response = await axios.get('/api/kyc/get-tax-form-file');
+        return { ...response, previewRevision };
+    }, {
         onSuccess: (data) => {
-            dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: data.data.file });
+            dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: data.data.file, expectedRevision: data.previewRevision });
         },
         onError: (error) => {
             console.error('Error fetching initial state:', error);
@@ -146,7 +149,7 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
                     variant="contained"
                     color="primary"
                     onClick={() => dispatch({ type: 'NEXT_STEP' })}
-                    disabled={!state.tax_form_file_url}
+                    disabled={!state.tax_form_file_url || fetchInitialState.isFetching || fetchInitialState.isError}
                 >
                     Next
                 </Button>

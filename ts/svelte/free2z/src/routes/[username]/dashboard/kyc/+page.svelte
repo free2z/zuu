@@ -89,6 +89,13 @@
   };
   /** @type {string|null} */
   let taxFormUrl = null;
+  let taxFormPreviewRevision = 0;
+
+  /** @param {string|null} url */
+  function setTaxFormPreview(url) {
+    taxFormPreviewRevision += 1;
+    taxFormUrl = url;
+  }
 
   let signatureDraft = state.signature;
   let signatureConsent = Boolean(state.signature);
@@ -111,6 +118,7 @@
   $: submittable = canSubmit(state) && consentAccepted;
 
   onMount(async () => {
+    const previewRevision = taxFormPreviewRevision;
     // Document URLs are deliberately absent from the SSR payload. Fetch them
     // now so the applicant can actually see what they uploaded.
     try {
@@ -124,7 +132,10 @@
         additional_document: documents?.additional_document_url ?? null,
         live_photo: documents?.live_photo_url ?? null,
       };
-      taxFormUrl = taxFormFile?.file ?? null;
+      // Uploads and deletes can finish before these initial reads.
+      if (previewRevision === taxFormPreviewRevision) {
+        taxFormUrl = taxFormFile?.file ?? null;
+      }
     } catch {
       // Previews are a nicety; the flow works without them and the presence
       // booleans from the server load are already correct.
@@ -204,7 +215,7 @@
       // would mark the step complete and let them submit an application whose
       // required tax form does not exist.
       const taxFormFile = await fetchTaxFormFile().catch(() => null);
-      taxFormUrl = taxFormFile?.file ?? null;
+      setTaxFormPreview(taxFormFile?.file ?? null);
 
       state = {
         ...state,
@@ -250,7 +261,7 @@
     pageError = "";
     try {
       const result = await uploadTaxForm(file, taxFormPrecondition(state));
-      taxFormUrl = result?.file_url ?? null;
+      setTaxFormPreview(result?.file_url ?? null);
       state = {
         ...state,
         hasTaxForm: true,
@@ -275,7 +286,7 @@
     pageError = "";
     try {
       await deleteTaxForm();
-      taxFormUrl = null;
+      setTaxFormPreview(null);
       state = { ...state, hasTaxForm: false };
       invalidateSignature();
     } catch (err) {
@@ -316,7 +327,7 @@
         signature: (await fetchSignature()).tax_form_signature ?? "",
         hasTaxForm: Boolean(taxFormFile?.file),
       };
-      taxFormUrl = taxFormFile?.file ?? null;
+      setTaxFormPreview(taxFormFile?.file ?? null);
       signatureDraft = state.signature;
       signatureConsent = false;
       consentAccepted = false;

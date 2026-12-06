@@ -20,6 +20,7 @@ export type KYCState = {
     is_us: boolean | null;
     is_individual: boolean | null;
     tax_form_version: number | null;
+    tax_form_preview_revision: number;
     tax_form_file_url: string | null;
     uploading: boolean;
 };
@@ -33,7 +34,7 @@ export type KYCAction =
     | { type: 'SET_IS_INDIVIDUAL'; payload: boolean | null }
     // | { type: 'SET_TAX_FORM_FILE'; payload: File | null }
     | { type: 'SET_UPLOADING'; payload: boolean }
-    | { type: 'SET_TAX_FORM_FILE_URL'; payload: string | null }
+    | { type: 'SET_TAX_FORM_FILE_URL'; payload: string | null; expectedRevision?: number }
     ;
 
 const initialState = {
@@ -41,6 +42,7 @@ const initialState = {
     is_us: null,
     is_individual: null,
     tax_form_version: null,
+    tax_form_preview_revision: 0,
     tax_form_file_url: null,
     uploading: false,
 };
@@ -48,9 +50,15 @@ const initialState = {
 function kycReducer(state: KYCState, action: KYCAction): KYCState {
     switch (action.type) {
         case 'SET_TAX_FORM_VERSION':
-            return { ...state, tax_form_version: action.payload };
+            // A newer version cannot reuse the document this tab reviewed.
+            return {
+                ...state,
+                tax_form_version: action.payload,
+                tax_form_file_url: state.tax_form_version === action.payload ? state.tax_form_file_url : null,
+                tax_form_preview_revision: state.tax_form_preview_revision + Number(state.tax_form_version !== action.payload),
+            };
         case 'REFRESH_TAX_PROFILE':
-            return { ...state, ...action.payload, activeStep: 1, tax_form_file_url: null, uploading: false };
+            return { ...state, ...action.payload, activeStep: 1, tax_form_file_url: null, uploading: false, tax_form_preview_revision: state.tax_form_preview_revision + 1 };
         case 'NEXT_STEP':
             return { ...state, activeStep: state.activeStep + 1 };
         case 'PREVIOUS_STEP':
@@ -64,7 +72,9 @@ function kycReducer(state: KYCState, action: KYCAction): KYCState {
         case 'SET_UPLOADING':
             return { ...state, uploading: action.payload };
         case 'SET_TAX_FORM_FILE_URL':
-            return { ...state, tax_form_file_url: action.payload };
+            // Check at reducer time so batched upload/read replies stay ordered.
+            if (action.expectedRevision !== undefined && action.expectedRevision !== state.tax_form_preview_revision) return state;
+            return { ...state, tax_form_file_url: action.payload, tax_form_preview_revision: state.tax_form_preview_revision + Number(action.expectedRevision === undefined) };
         default:
             return state;
     }
