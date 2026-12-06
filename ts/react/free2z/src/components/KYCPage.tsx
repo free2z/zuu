@@ -34,7 +34,7 @@ export type KYCAction =
     | { type: 'SET_IS_INDIVIDUAL'; payload: boolean | null }
     // | { type: 'SET_TAX_FORM_FILE'; payload: File | null }
     | { type: 'SET_UPLOADING'; payload: boolean }
-    | { type: 'SET_TAX_FORM_FILE_URL'; payload: string | null; expectedRevision?: number }
+    | { type: 'SET_TAX_FORM_FILE_URL'; payload: string | null; expectedRevision?: number; expectedVersion?: number | null }
     ;
 
 const initialState = {
@@ -74,6 +74,7 @@ function kycReducer(state: KYCState, action: KYCAction): KYCState {
         case 'SET_TAX_FORM_FILE_URL':
             // Check at reducer time so batched upload/read replies stay ordered.
             if (action.expectedRevision !== undefined && action.expectedRevision !== state.tax_form_preview_revision) return state;
+            if (action.expectedVersion !== undefined && action.expectedVersion !== state.tax_form_version) return state;
             return { ...state, tax_form_file_url: action.payload, tax_form_preview_revision: state.tax_form_preview_revision + Number(action.expectedRevision === undefined) };
         default:
             return state;

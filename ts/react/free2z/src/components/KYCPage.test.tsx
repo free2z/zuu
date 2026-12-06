@@ -60,6 +60,7 @@ async function openThroughUpload() {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.change(await screen.findByLabelText('Type Your Full Name'), { target: { value: 'Ada' } });
     fireEvent.click(screen.getByRole('checkbox'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1));
     return client;
 }
 
@@ -144,6 +145,7 @@ test('a newer profile version clears the old document and cannot advance on a st
     profile.tax_form_version += 1;
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByText('Review and Confirm Your W-9 Form');
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByText('Are you a US citizen?');
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Next' })).toHaveLength(1));
@@ -159,5 +161,41 @@ test('a newer profile version clears the old document and cannot advance on a st
     await act(async () => { failPreview(); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled());
     expect(screen.queryByRole('link', { name: 'Download Finished Form' })).not.toBeInTheDocument();
+    client.clear();
+});
+
+
+test("leaving and reopening KYC cannot reuse an earlier visit's pending document", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const mount = () => render(<QueryClientProvider client={client}><HelmetProvider><KYCPage /></HelmetProvider></QueryClientProvider>);
+    const get = http.get.getMockImplementation()!;
+    let finishOldPreview: () => void;
+    let previewReads = 0;
+    http.get.mockImplementation((url) => {
+        if (!url.endsWith('get-tax-form-file')) return get(url);
+        previewReads += 1;
+        return previewReads === 1
+            ? new Promise((resolve) => { finishOldPreview = () => resolve({ data: { file: '/private/old.pdf' } }); })
+            : Promise.resolve({ data: { file: '/private/replacement.pdf' } });
+    });
+    const firstVisit = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(finishOldPreview).toBeDefined());
+    firstVisit.unmount();
+    // The shared query client outlives the page, as it does during navigation.
+    profile.tax_form_version = 5;
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('link', { name: 'Download Finished Form' })).toHaveAttribute('href', '/private/replacement.pdf');
+    expect(previewReads).toBe(2);
+    await act(async () => { finishOldPreview(); });
+    expect(screen.getByRole('link', { name: 'Download Finished Form' })).toHaveAttribute('href', '/private/replacement.pdf');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(await screen.findByLabelText('Type Your Full Name'), { target: { value: 'Ada' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/kyc/tax-form-signature', { tax_form_signature: 'Ada', tax_form_version: 5, tax_form_classification: 'W-9' }));
     client.clear();
 });

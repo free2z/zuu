@@ -24,14 +24,20 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
     const [uploadProgress, setUploadProgress] = React.useState(0);
     const queryClient = useQueryClient();
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
+    const [creator] = useGlobalState('creator');
 
-    const fetchInitialState = useQuery('initialTaxForm', async () => {
+    // Each mounted visit owns its pending reads; cached work from an earlier
+    // visit must not accompany a newly loaded signing version.
+    const previewScope = React.useId();
+    const previewQuery = ['initialTaxForm', previewScope, creator.username];
+    const fetchInitialState = useQuery(previewQuery, async () => {
         const previewRevision = state.tax_form_preview_revision;
+        const previewVersion = state.tax_form_version;
         const response = await axios.get('/api/kyc/get-tax-form-file');
-        return { ...response, previewRevision };
+        return { ...response, previewRevision, previewVersion };
     }, {
         onSuccess: (data) => {
-            dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: data.data.file, expectedRevision: data.previewRevision });
+            dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: data.data.file, expectedRevision: data.previewRevision, expectedVersion: data.previewVersion });
         },
         onError: (error) => {
             console.error('Error fetching initial state:', error);
@@ -61,8 +67,8 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
         onSuccess: async (res) => {
             // The upload response is authoritative. An older pending/failed
             // read must neither replace its preview nor prevent continuing.
-            await queryClient.cancelQueries('initialTaxForm');
-            queryClient.setQueryData('initialTaxForm', { data: { file: res.data.file_url } });
+            await queryClient.cancelQueries(previewQuery, { exact: true });
+            queryClient.setQueryData(previewQuery, { data: { file: res.data.file_url } });
             dispatch({ type: 'SET_TAX_FORM_VERSION', payload: res.data.tax_form_version });
             dispatch({ type: 'SET_UPLOADING', payload: false });
             dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: res.data.file_url });
