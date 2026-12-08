@@ -1,6 +1,13 @@
 import { digitalPurchasesUnavailable } from "@/lib/purchases/availability";
 import { PurchaseUnavailable } from "@/components/common/PurchaseUnavailable";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -75,7 +82,6 @@ interface JustStarted {
 type RoomLoad = {
   streams: Livestream[];
   inviteTicket: DyteJoinTicket | null;
-  unavailableMeetingId?: string;
 };
 
 export function Room() {
@@ -145,24 +151,9 @@ export function Room() {
       ) {
         throw new Error("Unexpected livestream identity.");
       }
-      if (!stream) {
-        // Confirmed absence invalidates this identity. A later poll can discover
-        // a replacement, but its media requires a separately authorized join.
-        if (publicRoom.current === selected) publicRoom.current = null;
-        return {
-          streams: [], inviteTicket: null,
-          unavailableMeetingId: selected.meetingId,
-        };
-      }
-      return { streams: [stream], inviteTicket: null };
+      return { streams: stream ? [stream] : [], inviteTicket: null };
     }
     const streams = await live.listPublic();
-    const found = streams.find((stream) => stream.username === username);
-    if (found?.meetingId) {
-      publicRoom.current = {
-        username, meetingId: found.meetingId, kind: found.kind,
-      };
-    }
     return { streams, inviteTicket: null };
   }, [justStarted, inviteSecret, privateInviteAttempt, username]);
 
@@ -200,6 +191,7 @@ export function Room() {
       };
       return {
         id: `local-${username}`,
+        meetingId: resolved.ticket.meetingId,
         username,
         creator: {
           username,
@@ -224,10 +216,46 @@ export function Room() {
     return null;
   }, [data, username, justStarted, user]);
 
-  // Connection ticket, set once the viewer/host is in.
-  const [ticket, setTicket] = useState<DyteJoinTicket | null>(
-    justStarted?.ticket ?? null,
+  // This object identifies one selected-room lifetime. Count-only refreshes
+  // keep it stable; absence, replacement or a new invitation creates another.
+  const selection = useMemo(
+    () => ({
+      username,
+      meetingId: stream?.meetingId,
+      kind: stream?.kind,
+      entrance: justStarted ?? inviteSecret,
+    }),
+    [username, stream?.meetingId, stream?.kind, justStarted, inviteSecret],
   );
+  const committedSelection = useRef(selection);
+  const [ticketState, setTicketState] = useState<{
+    value: DyteJoinTicket;
+    selection: typeof selection;
+  } | null>(() => justStarted ? { value: justStarted.ticket, selection } : null);
+  const ticket = ticketState?.selection === selection &&
+    ticketState.value.meetingId === selection.meetingId ? ticketState.value : null;
+
+  useLayoutEffect(() => {
+    if (committedSelection.current !== selection) joinedActor.current = null;
+    committedSelection.current = selection;
+    // Only committed useAsync data may change the next request's identity.
+    // A superseded loader's 404 has no effect on this ref or its ticket.
+    publicRoom.current =
+      !justStarted && !inviteSecret && selection.meetingId && selection.kind
+        ? { username, meetingId: selection.meetingId, kind: selection.kind }
+        : null;
+    setTicketState(current => current?.selection === selection ? current : null);
+  }, [selection, justStarted, inviteSecret, username]);
+
+  const acceptTicket = useCallback((value: DyteJoinTicket) => {
+    if (
+      !mounted.current || committedSelection.current !== selection ||
+      value.meetingId !== selection.meetingId
+    ) return false;
+    setTicketState({ value, selection });
+    return true;
+  }, [selection]);
+
   // Private invites remain memory-only. Keeping the active secret here lets a
   // failed viewer request obtain a fresh ticket without putting it in storage,
   // diagnostics, query parameters, or the ticket itself.
@@ -236,24 +264,14 @@ export function Room() {
   );
 
   useEffect(() => {
-    if (
-      data?.unavailableMeetingId &&
-      ticket?.meetingId === data.unavailableMeetingId
-    ) {
-      setTicket(null);
-      joinedActor.current = null;
-    }
-  }, [data?.unavailableMeetingId, ticket]);
-
-  useEffect(() => {
     if (!data?.inviteTicket) return;
     const isHost = user?.username.toLowerCase() === username.toLowerCase();
-    setTicket(
+    acceptTicket(
       isHost && data.inviteTicket.as !== "host"
         ? { ...data.inviteTicket, as: "host" }
         : data.inviteTicket,
     );
-  }, [data?.inviteTicket, user?.username, username]);
+  }, [data?.inviteTicket, user?.username, username, acceptTicket]);
 
   if (loading && !stream && !error) {
     return <RoomSkeleton />;
@@ -395,7 +413,7 @@ export function Room() {
                           previous,
                           activeJoinSecret,
                         ),
-                      onTicketRefreshed: setTicket,
+                      onTicketRefreshed: acceptTicket,
                     }
                   : {})}
               />
@@ -515,6 +533,7 @@ export function Room() {
               stream={stream}
               tuzis={tuzis}
               onJoined={(t, secret) => {
+                if (!acceptTicket(t)) return;
                 const actor = useSession.getState().user;
                 const token = getToken();
                 joinedActor.current =
@@ -522,7 +541,6 @@ export function Room() {
                     ? { id: actor.id, username: actor.username, token }
                     : null;
                 setActiveJoinSecret(secret);
-                setTicket(t);
                 if (stream.kind === "ppv" && stream.price_tuzis > 0) {
                   adjustTuzis(-stream.price_tuzis);
                 }

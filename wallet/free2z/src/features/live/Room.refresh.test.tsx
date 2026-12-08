@@ -11,6 +11,7 @@ const controls = vi.hoisted(() => ({
   getPublic: vi.fn(),
   join: vi.fn(),
   leave: vi.fn(),
+  refreshTicket: null as null | ((ticket: any) => boolean),
   session: {
     user: { id: 2, username: "viewer" },
     loading: false,
@@ -39,9 +40,18 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/hooks/usePaidIntent", () => ({ usePaidIntent: () => null }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("./Stage", () => ({
-  Stage: () => {
+  Stage: ({ ticket, onTicketRefreshed }: any) => {
+    controls.refreshTicket = onTicketRefreshed;
     useEffect(() => () => controls.leave(), []);
-    return <div data-testid="connected-stage">Connected</div>;
+    return (
+      <div
+        data-testid="connected-stage"
+        data-meeting={ticket.meetingId}
+        data-token={ticket.authToken}
+      >
+        Connected
+      </div>
+    );
   },
 }));
 import { Room } from "./Room";
@@ -81,6 +91,7 @@ beforeEach(() => {
     as: "participant",
   });
   controls.leave.mockReset();
+  controls.refreshTicket = null;
   vi.spyOn(window, "setInterval").mockImplementation(
     (callback: TimerHandler) => {
       poll = callback as () => void;
@@ -97,13 +108,7 @@ afterEach(async () => {
   container.remove();
   vi.restoreAllMocks();
 });
-async function connect(kind: "broadcast" | "ppv" = "broadcast") {
-  const selected = { ...stream, kind, price_tuzis: kind === "ppv" ? 45 : 0 };
-  controls.listPublic
-    .mockReset()
-    .mockResolvedValueOnce([selected])
-    .mockResolvedValue([]);
-  controls.getPublic.mockResolvedValue({ ...selected, participants: 7 });
+async function mountRoom() {
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={["/live/alice"]}>
@@ -113,6 +118,15 @@ async function connect(kind: "broadcast" | "ppv" = "broadcast") {
       </MemoryRouter>,
     ),
   );
+}
+async function connect(kind: "broadcast" | "ppv" = "broadcast") {
+  const selected = { ...stream, kind, price_tuzis: kind === "ppv" ? 45 : 0 };
+  controls.listPublic
+    .mockReset()
+    .mockResolvedValueOnce([selected])
+    .mockResolvedValue([]);
+  controls.getPublic.mockResolvedValue({ ...selected, participants: 7 });
+  await mountRoom();
   const join = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes(
       kind === "broadcast" ? "Join free" : MESSAGE_KEYS.livePpvJoin,
@@ -196,4 +210,114 @@ it("rediscovers a replacement after confirmed absence and requires a fresh join"
     { expectedMeetingId: "alice-replacement" },
   );
   expect(container.querySelector("[data-testid=connected-stage]")).toBeTruthy();
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+it("a superseded 404 cannot invalidate the selection retained after a newer refresh failure", async () => {
+  await connect();
+  const first = deferred<Livestream | null>();
+  const second = deferred<Livestream | null>();
+  controls.getPublic
+    .mockReset()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockResolvedValue({ ...stream, participants: 8 });
+  await act(async () => poll());
+  await act(async () => poll());
+  await act(async () => first.resolve(null));
+  await act(async () => second.reject(new Error("503")));
+  await act(async () => poll());
+  expect(controls.listPublic).toHaveBeenCalledTimes(1);
+  expect(controls.getPublic).toHaveBeenCalledTimes(3);
+  expect(controls.leave).not.toHaveBeenCalled();
+  expect(
+    container
+      .querySelector("[data-testid=connected-stage]")
+      ?.getAttribute("data-meeting"),
+  ).toBe("alice-room");
+});
+
+it.each(["alice-replacement", "alice-room"])(
+  "a delayed obsolete join cannot overwrite replacement %s",
+  async (replacementId) => {
+    const oldJoin = deferred<any>();
+    controls.join
+      .mockReset()
+      .mockReturnValueOnce(oldJoin.promise)
+      .mockResolvedValueOnce({
+        authToken: "replacement-token",
+        meetingId: replacementId,
+        as: "participant",
+      });
+    await mountRoom();
+    const clickJoin = async () => {
+      const button = [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("Join free"),
+      );
+      expect(button).toBeTruthy();
+      await act(async () => button!.click());
+    };
+    await clickJoin();
+    controls.getPublic.mockResolvedValue(null);
+    await act(async () => poll());
+    controls.listPublic.mockReset().mockResolvedValue([
+      {
+        ...stream,
+        id: "2",
+        meetingId: replacementId,
+        title: "Replacement stream",
+      },
+    ]);
+    await act(async () => poll());
+    await clickJoin();
+    expect(
+      container
+        .querySelector("[data-testid=connected-stage]")
+        ?.getAttribute("data-meeting"),
+    ).toBe(replacementId);
+    await act(async () =>
+      oldJoin.resolve({
+        authToken: "old-token",
+        meetingId: "alice-room",
+        as: "participant",
+      }),
+    );
+    expect(
+      container
+        .querySelector("[data-testid=connected-stage]")
+        ?.getAttribute("data-meeting"),
+    ).toBe(replacementId);
+    expect(
+      container
+        .querySelector("[data-testid=connected-stage]")
+        ?.getAttribute("data-token"),
+    ).toBe("replacement-token");
+  },
+);
+
+it("rejects a delayed ticket refresh after the selected room ends", async () => {
+  await connect();
+  const obsoleteRefresh = controls.refreshTicket;
+  expect(obsoleteRefresh).toBeTypeOf("function");
+  controls.getPublic.mockResolvedValue(null);
+  await act(async () => poll());
+  await act(async () => {
+    expect(
+      obsoleteRefresh!({
+        authToken: "obsolete-refreshed",
+        meetingId: "alice-room",
+        as: "participant",
+      }),
+    ).toBe(false);
+  });
+  expect(container.querySelector("[data-testid=connected-stage]")).toBeNull();
 });
