@@ -62,7 +62,7 @@ from dj.free2z.throttling import (
     LINK_LANDING_THROTTLES, LOGIN_PATH_THROTTLES, OAUTH_STATE_THROTTLES,
     OAUTH_COMPLETION_THROTTLES,
     NATIVE_CHECKOUT_RETURN_THROTTLES, OIDC_AUTHORIZE_THROTTLES,
-    OIDC_TOKEN_THROTTLES, PASSWORD_LOGIN_THROTTLES,
+    OIDC_TOKEN_THROTTLES, PASSWORD_LOGIN_THROTTLES, PASSWORD_RESET_REQUEST_THROTTLES,
     POLLING_THROTTLES,
     THIRD_PARTY_OAUTH_THROTTLES,
     THROTTLE_FAIL_OPEN_EVENT,
@@ -96,6 +96,7 @@ ALL_PUBLIC_THROTTLE_LISTS = [
     LOGIN_PATH_THROTTLES,
     PASSWORD_LOGIN_THROTTLES,
     ACCOUNT_RECOVERY_THROTTLES,
+    PASSWORD_RESET_REQUEST_THROTTLES,
     LINK_LANDING_THROTTLES,
     NATIVE_CHECKOUT_RETURN_THROTTLES,
     THIRD_PARTY_OAUTH_THROTTLES,
@@ -381,7 +382,7 @@ def test_storytime_generation_throttle_is_per_account_only():
     ALL_PUBLIC_THROTTLE_LISTS,
     ids=[
         "polling", "login_path", "password_login", "account_recovery",
-        "link_landing",
+        "password_reset_request", "link_landing",
         "native_checkout_return", "third_party_oauth", "oauth_state",
         "oauth_completion", "broadcast_join", "oidc_authorize", "oidc_token",
     ],
@@ -441,7 +442,7 @@ def test_anon_scopes_are_distinct():
     become one shared per-IP budget again, and the starvation test below can
     still pass while the isolation is gone in production.
     """
-    #The ONE sanctioned exception, and the reason it is not a loophole.
+    #The login exception, and the reason it is not a loophole.
     #``anon-login`` is deliberately reached by two lists: LOGIN_PATH (for
     #/api/start/) and PASSWORD_LOGIN (for /api/auth/login/). They are two
     #legs of ONE sign-in attempt, so they must share one budget — a second
@@ -451,7 +452,10 @@ def test_anon_scopes_are_distinct():
     #
     #Adding to this set is a decision to re-create  for those scopes;
     #adding a scope to two lists WITHOUT adding it here still fails.
-    SHARED_ON_PURPOSE = {"anon-login"}
+    # Recovery request and consume also share one existing IP budget.
+    # The request variant charges signed-in callers as well; it does not
+    # create an additional allowance for anonymous recovery traffic.
+    SHARED_ON_PURPOSE = {"anon-login", "anon-recovery"}
 
     scopes = [
         t.scope

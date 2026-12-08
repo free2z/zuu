@@ -924,6 +924,8 @@ ZCASH_CHALLENGE_ALLOW_LOCAL_CACHE = True
 # local development and pytest serialize LocMem access, while prod_settings
 # disables this escape hatch so every replica shares one atomic Redis limit.
 NATIVE_RETURN_ALLOW_LOCAL_CACHE = True
+# Local tests/development share one process; deployed reset admission uses Redis.
+PASSWORD_RESET_ALLOW_LOCAL_CACHE = True
 # Namespace native-return admission by the configured database environment.
 # Deployments sharing a Redis database must not consume one another's owner
 # or provider budgets.

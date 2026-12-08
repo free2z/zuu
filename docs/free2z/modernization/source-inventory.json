@@ -3,7 +3,7 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 990,
+    "django-python": 992,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
@@ -3511,7 +3511,20 @@
       "path": "py/free2z/dj/apps/emails/recovery_worker.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "0e869b54a0c8ad41e459334e6200c7b3346b64ec84ea89fe57dac1a035c434f3",
+      "sha256": "f350494911a9a7c7bbca2f5937efe67a643c83924dbf121d084aeb9eb01bba95",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/emails/reset_admission.py",
+      "subsystem": "emails",
+      "kind": "django-python",
+      "sha256": "2c0ed72a021bd529dca0d857d50f23377f753f483a2e9ee05a3d0b8c00564a31",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -3781,6 +3794,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/emails/test_reset_admission.py",
+      "subsystem": "emails",
+      "kind": "django-python",
+      "sha256": "0396d2b4c020efe841993587c65fad35e79f53b8ca28a27e8223a2dca358dd52",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/emails/test_reset_enumeration.py",
       "subsystem": "emails",
       "kind": "django-python",
@@ -3915,72 +3941,72 @@
       "path": "py/free2z/dj/apps/emails/views.py",
       "subsystem": "emails",
       "kind": "django-python",
-      "sha256": "66b05a64e5d5eb3dba80f25535f9f257be1ffe53a0e0796d7cc21e8d57c2a39a",
+      "sha256": "dc2bc65ec14c5725ecbe40d495b48d7b0dc8515bdf72d2544b50a806775f36ad",
       "facts": [
         {
           "type": "declaration",
           "name": "PasswordIsSetView",
-          "line": 906
+          "line": 925
         },
         {
           "type": "declaration",
           "name": "RecoveryStatusView",
-          "line": 927
+          "line": 946
         },
         {
           "type": "declaration",
           "name": "ResendEmailView",
-          "line": 1197
+          "line": 1216
         },
         {
           "type": "declaration",
           "name": "AddEmailView",
-          "line": 1296
+          "line": 1315
         },
         {
           "type": "declaration",
           "name": "ConfirmEmailView",
-          "line": 1549
+          "line": 1568
         },
         {
           "type": "declaration",
           "name": "EmailStatusView",
-          "line": 1699
+          "line": 1718
         },
         {
           "type": "declaration",
           "name": "ToggleEmailPublicView",
-          "line": 1740
+          "line": 1759
         },
         {
           "type": "declaration",
           "name": "ToggleEmailNotificationsView",
-          "line": 1772
+          "line": 1791
         },
         {
           "type": "declaration",
           "name": "DeleteEmailView",
-          "line": 1803
+          "line": 1822
         },
         {
           "type": "declaration",
           "name": "OptOutEmailView",
-          "line": 1843
+          "line": 1862
         },
         {
           "type": "declaration",
           "name": "ChangePasswordView",
-          "line": 2090
+          "line": 2109
         },
         {
           "type": "declaration",
           "name": "RequestResetPasswordView",
-          "line": 2199
+          "line": 2218
         },
         {
           "type": "declaration",
           "name": "ResetPasswordAPIView",
-          "line": 2276
+          "line": 2341
         }
       ],
       "triage": {
@@ -14367,7 +14393,7 @@
       "path": "py/free2z/dj/apps/test_throttling.py",
       "subsystem": "test_throttling.py",
       "kind": "django-python",
-      "sha256": "e027f5eaf27d77c4b4298c21813c1aa7aef37aedecedc700f43d780e9a76e052",
+      "sha256": "23b68af6e7cd672dff8b33e144da2f39fca41dacdaad13a5b163e736bdef094e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -17199,7 +17225,7 @@
       "path": "py/free2z/dj/free2z/prod_settings.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "17371f2fc4b61b63b9e728a7412ac2ba3182dcf7151226556440bc48a5435e81",
+      "sha256": "c305314e54409727200af359a710fe2e023832a0d917ae36e362188d011daeb6",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -17339,7 +17365,7 @@
       "path": "py/free2z/dj/free2z/settings.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "f3a8b647c96751e83a736a2bbeb3d48a6e322df9204512c07e4377355424ad7d",
+      "sha256": "c4cfb8083fd63f1d8f94ac1c310d74dc72361bc4cecf3307dfc05ccdc27b83f6",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -17352,7 +17378,7 @@
       "path": "py/free2z/dj/free2z/throttling.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "8da5d95399bc57b3f0ca0793a82eeaef7e1335ad33565d12dc938bc5e881f7fd",
+      "sha256": "7ed2385d9a3b2be242f4abba1fe917710aedbd46ce5fe9296e746decb39ee892",
       "facts": [],
       "triage": {
         "owner": "free2z",
