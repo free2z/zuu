@@ -115,3 +115,20 @@ def test_real_redis_count_ttls_fallback_and_generation_fence(real_count_cache, m
     monkeypatch.setattr(client, 'get_participants_count', unavailable)
     assert client.get_cached_participants_count('test-room') == 7
     assert backend.get(stale) == 7
+
+
+def test_real_redis_batch_snapshots_preserve_identity_and_freshness(real_count_cache):
+    backend = real_count_cache
+    key = provider._count_snapshot_key('test-room')
+    snapshot = {"version": 1, "count": 7,
+                "observed_at": provider.timezone.now().isoformat(),
+                "room_id": "test-room", "provider_session_id": "session-a"}
+    backend.set(key, snapshot, 90)
+    client = provider.DyteClient()
+    assert client.get_cached_participant_snapshots({
+        'test-room': 'session-a', 'missing-room': None,
+    }) == {'test-room': snapshot, 'missing-room': None}
+    assert client.get_cached_participant_snapshots({'test-room': 'session-b'}) == {'test-room': None}
+    snapshot['observed_at'] = (provider.timezone.now() - provider.timezone.timedelta(seconds=91)).isoformat()
+    backend.set(key, snapshot, 90)
+    assert client.get_cached_participant_snapshots({'test-room': 'session-a'}) == {'test-room': None}

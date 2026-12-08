@@ -829,6 +829,30 @@ class DyteClient(object):
         except Exception:
             logger.warning("participant snapshot cache read failed", exc_info=True)
             return None
+        return self._validated_participant_snapshot(snapshot, meeting_id, provider_session_id)
+
+    def get_cached_participant_snapshots(self, meetings):
+        """Read optional counts in one cache operation, with no per-row retry.
+
+        ``meetings`` maps room ids to provider sessions. A failed batch leaves
+        every requested count unknown within one cache socket-timeout budget.
+        """
+        if not meetings:
+            return {}
+        try:
+            snapshots = cache.get_many([_count_snapshot_key(room) for room in meetings])
+        except Exception:
+            logger.warning("participant snapshot batch read failed", exc_info=True)
+            snapshots = {}
+        return {
+            room: self._validated_participant_snapshot(
+                snapshots.get(_count_snapshot_key(room)), room, session,
+            )
+            for room, session in meetings.items()
+        }
+
+    @staticmethod
+    def _validated_participant_snapshot(snapshot, meeting_id, provider_session_id):
         if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
             return None
         if snapshot.get("room_id") != meeting_id:

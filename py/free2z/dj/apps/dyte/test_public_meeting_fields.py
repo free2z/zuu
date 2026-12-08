@@ -417,3 +417,43 @@ def test_discovery_uses_optimized_avatar_and_static_fallback(
     assert rows[without_avatar.username]["avatar"] == default_logo_url()
     assert rows[missing_rendition.username]["avatar"] == default_logo_url()
     assert len(queries) == 2, [query["sql"] for query in queries]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("discovery", [True, False], ids=["discovery-36", "listing-48"])
+def test_public_snapshot_cache_failure_has_one_request_wide_read_budget(
+    api_client, creator_factory, mocker, discovery,
+):
+    # Count actual cache-boundary operations, including failures. At a 3s
+    # socket timeout a per-row loop would spend 108/144s on optional counts.
+    for index in range(12 if discovery else 16):
+        creator = creator_factory(username=f"cache-budget-{index}")
+        for kind in ("broadcast", "ppv", "subscribers-only"):
+            _live_room(creator, meeting_id=f"cache-budget-{index}-{kind}", meeting_type=kind)
+    cache_get = cache.get
+    reads = []
+
+    def failing_get(key, *args, **kwargs):
+        if key.startswith(_count_snapshot_key("")):
+            reads.append([key])
+            raise TimeoutError("unresponsive snapshot cache")
+        return cache_get(key, *args, **kwargs)
+
+    def failing_get_many(keys, *args, **kwargs):
+        reads.append(list(keys))
+        raise TimeoutError("unresponsive snapshot cache")
+
+    mocker.patch("dj.apps.dyte.client.cache.get", side_effect=failing_get)
+    mocker.patch("dj.apps.dyte.client.cache.get_many", side_effect=failing_get_many)
+    probe = mocker.patch("dj.apps.dyte.client.DyteClient.get_participants_count")
+    endpoint = "public-meeting-discovery" if discovery else "public-meeting-list"
+    response = api_client.get(reverse(endpoint), {"page_size": 48})
+
+    assert response.status_code == 200
+    rows = response.json()["results"]
+    assert len(rows) == (36 if discovery else 48)
+    assert all(row["participant_count"] is None for row in rows)
+    assert all(row["participant_count_as_of"] is None for row in rows)
+    assert len(reads) == 1
+    assert len(reads[0]) == len(rows)
+    probe.assert_not_called()

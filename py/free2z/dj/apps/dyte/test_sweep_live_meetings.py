@@ -512,14 +512,14 @@ def test_live_status_does_not_500_on_provider_error(
 ):
     """A provider hiccup must not 500 a public, bot-crawled endpoint."""
     creator = creator_factory()
-    _make_meeting(creator, "live-status-boom")
+    _make_meeting(creator, "live-status-boom", last_seen_at=timezone.now())
     _patch_count(mocker, side_effect=Exception("provider 503"))
 
     resp = api_client.get(
         reverse("live_meeting_status", args=[creator.username]))
 
     assert resp.status_code == 200
-    # A failed count observation cannot turn a live database row into offline.
+    # A failed count observation cannot turn recent confirmed presence into offline.
     assert set(resp.json()) == {"broadcast"}
     assert resp.json()["broadcast"]["participants"] is None
     assert resp.json()["broadcast"]["participant_count_as_of"] is None

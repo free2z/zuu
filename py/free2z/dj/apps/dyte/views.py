@@ -1949,6 +1949,16 @@ class PublicMeetingViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         return self._live_queryset().order_by('-created_at')
 
+    def get_serializer(self, *args, **kwargs):
+        if kwargs.get('many') and args:
+            rows = list(args[0])
+            args = (rows, *args[1:])
+            context = kwargs.setdefault('context', self.get_serializer_context())
+            context['participant_snapshots'] = DyteClient().get_cached_participant_snapshots({
+                row.meeting_id: row.provider_session_id for row in rows
+            })
+        return super().get_serializer(*args, **kwargs)
+
     @extend_schema(
         operation_id='dyte_public_discovery_list',
         description=(
@@ -2012,13 +2022,9 @@ class PublicMeetingViewSet(viewsets.ReadOnlyModelViewSet):
                 getattr(row, '_discovery_has_more', False) for row in rows
             ),
         }
-        dc = DyteClient()
-        snapshots = {
-            row.meeting_id: dc.get_cached_participant_snapshot(
-                row.meeting_id, row.provider_session_id,
-            )
-            for row in rows
-        }
+        snapshots = DyteClient().get_cached_participant_snapshots({
+            row.meeting_id: row.provider_session_id for row in rows
+        })
         response = Response(PublicMeetingDiscoverySerializer(
             payload, context={'participant_snapshots': snapshots},
         ).data)
@@ -2057,7 +2063,7 @@ def live_meeting_status(request, username):
         # enum, so one legacy off-enum row would invalidate the
         # whole payload and hide that creator's real streams.
         meeting_type__in=PUBLIC_MEETING_TYPES,
-    ).values('meeting_type', 'meeting_id', 'price_per_minute', 'provider_session_id')
+    ).values('meeting_type', 'meeting_id', 'price_per_minute', 'provider_session_id', 'last_seen_at')
     # Count lookups use the short shared cache. In particular this endpoint
     # must not fan out a provider request for every card on a creator page.
     resp = {}
@@ -2076,6 +2082,14 @@ def live_meeting_status(request, username):
         snapshot = dc.get_cached_participant_snapshot(
             meeting['meeting_id'], meeting.get('provider_session_id'),
         )
+        last_seen_at = meeting.pop('last_seen_at')
+        if snapshot is None and (
+            last_seen_at is None or last_seen_at < timezone.now() - timezone.timedelta(
+                seconds=settings.DYTE_LIVE_LAST_SEEN_TTL_SECONDS)
+        ):
+            # Unknown counts do not extend the existing public presence TTL.
+            # A stalled sweep must not keep an ended room advertised forever.
+            continue
         meeting['participants'] = snapshot['count'] if snapshot else None
         meeting['participant_count_as_of'] = snapshot['observed_at'] if snapshot else None
         session_id = meeting.pop('provider_session_id')

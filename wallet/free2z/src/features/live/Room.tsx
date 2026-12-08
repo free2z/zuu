@@ -100,6 +100,12 @@ export function Room() {
   const user = useSession((s) => s.user);
   const sessionLoading = useSession((s) => s.loading);
 
+  const publicRoom = useRef<{
+    username: string;
+    meetingId: string;
+    kind: StreamKind;
+  } | null>(null);
+
   // A host who just went live already has their stream + ticket in navigation
   // state, so we can render the room immediately and skip the public listing
   // fetch entirely — keeping the heavy request off the "Go live" entrance frame
@@ -124,11 +130,29 @@ export function Room() {
         ),
       };
     }
-    return { streams: await live.listPublic(), inviteTicket: null };
+    const selected = publicRoom.current;
+    if (selected?.username === username) {
+      const stream = await live.getPublic(selected.meetingId);
+      if (
+        stream &&
+        (stream.username !== username || stream.kind !== selected.kind)
+      ) {
+        throw new Error("Unexpected livestream identity.");
+      }
+      return { streams: stream ? [stream] : [], inviteTicket: null };
+    }
+    const streams = await live.listPublic();
+    const found = streams.find((stream) => stream.username === username);
+    if (found?.meetingId) {
+      publicRoom.current = {
+        username, meetingId: found.meetingId, kind: found.kind,
+      };
+    }
+    return { streams, inviteTicket: null };
   }, [justStarted, inviteSecret, privateInviteAttempt, username]);
 
-  // Refresh the same authoritative listing while visible so snapshot age is
-  // bounded on a room kept open for longer than the server freshness window.
+  // Once selected, refresh by room identity. Discovery pagination is not an
+  // authoritative end-of-room signal for a connected viewer.
   useEffect(() => {
     if (justStarted || inviteSecret) return;
     const interval = window.setInterval(() => {

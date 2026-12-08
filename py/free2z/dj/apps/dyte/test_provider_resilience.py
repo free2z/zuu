@@ -418,6 +418,7 @@ def test_live_status_distinguishes_unknown_count_from_confirmed_zero(
     CreatorMeeting.objects.create(
         creator=host, meeting_id=room, meeting_type="broadcast",
         is_public=True, live_now=True, provider_session_id=session,
+        last_seen_at=timezone.now(),
     )
     CreatorMeeting.objects.create(
         creator=host, meeting_id=f"{room}-private", meeting_type="private",
@@ -460,6 +461,7 @@ def test_live_status_keeps_room_when_refresh_invalidates_snapshot_and_provider_f
     CreatorMeeting.objects.create(
         creator=host, meeting_id=room, meeting_type="broadcast",
         is_public=True, live_now=True, provider_session_id=session,
+        last_seen_at=timezone.now(),
     )
     recent_key, stale_key = _count_cache_keys(room)
     cache.delete(recent_key)
@@ -479,3 +481,26 @@ def test_live_status_keeps_room_when_refresh_invalidates_snapshot_and_provider_f
     assert result.data["broadcast"]["participants"] is None
     assert result.data["broadcast"]["participant_count_as_of"] is None
     assert result.data["broadcast"]["session_id"] == str(session)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("age", [None, 299, 301], ids=["no-presence", "fresh-presence", "expired-presence"])
+def test_unknown_status_requires_recent_presence(
+    api_client, creator_factory, mocker, settings, age,
+):
+    settings.DYTE_LIVE_LAST_SEEN_TTL_SECONDS = 300
+    host = creator_factory(username=f"presence-contract-{age}")
+    room = CreatorMeeting.objects.create(
+        creator=host, meeting_id=f"presence-contract-{age}",
+        meeting_type="broadcast", is_public=True, live_now=True,
+        last_seen_at=None if age is None else timezone.now() - timezone.timedelta(seconds=age),
+    )
+    mocker.patch.object(DyteClient, "get_cached_participants_count", side_effect=requests.Timeout())
+    result = api_client.get(f"/api/dyte/{host.username}/live-status")
+    assert result.status_code == 200
+    if age == 299:
+        assert result.data["broadcast"]["participants"] is None
+    else:
+        assert result.data == {}
+    room.refresh_from_db()
+    assert room.live_now is True  # Read policy never performs host eviction.

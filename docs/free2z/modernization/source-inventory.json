@@ -1191,7 +1191,7 @@
       "path": "py/free2z/dj/apps/dyte/client.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "3c8e33bb9ef00d7b59c62e9f3970991000cdc31432722bc83ef59d514eb8db32",
+      "sha256": "596e99e6c0f37e68a5fc003adfe1f8d943d7c3a77939a8f637e7192c1b2aa880",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1851,7 +1851,7 @@
       "path": "py/free2z/dj/apps/dyte/test_provider_resilience.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "d66b8efefef99464fd8364a6dbfc53005281ed7f90c241757a20d81a5ae4716a",
+      "sha256": "0ca6cc728d7f81161edf52b5c29962cd76fdd13d4b4caa3dc25a5511949c7d47",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1864,7 +1864,7 @@
       "path": "py/free2z/dj/apps/dyte/test_provider_transport_and_redis.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "77634bb1abcda5a9ccc93e97659884cd817f125f1c2274c66a5292bfd74e8869",
+      "sha256": "6f9231872655b7e25e8e6d74990266cca2b48c292d6f00dbc5483423402a0243",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1877,7 +1877,7 @@
       "path": "py/free2z/dj/apps/dyte/test_public_meeting_fields.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "d9becf8e5fbb63fccd88516cd3696a8c0eb6b0013cc038372366df3a6e8017e2",
+      "sha256": "43a0cedf10b058e4d93b94750ef753bb0daa62d030a3138f4c39e3e3fbe3363d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1994,7 +1994,7 @@
       "path": "py/free2z/dj/apps/dyte/test_sweep_live_meetings.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "97cdc838d14ac5c7324a761abf37c0efe487d33eb79aee8753fd33e53bb6098e",
+      "sha256": "730e5880d501b31b5bd3b1e52dbf239f6d62710aab175a841fb5803942bbdb56",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -2287,7 +2287,7 @@
       "path": "py/free2z/dj/apps/dyte/views.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "f8f3c58a1475c5d77b885b6fa26fd75998dae1538f780dd3f06f5ea5b824c920",
+      "sha256": "c244eecbf651fd0c0f1c9f3d9be40b67ae8832e7215d89be1679075067e6fe22",
       "facts": [
         {
           "type": "declaration",
@@ -2302,22 +2302,22 @@
         {
           "type": "declaration",
           "name": "PrivateMeetingManage",
-          "line": 2404
+          "line": 2418
         },
         {
           "type": "declaration",
           "name": "PrivateMeeting",
-          "line": 2550
+          "line": 2564
         },
         {
           "type": "declaration",
           "name": "DyteMeeting",
-          "line": 2683
+          "line": 2697
         },
         {
           "type": "declaration",
           "name": "HostSession",
-          "line": 3504
+          "line": 3518
         }
       ],
       "triage": {

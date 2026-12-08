@@ -2006,6 +2006,30 @@ export const live = {
     }
   },
 
+  /** Refresh one discovered room without relying on its current listing page. */
+  async getPublic(meetingId: string): Promise<Livestream | null> {
+    if (useMock()) {
+      await delay();
+      return (
+        mockLivestreams.find((stream) => stream.meetingId === meetingId) ?? null
+      );
+    }
+    try {
+      const row = await request<RawDyteMeeting>(
+        `/api/dyte/public/${encodeURIComponent(meetingId)}/`,
+        { anonymous: true, cache: "no-store" },
+      );
+      if (row.meeting_id !== meetingId) {
+        throw new Error("Unexpected livestream identity.");
+      }
+      const stream = mapLivestream(row);
+      return stream.live && stream.kind !== "private" ? stream : null;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  },
+
   async status(
     username: string,
     kind?: StreamKind,

@@ -101,3 +101,53 @@ describe("participant count hydration contract", () => {
     });
   });
 });
+
+describe("identity-bound public room refresh", () => {
+  beforeEach(() => requestMock.mockReset());
+  it("refreshes the exact meeting and validates its authoritative count", async () => {
+    requestMock.mockResolvedValue({
+      id: 1,
+      creator,
+      meeting_id: "room/a",
+      meeting_type: "broadcast",
+      live_now: true,
+      participant_count: 7,
+      participant_count_as_of: new Date().toISOString(),
+    });
+    await expect(live.getPublic("room/a")).resolves.toMatchObject({
+      meetingId: "room/a",
+      participants: 7,
+    });
+    expect(requestMock).toHaveBeenCalledWith("/api/dyte/public/room%2Fa/", {
+      anonymous: true,
+      cache: "no-store",
+    });
+  });
+  it("rejects a response for a different room and never exposes private rooms", async () => {
+    requestMock.mockResolvedValueOnce({
+      id: 1,
+      creator,
+      meeting_id: "other-room",
+      meeting_type: "broadcast",
+      live_now: true,
+    });
+    await expect(live.getPublic("alice-room")).rejects.toThrow(
+      "Unexpected livestream identity",
+    );
+    requestMock.mockResolvedValueOnce({
+      id: 1,
+      creator,
+      meeting_id: "alice-room",
+      meeting_type: "private",
+      live_now: true,
+    });
+    await expect(live.getPublic("alice-room")).resolves.toBeNull();
+  });
+  it("distinguishes authoritative absence from a refresh failure", async () => {
+    const { ApiError } = await import("./http");
+    requestMock.mockRejectedValueOnce(new ApiError(404, "missing"));
+    await expect(live.getPublic("alice-room")).resolves.toBeNull();
+    requestMock.mockRejectedValueOnce(new Error("network"));
+    await expect(live.getPublic("alice-room")).rejects.toThrow("network");
+  });
+});
