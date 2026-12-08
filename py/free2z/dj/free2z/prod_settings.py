@@ -168,6 +168,7 @@ else:
 if not os.environ.get("LOCALDEV"):
     ZCASH_CHALLENGE_ALLOW_LOCAL_CACHE = False
     NATIVE_RETURN_ALLOW_LOCAL_CACHE = False
+    PASSWORD_RESET_ALLOW_LOCAL_CACHE = False
     ZCASH_AUTH_ALLOW_REMOTE_ADDR_FALLBACK = False
     CHANNEL_LAYERS = {
         'default': redis_channel_layer_config(

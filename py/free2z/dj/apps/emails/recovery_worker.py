@@ -23,6 +23,9 @@ def bind_parent(expected_parent):
 
 def main():
     try:
+        # The parent masks its deadline while constructing Popen, until it
+        # owns the child handle and can kill/reap it. Do not retain that mask.
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
         if len(sys.argv) != 2 or not bind_parent(int(sys.argv[1])):
             return 23
         message, backend, timeout = pickle.load(sys.stdin.buffer)

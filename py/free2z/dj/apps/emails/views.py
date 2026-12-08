@@ -42,7 +42,7 @@ from rest_framework.request import Request
 from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from dj.free2z.throttling import (
-    ACCOUNT_RECOVERY_THROTTLES, LINK_LANDING_THROTTLES,
+    ACCOUNT_RECOVERY_THROTTLES, PASSWORD_RESET_REQUEST_THROTTLES, LINK_LANDING_THROTTLES,
 )
 from dj.apps.emails.backends import delivery_outcome_unknown
 from dj.apps.g12f.models import Creator
@@ -530,27 +530,46 @@ def _recovery_send_gate(email_instance, *, password=None, epoch=None, reset_toke
 def _bounded_recovery_send(email):
     """Run the provider in a killable process while the caller holds the gate.
 
-    On deadline subprocess.run kills and reaps the worker before returning. A
+    On deadline the parent kills and reaps the worker before returning. A
     timeout or crash is ambiguous: the provider may already have accepted the
     message, so the caller must keep its issuance and quota claim.
     """
+    from .reset_admission import provider_call_boundary
+    import signal
+
     if email is not None:
         _recovery_provider_started.set(True)
     payload = pickle.dumps((email, settings.EMAIL_BACKEND, settings.EMAIL_SEND_TIMEOUT_SECONDS))
     worker_started = time.monotonic()
     try:
-        result = subprocess.run(
-            [sys.executable, '-m', 'dj.apps.emails.recovery_worker', str(os.getpid())],
-            input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=settings.EMAIL_SEND_TIMEOUT_SECONDS, check=False,
-        )
+        with provider_call_boundary():
+            # Popen construction can spawn a child before returning its handle.
+            # Defer this alarm only across construction; unmask inside the
+            # established cleanup region so a pending deadline cannot orphan it.
+            previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+            try:
+                child = subprocess.Popen(
+                    [sys.executable, '-m', 'dj.apps.emails.recovery_worker', str(os.getpid())],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                with child:
+                    try:
+                        signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+                        child.communicate(input=payload, timeout=settings.EMAIL_SEND_TIMEOUT_SECONDS)
+                    except BaseException:
+                        child.kill()
+                        child.wait()
+                        raise
+                returncode = child.returncode
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
     except subprocess.TimeoutExpired:
         raise TimeoutError('recovery mail provider outcome unknown') from None
     finally:
         _recovery_worker_elapsed.set(
             _recovery_worker_elapsed.get() + time.monotonic() - worker_started
         )
-    if result.returncode == 0:
+    if returncode == 0:
         # The local-memory backend lives in the child; mirror its accepted
         # message for Django's documented in-process development/test outbox.
         if email is not None and settings.EMAIL_BACKEND == 'django.core.mail.backends.locmem.EmailBackend':
@@ -559,7 +578,7 @@ def _bounded_recovery_send(email):
                 mail.outbox = []
             mail.outbox.append(email)
         return 1
-    if result.returncode in (20, 21):
+    if returncode in (20, 21):
         raise RuntimeError('recovery mail provider refused the message')
     raise TimeoutError('recovery mail provider outcome unknown')
 
@@ -2203,11 +2222,55 @@ class RequestResetPasswordView(APIView):
     # since the review of, nothing on the sign-in path shares either —
     # /api/start/ fires on every login attempt and would set the floor here.
     permission_classes = [AllowAny]
-    throttle_classes = ACCOUNT_RECOVERY_THROTTLES
+    throttle_classes = PASSWORD_RESET_REQUEST_THROTTLES
     def post(self, request):
+        from . import reset_admission
+
         email_address = request.data.get('email')
         if not email_address:
             return Response({"message": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            email_address = serializers.EmailField(max_length=254).run_validation(email_address)
+        except serializers.ValidationError:
+            return Response({"message": "A valid email is required"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            lease = reset_admission.acquire_reset_request()
+        except reset_admission.ResetAdmissionUnavailable:
+            return self._busy_response()
+        expired = False
+        try:
+            with reset_admission.reset_deadline(
+                lease.remaining_seconds(), close_database=True,
+            ):
+                return self._admitted(email_address)
+        except reset_admission.ResetAdmissionUnavailable:
+            return self._busy_response()
+        except reset_admission.ResetRequestDeadline:
+            expired = True
+            logger.warning("password_reset_request_deadline")
+            return self._response()
+        finally:
+            if not expired:
+                reset_admission.release_reset_request(lease)
+
+    @staticmethod
+    def _busy_response():
+        return Response(
+            {"message": "Password reset is busy. Please try again shortly."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Retry-After": "5"},
+        )
+
+    @staticmethod
+    def _response():
+        return Response(
+            {"message": "If that email is registered and confirmed, password "
+                        "reset instructions have been sent."},
+            status=status.HTTP_200_OK,
+        )
+
+    def _admitted(self, email_address):
+        from .reset_admission import ResetRequestDeadline
 
         # Anti-enumeration: the response must be identical whether or not the
         # address is registered/confirmed and whether or not sending actually
@@ -2215,11 +2278,7 @@ class RequestResetPasswordView(APIView):
         # address got a distinguishable 404 and a throttled send a 406, both of
         # which let an attacker probe which emails have accounts. Always return
         # the same generic 200; do the real work only when we have a match.
-        generic_response = Response(
-            {"message": "If that email is registered and confirmed, password "
-                        "reset instructions have been sent."},
-            status=status.HTTP_200_OK,
-        )
+        generic_response = self._response()
 
         # Every outcome pays for one worker startup. Otherwise the new isolated
         # provider process would add a fresh timing distinction for addresses
@@ -2227,9 +2286,11 @@ class RequestResetPasswordView(APIView):
         request_started = time.monotonic()
         marker = _recovery_provider_started.set(False)
         elapsed_marker = _recovery_worker_elapsed.set(0.0)
+        expired = False
         try:
             try:
-                email_obj = Email.objects.get(email=email_address, confirmed_at__isnull=False)
+                with _bounded_recovery_transaction():
+                    email_obj = Email.objects.get(email=email_address, confirmed_at__isnull=False)
             except Email.DoesNotExist:
                 email_obj = None
             if email_obj is not None:
@@ -2237,22 +2298,26 @@ class RequestResetPasswordView(APIView):
                     send_password_reset_email(email_obj)
                 except Exception:
                     logger.exception("Password reset email send failed for a registered address")
+        except ResetRequestDeadline:
+            expired = True
+            raise
         finally:
-            if not _recovery_provider_started.get():
-                try:
-                    _bounded_recovery_send(None)
-                except Exception:
-                    logger.warning("recovery_mail_worker_unavailable")
-            # Equalize the new two-second lock-wait budget before the response.
-            # Provider I/O retains its existing variable timing; worker startup
-            # is common to all paths and excluded from this pre-worker budget.
-            pre_worker_elapsed = (
-                time.monotonic() - request_started - _recovery_worker_elapsed.get()
-            )
-            if pre_worker_elapsed < 2.0:
-                time.sleep(2.0 - pre_worker_elapsed)
-            _recovery_worker_elapsed.reset(elapsed_marker)
-            _recovery_provider_started.reset(marker)
+            try:
+                if not expired:
+                    if not _recovery_provider_started.get():
+                        try:
+                            _bounded_recovery_send(None)
+                        except Exception:
+                            logger.warning("recovery_mail_worker_unavailable")
+                    # Keep the existing common startup and pre-provider padding.
+                    pre_worker_elapsed = (
+                        time.monotonic() - request_started - _recovery_worker_elapsed.get()
+                    )
+                    if pre_worker_elapsed < 2.0:
+                        time.sleep(2.0 - pre_worker_elapsed)
+            finally:
+                _recovery_worker_elapsed.reset(elapsed_marker)
+                _recovery_provider_started.reset(marker)
         return generic_response
 
 
