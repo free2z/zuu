@@ -3,6 +3,7 @@
   import ConcurrentScreenShares from "$lib/components/stream/ConcurrentScreenShares.svelte";
 
   export let initialViewMode = "MANUAL";
+  export let preSubscribed = false; // Explicitly unsubscribed ownership fixture.
 
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const peers = new Map<string, any>();
@@ -30,6 +31,7 @@
       id,
       name,
       screenShareEnabled: true,
+      manualProducerConfig: { screenshareVideo: preSubscribed },
       screenShareTracks: { video: undefined },
     });
   }
@@ -60,6 +62,8 @@
           return Promise.reject(
             new Error("1206: manual subscription requires MANUAL mode"),
           );
+        for (const id of ids)
+          peers.get(id).manualProducerConfig.screenshareVideo = true;
         return new Promise<void>((resolve, reject) =>
           pending.push({ ids, resolve, reject }),
         );
@@ -68,6 +72,8 @@
         calls.push(`unsubscribe:${ids.join(",")}`);
         if (meeting.participants.viewMode !== "MANUAL")
           throw new Error("1206: manual subscription requires MANUAL mode");
+        for (const id of ids)
+          peers.get(id).manualProducerConfig.screenshareVideo = false;
       },
     },
   };
@@ -86,7 +92,11 @@
       pending,
       mode: (mode: string) => {
         meeting.participants.viewMode = mode;
-        emitter("participants").emit("viewModeChanged", mode);
+        emitter("participants").emit("viewModeChanged", {
+          viewMode: mode,
+          currentPage: 1,
+          pageCount: 1,
+        });
       },
       stop: (id: string) => {
         const p = peers.get(id);

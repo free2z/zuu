@@ -4,7 +4,7 @@
   import { t } from "$lib/i18n";
   import {
     collectScreenShares,
-    diffScreenShareSubscriptions,
+    manageScreenShareSubscriptions,
     limitScreenShares,
   } from "$lib/utils/concurrent-screen-shares";
 
@@ -14,19 +14,10 @@
   let error = "";
   let revision = 0;
   let disposed = false;
-  const owned = new Set<string>();
-  const pending = new Map<string, number>();
-  let generation = 0;
-  let modeEpoch = 0;
-  let manualMode = meeting.participants.viewMode === "MANUAL";
+  let subscriptions:
+    ReturnType<typeof manageScreenShareSubscriptions> | undefined;
   let stopListening = () => {};
   const MAX_SHARES = 4;
-  function alreadySubscribed(id: string) {
-    return Boolean(
-      meeting.participants.joined?.get?.(id)?.manualProducerConfig
-        ?.screenshareVideo,
-    );
-  }
 
   function participants() {
     const joined = meeting.participants?.joined;
@@ -48,91 +39,29 @@
     shares = all;
     if (!all.some((share) => share.id === selectedId))
       selectedId = all[0]?.id ?? "";
-    const nextManualMode = meeting.participants.viewMode === "MANUAL";
-    if (manualMode !== nextManualMode) {
-      manualMode = nextManualMode;
-      modeEpoch += 1;
-      owned.clear();
-      pending.clear();
-      error = "";
-    }
-    // ACTIVE_GRID and other automatic modes own media selection in the SDK.
-    // Calling manual subscription methods there rejects with SDK error 1206.
-    if (!manualMode) return;
-    const remoteIds = all
-      .map((share) => share.id)
-      .filter((id) => id !== meeting.self.id);
-    const desired = new Set(remoteIds);
-    for (const id of [...pending.keys()]) {
-      if (!desired.has(id)) {
-        pending.delete(id);
-        generation += 1;
-      }
-    }
-    for (const id of [...owned]) {
-      if (desired.has(id)) continue;
-      owned.delete(id);
-      pending.delete(id);
-      generation += 1;
-      void meeting.participants
-        .unsubscribe([id], ["screenshareVideo"])
-        .catch(() => {
-          if (!disposed)
-            error = t(
-              "live.screenShares.unsubscribeError",
-              "A screen share ended, but its video subscription could not be released.",
-            );
-        });
-    }
-    for (const id of remoteIds) {
-      if (owned.has(id) || pending.has(id) || alreadySubscribed(id)) continue;
-      const requestGeneration = ++generation;
-      const requestModeEpoch = modeEpoch;
-      pending.set(id, requestGeneration);
-      void meeting.participants
-        .subscribe([id], ["screenshareVideo"])
-        .then(() => {
-          if (
-            requestModeEpoch !== modeEpoch ||
-            meeting.participants.viewMode !== "MANUAL"
-          )
-            return;
-          if (pending.get(id) !== requestGeneration || disposed) {
-            // A newer request may own this peer after a stop/rejoin race.
-            if (!pending.has(id) && !owned.has(id))
-              void meeting.participants
-                .unsubscribe([id], ["screenshareVideo"])
-                .catch(() => {});
-            return;
-          }
-          pending.delete(id);
-          owned.add(id);
-          error = "";
-        })
-        .catch(() => {
-          if (
-            requestModeEpoch === modeEpoch &&
-            pending.get(id) === requestGeneration &&
-            !disposed
-          ) {
-            pending.delete(id);
-            error = t(
-              "live.screenShares.subscribeError",
-              "A shared screen is available, but this device could not subscribe to its video.",
-            );
-          }
-        });
-    }
+    subscriptions?.update(
+      all.map((share) => share.id).filter((id) => id !== meeting.self.id),
+    );
   }
 
   // RealtimeKit emits screenShareUpdate through the aggregate joined map for
   // remote peers; self publishes its own event on meeting.self.
   onMount(() => {
     const joined = meeting.participants.joined;
-    meeting.participants.on?.("viewModeChanged", refresh);
-    const stopModeListener = () =>
-      meeting.participants.off?.("viewModeChanged", refresh);
-    stopListening = stopModeListener;
+    subscriptions = manageScreenShareSubscriptions(meeting, (failure) => {
+      error =
+        failure === "subscribe"
+          ? t(
+              "live.screenShares.subscribeError",
+              "A shared screen is available, but this device could not subscribe to its video.",
+            )
+          : failure === "unsubscribe"
+            ? t(
+                "live.screenShares.unsubscribeError",
+                "A screen share ended, but its video subscription could not be released.",
+              )
+            : "";
+    });
     if (
       !joined ||
       typeof joined.on !== "function" ||
@@ -179,7 +108,6 @@
     syncPeerListeners();
     refresh();
     stopListening = () => {
-      stopModeListener();
       joined.off("participantsUpdate", refresh);
       joined.off("participantLeft", refresh);
       joined.off("participantsCleared", refresh);
@@ -195,13 +123,7 @@
   onDestroy(() => {
     disposed = true;
     stopListening();
-    for (const id of meeting.participants.viewMode === "MANUAL" ? owned : [])
-      void meeting.participants
-        .unsubscribe([id], ["screenshareVideo"])
-        .catch(() => {});
-    owned.clear();
-    pending.clear();
-    generation += 1;
+    subscriptions?.dispose();
   });
 </script>
 
@@ -229,10 +151,7 @@
       {/each}
     </div>
     {#if error}<p role="status" class="text-sm text-amber-200">
-        {t(
-          "live.screenShares.subscribeError",
-          "A shared screen is available, but this device could not subscribe to its video.",
-        )}
+        {error}
       </p>{/if}
     <div
       class="grid min-h-0 grid-cols-1 gap-2 md:grid-cols-2"

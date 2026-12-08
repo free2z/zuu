@@ -158,20 +158,13 @@ for (const initialViewMode of ["ACTIVE_GRID", "MANUAL"]) {
     await page.evaluate(() => window.__shareFixture.mode("MANUAL"));
     await expect
       .poll(calls)
-      .toEqual([
-        "subscribe:remote-a",
-        "subscribe:remote-b",
-        "subscribe:remote-a",
-        "subscribe:remote-b",
-      ]);
+      .toEqual(["subscribe:remote-a", "subscribe:remote-b"]);
     await page.evaluate(() => window.__shareFixture.resolve("remote-a"));
     await page.evaluate(() => window.__shareFixture.dispose());
     await page.evaluate(() => window.__shareFixture.resolve("remote-b"));
     await expect
       .poll(calls)
       .toEqual([
-        "subscribe:remote-a",
-        "subscribe:remote-b",
         "subscribe:remote-a",
         "subscribe:remote-b",
         "unsubscribe:remote-a",
