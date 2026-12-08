@@ -4,18 +4,14 @@
   import { t } from "$lib/i18n";
   import {
     collectScreenShares,
-    manageScreenShareSubscriptions,
+    observeScreenShares,
     limitScreenShares,
   } from "$lib/utils/concurrent-screen-shares";
 
   export let meeting: RealtimeKitClient;
   let shares = [] as ReturnType<typeof collectScreenShares>;
   let selectedId = "";
-  let error = "";
-  let revision = 0;
   let disposed = false;
-  let subscriptions:
-    ReturnType<typeof manageScreenShareSubscriptions> | undefined;
   let stopListening = () => {};
   const MAX_SHARES = 4;
 
@@ -31,7 +27,6 @@
 
   function refresh() {
     if (disposed) return;
-    revision += 1;
     const all = limitScreenShares(
       collectScreenShares(participants()),
       MAX_SHARES,
@@ -39,91 +34,15 @@
     shares = all;
     if (!all.some((share) => share.id === selectedId))
       selectedId = all[0]?.id ?? "";
-    subscriptions?.update(
-      all.map((share) => share.id).filter((id) => id !== meeting.self.id),
-    );
   }
 
-  // RealtimeKit emits screenShareUpdate through the aggregate joined map for
-  // remote peers; self publishes its own event on meeting.self.
   onMount(() => {
-    const joined = meeting.participants.joined;
-    subscriptions = manageScreenShareSubscriptions(meeting, (failure) => {
-      error =
-        failure === "subscribe"
-          ? t(
-              "live.screenShares.subscribeError",
-              "A shared screen is available, but this device could not subscribe to its video.",
-            )
-          : failure === "unsubscribe"
-            ? t(
-                "live.screenShares.unsubscribeError",
-                "A screen share ended, but its video subscription could not be released.",
-              )
-            : "";
-    });
-    if (
-      !joined ||
-      typeof joined.on !== "function" ||
-      typeof joined.off !== "function"
-    ) {
-      refresh();
-      return;
-    }
-    joined.on("participantsUpdate", refresh);
-    joined.on("participantLeft", refresh);
-    joined.on("participantsCleared", refresh);
-    meeting.self?.on?.("screenShareUpdate", refresh);
-    // Individual remote peers emit screenShareUpdate; joined is an aggregate
-    // map that does not rebroadcast this event. Keep every peer listener exact.
-    const peerListeners = new Map<
-      string,
-      {
-        peer: typeof joined extends Map<string, infer P> ? P : never;
-        fn: () => void;
-      }
-    >();
-    const syncPeerListeners = () => {
-      if (typeof joined.values !== "function") return;
-      const peers = joined.values();
-      if (!peers || typeof peers[Symbol.iterator] !== "function") return;
-      for (const [id, entry] of peerListeners)
-        if (!joined.has(id)) {
-          entry.peer.off("screenShareUpdate", entry.fn as never);
-          peerListeners.delete(id);
-        }
-      for (const peer of peers)
-        if (!peerListeners.has(peer.id)) {
-          const fn = () => refresh();
-          peer.on("screenShareUpdate", fn as never);
-          peerListeners.set(peer.id, { peer, fn });
-        }
-    };
-    const update = () => {
-      syncPeerListeners();
-      refresh();
-    };
-    joined.on("participantsUpdate", update);
-    joined.on("participantLeft", update);
-    syncPeerListeners();
-    refresh();
-    stopListening = () => {
-      joined.off("participantsUpdate", refresh);
-      joined.off("participantLeft", refresh);
-      joined.off("participantsCleared", refresh);
-      joined.off("participantsUpdate", update);
-      joined.off("participantLeft", update);
-      meeting.self?.off?.("screenShareUpdate", refresh);
-      for (const { peer, fn } of peerListeners.values())
-        peer.off("screenShareUpdate", fn as never);
-      peerListeners.clear();
-    };
+    stopListening = observeScreenShares(meeting, refresh);
   });
 
   onDestroy(() => {
     disposed = true;
     stopListening();
-    subscriptions?.dispose();
   });
 </script>
 
@@ -150,9 +69,6 @@
         </button>
       {/each}
     </div>
-    {#if error}<p role="status" class="text-sm text-amber-200">
-        {error}
-      </p>{/if}
     <div
       class="grid min-h-0 grid-cols-1 gap-2 md:grid-cols-2"
       data-testid="screen-share-grid"

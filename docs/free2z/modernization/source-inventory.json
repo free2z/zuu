@@ -26688,7 +26688,7 @@
       "path": "ts/svelte/free2z/src/lib/components/stream/ConcurrentScreenShares.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "4acbce86e34ea48e282bf4b6c356571dfb23e52c43f2b28b4aaa8dfd624048d9",
+      "sha256": "932ffa0b58a684fed46b5ab2b60c8f2be105ecb36807b304b8588f722f08bdf9",
       "facts": [
         {
           "type": "component-candidate",
@@ -31187,7 +31187,7 @@
       "path": "ts/svelte/free2z/src/lib/utils/concurrent-screen-shares.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "ed9dcbdbd999c4cab74f0a2876d69ac5b02855069a14f1e02ce39ec126000235",
+      "sha256": "b037c2660eb572cb53e849f716150f53d3a71cb3dba175ccf088590bd7ff2794",
       "facts": [],
       "triage": {
         "owner": "free2z",

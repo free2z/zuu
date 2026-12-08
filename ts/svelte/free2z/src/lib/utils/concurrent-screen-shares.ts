@@ -34,111 +34,51 @@ export function limitScreenShares<T extends ScreenShareItem>(
   return items.slice(0, limit);
 }
 
-/** Keep subscriptions aligned with active, provider-authorized publishers. */
-export function diffScreenShareSubscriptions(
-  subscribedIds: Iterable<string>,
-  activeIds: Iterable<string>,
-) {
-  const subscribed = new Set(subscribedIds);
-  const active = new Set(activeIds);
-  return {
-    subscribe: [...active].filter((id) => !subscribed.has(id)),
-    unsubscribe: [...subscribed].filter((id) => !active.has(id)),
-  };
-}
-
-/** Own only subscriptions initiated here; automatic modes retain SDK control. */
-export function manageScreenShareSubscriptions(
+/** Observe SDK-managed media; subscription policy belongs to the meeting owner.
+ * RealtimeKit's video map is shared by camera and screen video. A renderer must
+ * not acquire or release those subscriptions on behalf of another component.
+ */
+export function observeScreenShares(
   meeting: Pick<RealtimeKitClient, "participants" | "self">,
-  report: (failure: "subscribe" | "unsubscribe" | null) => void,
+  refresh: () => void,
 ) {
-  const owned = new Set<string>();
-  const pending = new Set<string>();
-  let desired = new Set<string>();
-  let disposed = false;
-  let closed = false;
-  let connected = meeting.self.roomState !== "disconnected";
-
-  function close() {
-    closed = true;
-    meeting.participants.off?.("viewModeChanged", reconcile);
-    meeting.self.off?.("roomLeft", roomLeft);
-    meeting.self.off?.("roomJoined", roomJoined);
-    owned.clear();
-    pending.clear();
-  }
-
-  function roomLeft({ state }: { state: string }) {
-    if (state === "disconnected") connected = false;
-    else close();
-  }
-
-  function roomJoined() {
-    connected = true;
-    reconcile();
-  }
-
-  function reconcile() {
-    if (closed || !connected) return;
-    // Automatic modes may evict entries from videoSubscribed while preserving
-    // the allow-bits. Reconcile actual membership when MANUAL resumes.
-    if (meeting.participants.viewMode === "MANUAL") {
-      for (const id of owned) {
-        if (!disposed && desired.has(id)) continue;
-        owned.delete(id);
-        void meeting.participants
-          .unsubscribe([id], ["screenshareVideo"])
-          .catch(() => {
-            if (!disposed) report("unsubscribe");
-          });
+  const joined = meeting.participants.joined;
+  type Peer = NonNullable<ReturnType<typeof joined.get>>;
+  const peers = new Map<string, Peer>();
+  const sync = () => {
+    for (const [id, peer] of peers) {
+      if (joined?.get?.(id) !== peer) {
+        peer.off?.("screenShareUpdate", refresh);
+        peers.delete(id);
       }
-      if (!disposed)
-        for (const id of desired) {
-          const peer = meeting.participants.joined.get(id);
-          if (!peer || pending.has(id)) continue;
-          // The SDK defaults this allow-bit to true even for a peer absent
-          // from videoSubscribed. Only the two together represent a subscription.
-          if (
-            meeting.participants.videoSubscribed.has(id) &&
-            peer.manualProducerConfig?.screenshareVideo !== false
-          )
-            continue;
-          pending.add(id);
-          void meeting.participants
-            .subscribe([id], ["screenshareVideo"])
-            .then(() => {
-              if (closed) return;
-              pending.delete(id);
-              owned.add(id);
-              if (!disposed) report(null);
-              reconcile();
-            })
-            .catch(() => {
-              if (closed) return;
-              pending.delete(id);
-              if (!disposed) report("subscribe");
-              // A rejection needs a later room event to retry, not a promise loop.
-              if (disposed && owned.size === 0 && pending.size === 0) close();
-            });
-        }
     }
-    if (disposed && owned.size === 0 && pending.size === 0) close();
-  }
-
-  meeting.participants.on?.("viewModeChanged", reconcile);
-  meeting.self.on?.("roomLeft", roomLeft);
-  meeting.self.on?.("roomJoined", roomJoined);
-  return {
-    update(ids: string[]) {
-      desired = new Set(ids);
-      reconcile();
-    },
-    dispose() {
-      disposed = true;
-      desired.clear();
-      // An automatic mode rejects manual unsubscribe. Retain only the cleanup
-      // listeners until MANUAL returns or the meeting permanently ends.
-      reconcile();
-    },
+    if (typeof joined?.values === "function") {
+      for (const peer of joined.values()) {
+        if (!peers.has(peer.id)) {
+          peer.on?.("screenShareUpdate", refresh);
+          peers.set(peer.id, peer);
+        }
+      }
+    }
+    refresh();
+  };
+  const events = [
+    "participantJoined",
+    "participantLeft",
+    "participantsUpdate",
+    "participantsCleared",
+  ] as const;
+  for (const event of events) joined?.on?.(event, sync);
+  meeting.self?.on?.("screenShareUpdate", refresh);
+  meeting.self?.on?.("roomJoined", sync);
+  meeting.self?.on?.("roomLeft", sync);
+  sync();
+  return () => {
+    for (const event of events) joined?.off?.(event, sync);
+    meeting.self?.off?.("screenShareUpdate", refresh);
+    meeting.self?.off?.("roomJoined", sync);
+    meeting.self?.off?.("roomLeft", sync);
+    for (const peer of peers.values()) peer.off?.("screenShareUpdate", refresh);
+    peers.clear();
   };
 }

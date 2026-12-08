@@ -3,9 +3,8 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import {
   collectScreenShares,
-  diffScreenShareSubscriptions,
   limitScreenShares,
-  manageScreenShareSubscriptions,
+  observeScreenShares,
 } from "../src/lib/utils/concurrent-screen-shares.ts";
 
 const track = { id: "track", kind: "video" };
@@ -39,17 +38,6 @@ test("collects two simultaneous participant shares and excludes inactive tracks"
   );
 });
 
-test("stop and participant leave remove their screenshare subscription", () => {
-  assert.deepEqual(diffScreenShareSubscriptions(["a", "b"], ["b"]), {
-    subscribe: [],
-    unsubscribe: ["a"],
-  });
-  assert.deepEqual(diffScreenShareSubscriptions(["b"], []), {
-    subscribe: [],
-    unsubscribe: ["b"],
-  });
-});
-
 test("a fifth simultaneous share stays off the four-share grid", () => {
   const participants = ["e", "d", "c", "b", "a"].map((id) => ({
     id,
@@ -80,176 +68,108 @@ test("missing permission is excluded and unhydrated screen shares remain discove
   );
 });
 
-function sdkFixture(preSubscribed = false) {
-  const calls = [];
-  const pending = [];
-  const self = new EventEmitter();
-  const participants = Object.assign(new EventEmitter(), {
-    viewMode: "MANUAL",
-    joined: new Map(
-      ["a", "b"].map((id) => [
-        id,
-        {
-          manualProducerConfig: { video: true, screenshareVideo: true },
-        },
-      ]),
-    ),
-    videoSubscribed: new Map(
-      preSubscribed
-        ? [
-            ["a", {}],
-            ["b", {}],
-          ]
-        : [],
-    ),
-    subscribe(ids) {
-      assert.equal(this.viewMode, "MANUAL", "SDK error1206 outside MANUAL");
-      calls.push(`subscribe:${ids}`);
-      for (const id of ids) {
-        this.joined.get(id).manualProducerConfig.screenshareVideo = true;
-        this.videoSubscribed.set(id, this.joined.get(id));
-      }
-      // RealtimeKit2.1 writes flags synchronously before returning its promise.
-      return new Promise((resolve) => pending.push(resolve));
-    },
-    unsubscribe(ids) {
-      assert.equal(this.viewMode, "MANUAL", "SDK error1206 outside MANUAL");
-      calls.push(`unsubscribe:${ids}`);
-      for (const id of ids)
-        this.joined.get(id).manualProducerConfig.screenshareVideo = false;
-      return Promise.resolve();
-    },
+function observerFixture() {
+  const joinedEvents = new EventEmitter();
+  const joined = Object.assign(new Map(), {
+    on: joinedEvents.on.bind(joinedEvents),
+    off: joinedEvents.off.bind(joinedEvents),
   });
+  const peer = (id) =>
+    Object.assign(new EventEmitter(), {
+      id,
+      name: id,
+      screenShareEnabled: true,
+      manualProducerConfig: { video: true, screenshareVideo: true },
+    });
+  joined.set("a", peer("a"));
+  const self = peer("self");
+  const videoSubscribed = new Map();
+  const forbidden = () =>
+    assert.fail("a renderer must not change SDK media subscriptions");
+  const meeting = {
+    self,
+    participants: {
+      joined,
+      videoSubscribed,
+      viewMode: "ACTIVE_GRID",
+      subscribe: forbidden,
+      unsubscribe: forbidden,
+      setViewMode: forbidden,
+    },
+  };
+  const states = [];
+  const stop = observeScreenShares(meeting, () =>
+    states.push(collectScreenShares([...joined.values(), self])),
+  );
   return {
-    meeting: { participants, self },
-    calls,
-    mode(viewMode) {
-      participants.viewMode = viewMode;
-      if (viewMode !== "MANUAL") participants.videoSubscribed.clear();
-      participants.emit("viewModeChanged", {
-        viewMode,
-        currentPage: 1,
-        pageCount: 1,
-      });
-    },
-    async resolve() {
-      pending.splice(0).forEach((resolve) => resolve());
-      await Promise.resolve();
-    },
+    joinedEvents,
+    joined,
+    peer,
+    self,
+    videoSubscribed,
+    meeting,
+    states,
+    stop,
   };
 }
 
-const noFailure = (error) => assert.equal(error, null);
-
-test("pre-existing subscribed screenshares are never adopted or released", () => {
-  const sdk = sdkFixture(true);
-  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
-  control.update(["a", "b"]);
-  control.dispose();
-  assert.deepEqual(sdk.calls, []);
-  assert.equal(sdk.meeting.participants.listenerCount("viewModeChanged"), 0);
-});
-
-test("default allow-bits enroll in videoSubscribed and mode eviction is restored", async () => {
-  const sdk = sdkFixture();
-  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
-  control.update(["a", "b"]);
-  assert.equal(
-    sdk.meeting.participants.joined.get("a").manualProducerConfig
-      .screenshareVideo,
-    true,
+test("observes remote and self publishing without mutating SDK membership or allow-bits", () => {
+  const sdk = observerFixture();
+  assert.deepEqual(
+    sdk.states.at(-1).map((p) => p.id),
+    ["a", "self"],
   );
-  sdk.mode("ACTIVE_GRID");
-  await sdk.resolve();
-  sdk.mode("MANUAL");
-  assert.equal(sdk.meeting.participants.videoSubscribed.has("a"), true);
-  assert.deepEqual(sdk.calls, [
-    "subscribe:a",
-    "subscribe:b",
-    "subscribe:a",
-    "subscribe:b",
-  ]);
-  await sdk.resolve();
-  control.update(["a"]);
-  control.dispose();
-  assert.deepEqual(sdk.calls, [
-    "subscribe:a",
-    "subscribe:b",
-    "subscribe:a",
-    "subscribe:b",
-    "unsubscribe:b",
-    "unsubscribe:a",
-  ]);
-  assert.equal(sdk.meeting.participants.listenerCount("viewModeChanged"), 0);
+  sdk.joined.get("a").screenShareEnabled = false;
+  sdk.joined.get("a").emit("screenShareUpdate");
+  assert.deepEqual(
+    sdk.states.at(-1).map((p) => p.id),
+    ["self"],
+  );
+  sdk.self.screenShareEnabled = false;
+  sdk.self.emit("screenShareUpdate");
+  assert.deepEqual(sdk.states.at(-1), []);
+  sdk.stop();
+  assert.equal(sdk.videoSubscribed.size, 0);
+  assert.deepEqual(sdk.joined.get("a").manualProducerConfig, {
+    video: true,
+    screenshareVideo: true,
+  });
 });
 
-test("unmount in automatic mode defers manual cleanup until SDK permits it", async () => {
-  const sdk = sdkFixture();
-  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
-  control.update(["a"]);
-  sdk.mode("ACTIVE_GRID");
-  control.dispose();
-  await sdk.resolve();
-  assert.deepEqual(sdk.calls, ["subscribe:a"]);
-  sdk.mode("MANUAL");
-  assert.deepEqual(sdk.calls, ["subscribe:a", "unsubscribe:a"]);
-  assert.equal(sdk.meeting.participants.listenerCount("viewModeChanged"), 0);
-  assert.equal(sdk.meeting.self.listenerCount("roomLeft"), 0);
+test("rebinds a replaced participant with the same id and releases every listener", () => {
+  const sdk = observerFixture();
+  const previous = sdk.joined.get("a");
+  const replacement = sdk.peer("a");
+  sdk.joined.set("a", replacement);
+  sdk.joinedEvents.emit("participantsUpdate");
+  assert.equal(previous.listenerCount("screenShareUpdate"), 0);
+  replacement.screenShareEnabled = false;
+  replacement.emit("screenShareUpdate");
+  assert.deepEqual(
+    sdk.states.at(-1).map((p) => p.id),
+    ["self"],
+  );
+  sdk.joined.clear();
+  sdk.joinedEvents.emit("participantsCleared");
+  assert.equal(replacement.listenerCount("screenShareUpdate"), 0);
+  sdk.stop();
+  assert.equal(sdk.joinedEvents.eventNames().length, 0);
+  assert.equal(sdk.self.eventNames().length, 0);
 });
 
-test("leaving the room removes deferred cleanup and ignores a late completion", async () => {
-  const sdk = sdkFixture();
-  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
-  control.update(["a"]);
-  sdk.mode("ACTIVE_GRID");
-  control.dispose();
-  sdk.meeting.self.emit("roomLeft", { state: "left" });
-  await sdk.resolve();
-  sdk.mode("MANUAL");
-  assert.deepEqual(sdk.calls, ["subscribe:a"]);
-  assert.equal(sdk.meeting.participants.listenerCount("viewModeChanged"), 0);
-  assert.equal(sdk.meeting.self.listenerCount("roomLeft"), 0);
-});
-
-test("stop and rejoin during an outstanding subscription never duplicate ownership", async () => {
-  const sdk = sdkFixture();
-  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
-  control.update(["a"]);
-  control.update([]);
-  control.update(["a"]);
-  await sdk.resolve();
-  control.dispose();
-  assert.deepEqual(sdk.calls, ["subscribe:a", "unsubscribe:a"]);
-});
-
-test("a temporary disconnect restores subscriptions after roomJoined", async () => {
-  const sdk = sdkFixture();
-  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
-  control.update(["a"]);
-  await sdk.resolve();
-  sdk.meeting.self.emit("roomLeft", { state: "disconnected" });
-  sdk.meeting.participants.videoSubscribed.clear();
-  control.update(["a"]);
-  assert.deepEqual(sdk.calls, ["subscribe:a"]);
-  sdk.meeting.self.emit("roomJoined", { reconnected: true });
-  await sdk.resolve();
-  assert.equal(sdk.meeting.participants.videoSubscribed.has("a"), true);
-  control.dispose();
-  assert.deepEqual(sdk.calls, ["subscribe:a", "subscribe:a", "unsubscribe:a"]);
-  assert.equal(sdk.meeting.self.listenerCount("roomJoined"), 0);
-});
-
-test("a temporary disconnect retains deferred unmount cleanup", async () => {
-  const sdk = sdkFixture();
-  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
-  control.update(["a"]);
-  sdk.mode("ACTIVE_GRID");
-  sdk.meeting.self.emit("roomLeft", { state: "disconnected" });
-  control.dispose();
-  await sdk.resolve();
-  sdk.mode("MANUAL");
-  assert.deepEqual(sdk.calls, ["subscribe:a"]);
-  sdk.meeting.self.emit("roomJoined", { reconnected: true });
-  assert.deepEqual(sdk.calls, ["subscribe:a", "unsubscribe:a"]);
-  assert.equal(sdk.meeting.self.listenerCount("roomJoined"), 0);
+test("reconnect and manual mode preserve externally managed subscriptions", () => {
+  const sdk = observerFixture();
+  const peer = sdk.joined.get("a");
+  sdk.videoSubscribed.set("a", peer);
+  sdk.self.emit("roomLeft", { state: "disconnected" });
+  const replacement = sdk.peer("a");
+  sdk.joined.set("a", replacement);
+  sdk.self.emit("roomJoined", { reconnected: true });
+  assert.equal(peer.listenerCount("screenShareUpdate"), 0);
+  assert.equal(replacement.listenerCount("screenShareUpdate"), 1);
+  sdk.meeting.participants.viewMode = "MANUAL";
+  replacement.emit("screenShareUpdate");
+  sdk.stop();
+  assert.equal(sdk.videoSubscribed.get("a"), peer);
+  assert.equal(replacement.manualProducerConfig.screenshareVideo, true);
 });

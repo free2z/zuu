@@ -3,7 +3,6 @@
   import ConcurrentScreenShares from "$lib/components/stream/ConcurrentScreenShares.svelte";
 
   export let initialViewMode = "MANUAL";
-  export let preSubscribed = false; // Existing SDK map membership, independent of default allow-bits.
 
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const peers = new Map<string, any>();
@@ -45,38 +44,24 @@
     screenShareEnabled: true,
     screenShareTracks: { video: {} },
   });
-  let pending: Array<{
-    ids: string[];
-    resolve: () => void;
-    reject: () => void;
-  }> = [];
   const meeting: any = {
     self,
     participants: {
       ...emitter("participants"),
       viewMode: initialViewMode,
       joined,
-      videoSubscribed: new Map(preSubscribed ? joined : []),
-      subscribe: (ids: string[]) => {
-        calls.push(`subscribe:${ids.join(",")}`);
-        if (meeting.participants.viewMode !== "MANUAL")
-          return Promise.reject(
-            new Error("1206: manual subscription requires MANUAL mode"),
-          );
-        for (const id of ids) {
-          peers.get(id).manualProducerConfig.screenshareVideo = true;
-          meeting.participants.videoSubscribed.set(id, peers.get(id));
-        }
-        return new Promise<void>((resolve, reject) =>
-          pending.push({ ids, resolve, reject }),
-        );
+      videoSubscribed: new Map(joined),
+      subscribe: () => {
+        calls.push("subscribe");
+        throw new Error("renderer changed subscriptions");
       },
-      unsubscribe: async (ids: string[]) => {
-        calls.push(`unsubscribe:${ids.join(",")}`);
-        if (meeting.participants.viewMode !== "MANUAL")
-          throw new Error("1206: manual subscription requires MANUAL mode");
-        for (const id of ids)
-          peers.get(id).manualProducerConfig.screenshareVideo = false;
+      unsubscribe: () => {
+        calls.push("unsubscribe");
+        throw new Error("renderer changed subscriptions");
+      },
+      setViewMode: () => {
+        calls.push("setViewMode");
+        throw new Error("renderer changed subscription policy");
       },
     },
   };
@@ -92,10 +77,8 @@
       );
     (window as any).__shareFixture = {
       calls,
-      pending,
       mode: (mode: string) => {
         meeting.participants.viewMode = mode;
-        if (mode !== "MANUAL") meeting.participants.videoSubscribed.clear();
         emitter("participants").emit("viewModeChanged", {
           viewMode: mode,
           currentPage: 1,
@@ -105,8 +88,28 @@
       stop: (id: string) => {
         const p = peers.get(id);
         p.screenShareEnabled = false;
+        emitter(id).emit("screenShareUpdate");
+      },
+      replace: (id: string) => {
+        const replacement = peer(id, "Replacement");
+        peers.set(id, replacement);
+        joined.set(id, replacement);
         emitter("joined").emit("participantsUpdate");
       },
+      reconnect: () => {
+        emitter("self").emit("roomLeft", { state: "disconnected" });
+        emitter("self").emit("roomJoined", { reconnected: true });
+      },
+      subscriptionState: () =>
+        JSON.stringify({
+          ids: [...meeting.participants.videoSubscribed.keys()],
+          flags: [...peers.values()].map((p) => p.manualProducerConfig),
+        }),
+      listenerCount: () =>
+        [...listeners.values()].reduce(
+          (total, entries) => total + entries.size,
+          0,
+        ),
       leave: (id: string) => {
         joined.delete(id);
         emitter("joined").emit("participantLeft", peers.get(id));
@@ -115,10 +118,6 @@
         peers.get(id).screenShareTracks.video = {};
         emitter("joined").emit("participantsUpdate");
       },
-      resolve: (id: string) =>
-        pending.findLast((entry) => entry.ids.includes(id))?.resolve(),
-      reject: (id: string) =>
-        pending.findLast((entry) => entry.ids.includes(id))?.reject(),
       dispose: async () => {
         const { unmount } = await import("svelte");
         await unmount((window as any).__mountedShares);
