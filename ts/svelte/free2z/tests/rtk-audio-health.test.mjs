@@ -87,10 +87,11 @@ function loadShippedRtkAudio() {
   return factory(FakeMediaStream, () => false);
 }
 
-function fakeMeeting() {
+function fakeMeeting({ chromium = false } = {}) {
   return {
     __internals__: {
       logger: { error() {}, warn() {}, info() {} },
+      browserSpecs: { isChromiumBased: () => chromium },
     },
   };
 }
@@ -98,6 +99,7 @@ function fakeMeeting() {
 function fakeAudioElement() {
   return {
     autoplay: false,
+    paused: false,
     srcObject: null,
     playCalls: 0,
     play() {
@@ -163,6 +165,36 @@ test("screenshare audio and mic audio of one participant stay independent", () =
   assert.deepEqual(
     element.srcObject.getAudioTracks().map((t) => t.id),
     ["mic"],
+  );
+});
+
+test("Chromium releases removed audio and rebinds the remaining track", () => {
+  const RTKAudio = loadShippedRtkAudio();
+  const element = fakeAudioElement();
+  const bindings = [];
+  let stream = null;
+  Object.defineProperty(element, "srcObject", {
+    get: () => stream,
+    set(value) {
+      bindings.push(value);
+      stream = value;
+    },
+  });
+  const audio = new RTKAudio(fakeMeeting({ chromium: true }), element);
+  audio.addTrack("audio-host", { id: "mic" });
+  audio.addTrack("screenshare-host", { id: "screen" });
+  bindings.length = 0;
+  audio.removeTrack("screenshare-host");
+  assert.equal(bindings[0], null, "detach the playing stream before removal");
+  assert.deepEqual(
+    element.srcObject.getAudioTracks().map((t) => t.id),
+    ["mic"],
+  );
+  audio.removeTrack("audio-host");
+  assert.equal(
+    element.srcObject,
+    null,
+    "the final removed track cannot keep playing",
   );
 });
 
