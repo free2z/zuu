@@ -90,15 +90,25 @@ function sdkFixture(preSubscribed = false) {
       ["a", "b"].map((id) => [
         id,
         {
-          manualProducerConfig: { screenshareVideo: preSubscribed },
+          manualProducerConfig: { video: true, screenshareVideo: true },
         },
       ]),
+    ),
+    videoSubscribed: new Map(
+      preSubscribed
+        ? [
+            ["a", {}],
+            ["b", {}],
+          ]
+        : [],
     ),
     subscribe(ids) {
       assert.equal(this.viewMode, "MANUAL", "SDK error1206 outside MANUAL");
       calls.push(`subscribe:${ids}`);
-      for (const id of ids)
+      for (const id of ids) {
         this.joined.get(id).manualProducerConfig.screenshareVideo = true;
+        this.videoSubscribed.set(id, this.joined.get(id));
+      }
       // RealtimeKit2.1 writes flags synchronously before returning its promise.
       return new Promise((resolve) => pending.push(resolve));
     },
@@ -115,6 +125,7 @@ function sdkFixture(preSubscribed = false) {
     calls,
     mode(viewMode) {
       participants.viewMode = viewMode;
+      if (viewMode !== "MANUAL") participants.videoSubscribed.clear();
       participants.emit("viewModeChanged", {
         viewMode,
         currentPage: 1,
@@ -130,18 +141,16 @@ function sdkFixture(preSubscribed = false) {
 
 const noFailure = (error) => assert.equal(error, null);
 
-test("SDK default subscriptions are never adopted or released", () => {
+test("pre-existing subscribed screenshares are never adopted or released", () => {
   const sdk = sdkFixture(true);
   const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
   control.update(["a", "b"]);
-  sdk.mode("ACTIVE_GRID");
-  sdk.mode("MANUAL");
   control.dispose();
   assert.deepEqual(sdk.calls, []);
   assert.equal(sdk.meeting.participants.listenerCount("viewModeChanged"), 0);
 });
 
-test("owned manual flags survive automatic mode and release on stop or disposal", async () => {
+test("default allow-bits enroll in videoSubscribed and mode eviction is restored", async () => {
   const sdk = sdkFixture();
   const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
   control.update(["a", "b"]);
@@ -153,10 +162,19 @@ test("owned manual flags survive automatic mode and release on stop or disposal"
   sdk.mode("ACTIVE_GRID");
   await sdk.resolve();
   sdk.mode("MANUAL");
-  assert.deepEqual(sdk.calls, ["subscribe:a", "subscribe:b"]);
+  assert.equal(sdk.meeting.participants.videoSubscribed.has("a"), true);
+  assert.deepEqual(sdk.calls, [
+    "subscribe:a",
+    "subscribe:b",
+    "subscribe:a",
+    "subscribe:b",
+  ]);
+  await sdk.resolve();
   control.update(["a"]);
   control.dispose();
   assert.deepEqual(sdk.calls, [
+    "subscribe:a",
+    "subscribe:b",
     "subscribe:a",
     "subscribe:b",
     "unsubscribe:b",
@@ -202,4 +220,36 @@ test("stop and rejoin during an outstanding subscription never duplicate ownersh
   await sdk.resolve();
   control.dispose();
   assert.deepEqual(sdk.calls, ["subscribe:a", "unsubscribe:a"]);
+});
+
+test("a temporary disconnect restores subscriptions after roomJoined", async () => {
+  const sdk = sdkFixture();
+  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
+  control.update(["a"]);
+  await sdk.resolve();
+  sdk.meeting.self.emit("roomLeft", { state: "disconnected" });
+  sdk.meeting.participants.videoSubscribed.clear();
+  control.update(["a"]);
+  assert.deepEqual(sdk.calls, ["subscribe:a"]);
+  sdk.meeting.self.emit("roomJoined", { reconnected: true });
+  await sdk.resolve();
+  assert.equal(sdk.meeting.participants.videoSubscribed.has("a"), true);
+  control.dispose();
+  assert.deepEqual(sdk.calls, ["subscribe:a", "subscribe:a", "unsubscribe:a"]);
+  assert.equal(sdk.meeting.self.listenerCount("roomJoined"), 0);
+});
+
+test("a temporary disconnect retains deferred unmount cleanup", async () => {
+  const sdk = sdkFixture();
+  const control = manageScreenShareSubscriptions(sdk.meeting, noFailure);
+  control.update(["a"]);
+  sdk.mode("ACTIVE_GRID");
+  sdk.meeting.self.emit("roomLeft", { state: "disconnected" });
+  control.dispose();
+  await sdk.resolve();
+  sdk.mode("MANUAL");
+  assert.deepEqual(sdk.calls, ["subscribe:a"]);
+  sdk.meeting.self.emit("roomJoined", { reconnected: true });
+  assert.deepEqual(sdk.calls, ["subscribe:a", "unsubscribe:a"]);
+  assert.equal(sdk.meeting.self.listenerCount("roomJoined"), 0);
 });

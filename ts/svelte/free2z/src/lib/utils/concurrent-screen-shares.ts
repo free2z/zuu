@@ -57,19 +57,31 @@ export function manageScreenShareSubscriptions(
   let desired = new Set<string>();
   let disposed = false;
   let closed = false;
+  let connected = meeting.self.roomState !== "disconnected";
 
   function close() {
     closed = true;
     meeting.participants.off?.("viewModeChanged", reconcile);
-    meeting.self.off?.("roomLeft", close);
+    meeting.self.off?.("roomLeft", roomLeft);
+    meeting.self.off?.("roomJoined", roomJoined);
     owned.clear();
     pending.clear();
   }
 
+  function roomLeft({ state }: { state: string }) {
+    if (state === "disconnected") connected = false;
+    else close();
+  }
+
+  function roomJoined() {
+    connected = true;
+    reconcile();
+  }
+
   function reconcile() {
-    if (closed) return;
-    // setViewMode preserves manualProducerConfig. Keep our ownership while
-    // automatic mode manages media, then release it when MANUAL returns.
+    if (closed || !connected) return;
+    // Automatic modes may evict entries from videoSubscribed while preserving
+    // the allow-bits. Reconcile actual membership when MANUAL resumes.
     if (meeting.participants.viewMode === "MANUAL") {
       for (const id of owned) {
         if (!disposed && desired.has(id)) continue;
@@ -82,11 +94,13 @@ export function manageScreenShareSubscriptions(
       }
       if (!disposed)
         for (const id of desired) {
+          const peer = meeting.participants.joined.get(id);
+          if (!peer || pending.has(id)) continue;
+          // The SDK defaults this allow-bit to true even for a peer absent
+          // from videoSubscribed. Only the two together represent a subscription.
           if (
-            owned.has(id) ||
-            pending.has(id) ||
-            meeting.participants.joined?.get?.(id)?.manualProducerConfig
-              ?.screenshareVideo
+            meeting.participants.videoSubscribed.has(id) &&
+            peer.manualProducerConfig?.screenshareVideo !== false
           )
             continue;
           pending.add(id);
@@ -112,7 +126,8 @@ export function manageScreenShareSubscriptions(
   }
 
   meeting.participants.on?.("viewModeChanged", reconcile);
-  meeting.self.on?.("roomLeft", close);
+  meeting.self.on?.("roomLeft", roomLeft);
+  meeting.self.on?.("roomJoined", roomJoined);
   return {
     update(ids: string[]) {
       desired = new Set(ids);
@@ -122,7 +137,7 @@ export function manageScreenShareSubscriptions(
       disposed = true;
       desired.clear();
       // An automatic mode rejects manual unsubscribe. Retain only the cleanup
-      // listener until MANUAL returns or roomLeft ends the meeting lifetime.
+      // listeners until MANUAL returns or the meeting permanently ends.
       reconcile();
     },
   };
