@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 RESET_REQUEST_SECONDS = 45
 RESET_LEASE_SECONDS = 90
 RESET_CACHE_SECONDS = 2
+RESET_CLEANUP_SECONDS = 3
 _LOCAL_LOCK = threading.Lock()
 _PROVIDER_CALL_ACTIVE = ContextVar('password_reset_provider_call_active', default=False)
 _RELEASE_SCRIPT = """
@@ -53,6 +54,12 @@ class ResetLease:
         if remaining <= 0:
             raise ResetAdmissionUnavailable
         return remaining
+
+    def work_seconds(self):
+        remaining = self.remaining_seconds()
+        # Include compensation and the ordinary lease release in the original
+        # request budget. Scale the reserve for short test/development budgets.
+        return remaining - min(RESET_CLEANUP_SECONDS, remaining / 10)
 
 
 @contextmanager
@@ -84,13 +91,29 @@ def reset_deadline(seconds, *, close_database=False):
         finally:
             raise ResetRequestDeadline
 
-    signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
+        # Install and arm only inside the cleanup region. Defer a timer that
+        # expires during setup until that region can unwind it safely.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+        signal.signal(signal.SIGALRM, expired)
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
         yield
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous_handler)
+        # Disarm while blocked, then deliver any pending owned alarm while
+        # our handler is still installed. Restoring SIG_DFL before unmasking a
+        # pending alarm would terminate the worker instead of raising a deadline.
+        # Each restoration runs even if the preceding operation is interrupted.
+        try:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+        finally:
+            try:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+            finally:
+                try:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+                finally:
+                    signal.signal(signal.SIGALRM, previous_handler)
 
 
 @contextmanager
@@ -163,7 +186,7 @@ def acquire_reset_request():
 
 def release_reset_request(lease):
     try:
-        with reset_deadline(RESET_CACHE_SECONDS):
+        with reset_deadline(min(RESET_CACHE_SECONDS, lease.remaining_seconds())):
             backend, client = _store()
             if client is None:
                 with _LOCAL_LOCK:
