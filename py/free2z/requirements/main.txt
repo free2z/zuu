@@ -2223,9 +2223,9 @@ starlette==1.10.0 \
     # via
     #   mcp
     #   sse-starlette
-stripe==16.0.1 \
-    --hash=sha256:44f20abd85c5cdac1d019c290b2fa055db2b6f4890f7f3b2daa493eb48c9a0d2 \
-    --hash=sha256:f87d6aaf6d20c9e788c8532d23511eb42be4602e48cf4f425327e96ccb7e4f00
+stripe==16.1.0 \
+    --hash=sha256:21e72b6779b8cff337ca8d2b8d30138f2d68f6a8d739701076f06a418ad75b8c \
+    --hash=sha256:3798e07a0603c8923710414cd1942ae847ed43cebbf34c3258417c189711ea70
     # via -r requirements/main.in
 tiktoken==0.14.0 \
     --hash=sha256:087538c080e5ff421abd3a0785ed63c5111d06af98e6cd0d374dbe5969147ca3 \
