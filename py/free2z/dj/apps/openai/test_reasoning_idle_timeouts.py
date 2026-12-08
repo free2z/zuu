@@ -159,8 +159,17 @@ def test_the_seed_command_creates_reasoning_rows_at_the_ceiling():
 
 
 @pytest.mark.django_db
-def test_the_signed_catalogue_emits_the_raised_timeouts():
+def test_the_signed_catalogue_emits_the_raised_timeouts(monkeypatch):
     from dj.apps.pricing import catalog
+    from f2z.ai import retirements
+
+    # This test checks serialized timeouts, independently of provider shutdown
+    # dates. Retirement/horizon refusal has dedicated catalogue tests.
+    tested_models = {"o3", "gpt-6-sol", "gpt-4o", "gpt-4.1"}
+    monkeypatch.setattr(retirements, "RETIREMENTS", tuple(
+        entry for entry in retirements.RETIREMENTS
+        if not tested_models.intersection(entry.ids)
+    ))
 
     AIModel.objects.all().delete()
     LINEUP_V3.seed(apps, None)

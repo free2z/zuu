@@ -352,6 +352,13 @@ impl<'de> Visitor<'de> for NodeVisitor {
         // decoding it the same way keeps its idempotency fingerprint.
         if first == RAW_TOKEN && raw_value() {
             let text: String = map.next_value()?;
+            // Delegate validation to Value's patched raw-value visitor before
+            // decoding in order. It rejects nested raw markers and invalid raw
+            // text; recursively parsing the String alone resets the parser's
+            // depth budget and bypasses those checks (RUSTSEC-2026-0650).
+            let mut raw = Map::new();
+            raw.insert(RAW_TOKEN.into(), Value::String(text.clone()));
+            serde_json::from_value::<Value>(Value::Object(raw)).map_err(de::Error::custom)?;
             return serde_json::from_str::<Node>(&text).map_err(de::Error::custom);
         }
         let mut members = alloc::vec![(first, map.next_value::<Node>()?)];
@@ -482,6 +489,26 @@ mod tests {
         }
         let schema: OrderedJson = r#"{"minimum":0.5}"#.parse().unwrap();
         assert_eq!(schema.to_string(), r#"{"minimum":0.5}"#);
+    }
+
+    #[test]
+    fn private_raw_value_rejections_match_value() {
+        // Small, fixed examples exercise the validation boundary without
+        // constructing deeply nested data. Without raw_value these keys are
+        // ordinary JSON members; with it Value refuses these encoded forms.
+        for text in [
+            r#"{"$serde_json::private::RawValue":"{\"$serde_json::private::RawValue\":\"1\"}"}"#,
+            r#"{"$serde_json::private::RawValue":"[{\"$serde_json::private::RawValue\":\"1\"}]"}"#,
+            r#"{"$serde_json::private::RawValue":" 1 "}"#,
+        ] {
+            let value = serde_json::from_str::<Value>(text);
+            let ordered = text.parse::<OrderedJson>();
+            assert_eq!(value.is_err(), raw_value(), "{text}");
+            assert_eq!(ordered.is_ok(), value.is_ok(), "{text}");
+            if let (Ok(ordered), Ok(value)) = (ordered, value) {
+                assert_eq!(ordered.to_value(), value, "{text}");
+            }
+        }
     }
 
     /// Decoding from a `Value` (`serde_json::from_value`, the Tauri plugin's
