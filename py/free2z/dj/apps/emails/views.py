@@ -98,7 +98,7 @@ class _ResetEmailAttempt:
     address: str = ''
     quota_claimed: bool = False
     token: object = None
-    phase: str = 'unclaimed'
+    phase: str = 'precommit'
     provider_may_have_started: bool = False
     refund_started: bool = False
 
@@ -853,7 +853,6 @@ def send_password_reset_email(email_instance):
             quota_claimed = quota_claim is True
             if attempt is not None:
                 attempt.quota_claimed = quota_claimed
-                attempt.phase = 'precommit'
             reset_token = PasswordResetToken.objects.create(email=email_instance)
             if attempt is not None:
                 attempt.token = reset_token

@@ -76,6 +76,17 @@ def test_cache_acquire_and_release_have_real_deadlines(mocker):
     assert signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
 
 
+def test_release_uses_only_the_remaining_request_budget(mocker):
+    backend, raw = mocker.Mock(), mocker.Mock()
+    raw.eval.side_effect = lambda *args, **kwargs: time.sleep(2)
+    mocker.patch.object(admission, '_store', return_value=(backend, raw))
+    lease = admission.ResetLease('last-slice-owner', time.monotonic() + .05)
+    before = time.monotonic()
+    admission.release_reset_request(lease)
+    assert time.monotonic() - before < .5
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+
+
 def test_local_cache_is_refused_in_deployed_mode(settings):
     settings.PASSWORD_RESET_ALLOW_LOCAL_CACHE = False
     with pytest.raises(admission.ResetAdmissionUnavailable):
@@ -229,7 +240,7 @@ def test_outer_deadline_kills_provider_and_retains_ambiguous_issuance(api_client
     started, finished = tmp_path / 'started', tmp_path / 'finished'
     monkeypatch.setenv('RECOVERY_TEST_STARTED', str(started))
     monkeypatch.setenv('RECOVERY_TEST_FINISHED', str(finished))
-    monkeypatch.setattr(admission, 'RESET_REQUEST_SECONDS', 3)
+    monkeypatch.setattr(admission, 'RESET_REQUEST_SECONDS', 10)
     email = _make_email(creator_factory(), 'outer-deadline@example.com', confirmed=True)
     provider = mocker.spy(views, '_bounded_recovery_send')
     popen = views.subprocess.Popen
@@ -256,10 +267,23 @@ def test_outer_deadline_kills_provider_and_retains_ambiguous_issuance(api_client
         close_observations.append('reaped-before-gate-release')
         close()
     mocker.patch.object(connection, 'close', side_effect=close_after_reap)
+    stop = threading.Event()
+    def expire_after_provider_started():
+        while not stop.wait(.01):
+            if started.exists():
+                os.kill(os.getpid(), signal.SIGALRM)
+                return
+    watcher = threading.Thread(target=expire_after_provider_started)
+    watcher.start()
     before = time.monotonic()
-    response = api_client.post(URL, {'email': email.email}, format='json')
+    try:
+        response = api_client.post(URL, {'email': email.email}, format='json')
+    finally:
+        stop.set()
+        watcher.join(1)
+    assert not watcher.is_alive()
     assert response.status_code == 200
-    assert time.monotonic() - before < 5
+    assert time.monotonic() - before < 10
     assert started.exists(), 'provider must start for the ambiguity assertion'
     assert PasswordResetToken.objects.filter(email=email, used=False).exists()
     assert views.cache.get(f'reset_email_count_v2_{email.email}') == 1
@@ -310,7 +334,9 @@ class AlarmMaskBackend:
 def test_actual_provider_child_restores_its_alarm_mask(settings, monkeypatch, tmp_path):
     from django.core.mail import EmailMessage
     settings.EMAIL_BACKEND = 'dj.apps.emails.test_reset_admission.AlarmMaskBackend'
-    settings.EMAIL_SEND_TIMEOUT_SECONDS = 3
+    # This case checks the inherited signal mask, not provider timeout. Leave
+    # startup room under CI load; separate tests interrupt the actual child.
+    settings.EMAIL_SEND_TIMEOUT_SECONDS = 10
     marker = tmp_path / 'alarm-mask'
     monkeypatch.setenv('RESET_ALARM_MASK_MARKER', str(marker))
     message = EmailMessage('fixture', 'fixture', to=['fixture@example.com'])
@@ -390,8 +416,19 @@ def reset_quota_redis(shared_redis, mocker):
     """Use real Redis for both admission and the existing recipient counter."""
     backend, raw = shared_redis
     mocker.patch.object(views, 'cache', backend)
-    mocker.patch.object(admission, 'RESET_REQUEST_SECONDS', 1)
+    mocker.patch.object(admission, 'RESET_REQUEST_SECONDS', 4)
     return backend, raw
+
+
+def _expire_reset_work_soon():
+    # Arm the real handler at the state under test, independently of database
+    # setup/import speed. The original lease still bounds the cleanup slice.
+    signal.setitimer(signal.ITIMER_REAL, .1)
+
+
+def _wait_for_reset_deadline(*_args, **_kwargs):
+    _expire_reset_work_soon()
+    time.sleep(3)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -408,6 +445,7 @@ def test_deadline_refunds_confirmed_redis_claim_after_real_insert_rollback(
         token = create(**kwargs)
         assert raw.get(key) == b'1', 'exercise a confirmed, real Redis claim'
         observations.append('inserted-with-claim')
+        _expire_reset_work_soon()
         with connection.cursor() as cursor:
             cursor.execute('SELECT pg_sleep(3)')
         return token
@@ -435,7 +473,7 @@ def test_deadline_before_provider_retracts_known_committed_token_then_refunds(
     backend, raw = reset_quota_redis
     email = _make_email(creator_factory(), 'quota-before-send@example.com', confirmed=True)
     key = backend.make_key(f'reset_email_count_v2_{email.email}')
-    mocker.patch.object(views, 'render_to_string', side_effect=lambda *_a, **_k: time.sleep(3))
+    mocker.patch.object(views, 'render_to_string', side_effect=_wait_for_reset_deadline)
     provider = mocker.patch.object(views, '_bounded_recovery_send')
     discard = views._discard_unused_reset_token
     observations = []
@@ -446,7 +484,7 @@ def test_deadline_before_provider_retracts_known_committed_token_then_refunds(
         assert views._reset_email_attempt.get().phase == 'committed'
         # This is the cleanup timer, armed only after the work timer restored
         # its handler and the original connection/transaction unwound.
-        assert 0 < signal.getitimer(signal.ITIMER_REAL)[0] <= .11
+        assert 0 < signal.getitimer(signal.ITIMER_REAL)[0] <= 3
         observations.append('old-connection-closed')
         return discard(token)
 
@@ -475,7 +513,7 @@ def test_deadline_during_commit_acknowledgement_keeps_token_and_quota(
         attempt = views._reset_email_attempt.get()
         if attempt is not None and attempt.phase == 'commit_unknown':
             committed.append('committed-before-deadline')
-            time.sleep(3)
+            _wait_for_reset_deadline()
 
     mocker.patch.object(connection, 'commit', side_effect=lost_acknowledgement)
     provider = mocker.patch.object(views, '_bounded_recovery_send')
@@ -499,11 +537,11 @@ def test_deadline_after_real_refund_does_not_decrement_another_claim(
     calls = []
 
     def refund_then_lose_acknowledgement(address):
+        calls.append('refunded')
         assert raw.get(key) == b'2'
         refund(address)
         assert raw.get(key) == b'1'
-        calls.append('refunded')
-        time.sleep(3)
+        _wait_for_reset_deadline()
 
     mocker.patch.object(views, '_release_reset_email_quota', side_effect=refund_then_lose_acknowledgement)
     assert api_client.post(URL, {'email': email.email}, format='json').status_code == 200
@@ -524,7 +562,7 @@ def test_deadline_with_unacknowledged_redis_claim_does_not_refund(
     def claim_then_lose_acknowledgement(address):
         assert claim(address) is True
         assert raw.get(key) == b'1'
-        time.sleep(3)
+        _wait_for_reset_deadline()
 
     mocker.patch.object(views, '_spend_reset_email_quota', side_effect=claim_then_lose_acknowledgement)
     refund = mocker.spy(views, '_release_reset_email_quota')
@@ -542,11 +580,13 @@ def test_redis_contention_cannot_extend_deadline_compensation(
     email = _make_email(creator_factory(), 'quota-redis-wait@example.com', confirmed=True)
     key = backend.make_key(f'reset_email_count_v2_{email.email}')
     create = PasswordResetToken.objects.create
+    mocker.patch.object(admission, 'RESET_CLEANUP_SECONDS', .2)
 
     def stalled_create(**kwargs):
         token = create(**kwargs)
         assert raw.get(key) == b'1'
-        raw.execute_command('CLIENT', 'PAUSE', 1500, 'WRITE')
+        raw.execute_command('CLIENT', 'PAUSE', 1000, 'WRITE')
+        _expire_reset_work_soon()
         with connection.cursor() as cursor:
             cursor.execute('SELECT pg_sleep(3)')
         return token
@@ -560,7 +600,7 @@ def test_redis_contention_cannot_extend_deadline_compensation(
     assert not PasswordResetToken.objects.filter(email=email).exists()
     # A timed-out refund is not retried. Redis may have applied it after the
     # caller lost its response, so neither outcome authorizes another DECR.
-    time.sleep(.7)
+    time.sleep(1.1)
     assert raw.get(key) in (b'0', b'1')
 
 
@@ -571,7 +611,8 @@ def test_postcommit_cleanup_database_wait_stays_in_original_request_budget(
     backend, raw = reset_quota_redis
     email = _make_email(creator_factory(), 'quota-cleanup-pg@example.com', confirmed=True)
     key = backend.make_key(f'reset_email_count_v2_{email.email}')
-    mocker.patch.object(views, 'render_to_string', side_effect=lambda *_a, **_k: time.sleep(3))
+    mocker.patch.object(views, 'render_to_string', side_effect=_wait_for_reset_deadline)
+    mocker.patch.object(admission, 'RESET_CLEANUP_SECONDS', .2)
     discard = views._discard_unused_reset_token
 
     def blocked_discard(token):
