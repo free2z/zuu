@@ -72,6 +72,12 @@ interface JustStarted {
   price_tuzis: number;
 }
 
+type RoomLoad = {
+  streams: Livestream[];
+  inviteTicket: DyteJoinTicket | null;
+  unavailableMeetingId?: string;
+};
+
 export function Room() {
   const { t } = useTranslation();
   const mounted = useRef(true);
@@ -111,7 +117,7 @@ export function Room() {
   // fetch entirely — keeping the heavy request off the "Go live" entrance frame
   // so the transition stays smooth. Only a cold visitor (deep link) needs the
   // listing to resolve which stream this is.
-  const { data, loading, error, reload } = useAsync(async () => {
+  const { data, loading, error, reload } = useAsync<RoomLoad>(async () => {
     if (justStarted) return { streams: [] as Livestream[], inviteTicket: null };
     if (privateInviteAttempt && !inviteSecret) {
       throw new Error("Invalid private invite");
@@ -139,7 +145,16 @@ export function Room() {
       ) {
         throw new Error("Unexpected livestream identity.");
       }
-      return { streams: stream ? [stream] : [], inviteTicket: null };
+      if (!stream) {
+        // Confirmed absence invalidates this identity. A later poll can discover
+        // a replacement, but its media requires a separately authorized join.
+        if (publicRoom.current === selected) publicRoom.current = null;
+        return {
+          streams: [], inviteTicket: null,
+          unavailableMeetingId: selected.meetingId,
+        };
+      }
+      return { streams: [stream], inviteTicket: null };
     }
     const streams = await live.listPublic();
     const found = streams.find((stream) => stream.username === username);
@@ -219,6 +234,16 @@ export function Room() {
   const [activeJoinSecret, setActiveJoinSecret] = useState<string | undefined>(
     inviteSecret ?? undefined,
   );
+
+  useEffect(() => {
+    if (
+      data?.unavailableMeetingId &&
+      ticket?.meetingId === data.unavailableMeetingId
+    ) {
+      setTicket(null);
+      joinedActor.current = null;
+    }
+  }, [data?.unavailableMeetingId, ticket]);
 
   useEffect(() => {
     if (!data?.inviteTicket) return;

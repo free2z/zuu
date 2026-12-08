@@ -75,13 +75,11 @@ beforeEach(() => {
   controls.getPublic
     .mockReset()
     .mockResolvedValue({ ...stream, participants: 7 });
-  controls.join
-    .mockReset()
-    .mockResolvedValue({
-      authToken: "test-token",
-      meetingId: "alice-room",
-      as: "participant",
-    });
+  controls.join.mockReset().mockResolvedValue({
+    authToken: "test-token",
+    meetingId: "alice-room",
+    as: "participant",
+  });
   controls.leave.mockReset();
   vi.spyOn(window, "setInterval").mockImplementation(
     (callback: TimerHandler) => {
@@ -161,4 +159,41 @@ it("closes a room when its identity endpoint authoritatively reports it unavaila
   await act(async () => poll());
   expect(controls.leave).toHaveBeenCalledOnce();
   expect(container.textContent).toContain("Stream unavailable");
+});
+
+it("rediscovers a replacement after confirmed absence and requires a fresh join", async () => {
+  await connect();
+  controls.getPublic.mockResolvedValue(null);
+  await act(async () => poll());
+  expect(controls.leave).toHaveBeenCalledOnce();
+  controls.listPublic.mockReset().mockResolvedValue([
+    {
+      ...stream,
+      id: "2",
+      meetingId: "alice-replacement",
+      title: "Replacement stream",
+    },
+  ]);
+  await act(async () => poll());
+  expect(container.textContent).toContain("Replacement stream");
+  expect(container.querySelector("[data-testid=connected-stage]")).toBeNull();
+  expect(controls.join).toHaveBeenCalledTimes(1);
+  const join = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Join free"),
+  );
+  expect(join).toBeTruthy();
+  controls.join.mockResolvedValueOnce({
+    authToken: "replacement-token",
+    meetingId: "alice-replacement",
+    as: "participant",
+  });
+  await act(async () => join!.click());
+  expect(controls.join).toHaveBeenLastCalledWith(
+    "alice",
+    "broadcast",
+    undefined,
+    "participant",
+    { expectedMeetingId: "alice-replacement" },
+  );
+  expect(container.querySelector("[data-testid=connected-stage]")).toBeTruthy();
 });
