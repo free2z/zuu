@@ -6,6 +6,7 @@ native IdempotencyKey receipts in the SAME transaction as native settlement.
 
 from decimal import Decimal
 
+from django.db.models import Q
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
 DONATE = "tuzis_donate_idempotent_create"
@@ -60,10 +61,30 @@ def _mismatch():
     )
 
 
+def _receipts_for_intent(payer_ids, key, operation):
+    from dj.apps.tuzis.models import IdempotencyKey
+    from dj.apps.tuzis.views import (
+        CONFIRMED_SUBSCRIBE_SCOPE, LEGACY_SUBSCRIBE_SCOPE, SUBSCRIBE_SHARED_SCOPE,
+    )
+
+    receipt_scopes = (
+        Q(scope="donate-idempotent")
+        if operation == DONATE
+        else (
+            Q(scope=CONFIRMED_SUBSCRIBE_SCOPE)
+            | Q(scope__startswith=f"{LEGACY_SUBSCRIBE_SCOPE}:")
+            | Q(scope__startswith=f"{SUBSCRIBE_SHARED_SCOPE}:")
+        )
+    )
+    return IdempotencyKey.objects.filter(
+        receipt_scopes, user_id__in=payer_ids, key=key,
+    )
+
+
 def execute(actor, operation, recipient, body, key, ceiling, native, original):
     from dj.apps.g12f.models import Creator, Subscription
-    from dj.apps.tuzis.models import IdempotencyKey, uuid4_key
-    from dj.apps.tuzis.views import CONFIRMED_SUBSCRIBE_SCOPE
+    from dj.apps.tuzis.models import uuid4_key
+    from dj.apps.tuzis.views import CONFIRMED_SUBSCRIBE_SCOPE, SUBSCRIBE_SHARED_SCOPE
 
     star = Creator.objects.get(pk=recipient)  # already locked by authorization
     native_body = {
@@ -81,24 +102,19 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
             "body": body,
             "max_charge_tuzis": ceiling,
         }
-        scope = (
-            "donate-idempotent" if operation == DONATE else CONFIRMED_SUBSCRIBE_SCOPE
-        )
         # A connection can select several payers. Reusing its pending handle
         # with another selected payer is changed intent, not a second gift.
         # Use only this connection's linked accounts and native receipt indexes;
         # the connection lifecycle lock serializes this check with its calls.
         payer_ids = actor.connection.account_grants.values_list("user_id", flat=True)
-        prior = IdempotencyKey.objects.filter(
-            user_id__in=payer_ids, key=key, scope=scope
-        )
+        prior = _receipts_for_intent(payer_ids, key, operation)
         for record in prior:
             stored = (record.response_body or {}).get("_mcp_financial")
             # Native browser receipts have looser cross-route compatibility;
             # they cannot prove this stricter hosted intent. Never reuse them.
             if stored != binding:
                 _mismatch()
-            replay = record.response_status is not None
+            replay = replay or record.response_status is not None
         if operation == DONATE:
             if type(body.get("anon")) is not bool:
                 raise ValidationError("Supply an explicit boolean anon.")
@@ -130,6 +146,29 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
 
     result = native(star, native_body)
     if result["status"] < 400 and binding is not None:
+        records = list(prior.all())
+        if not records:
+            raise RuntimeError("Native settlement did not persist a receipt")
+        # A browser claim can arrive between preflight and native entry. Never
+        # adopt that replay as a hosted settlement or change its renewal policy.
+        # The outer authorization transaction rolls back on this refusal.
+        if bool(result["data"].get("replayed")) != replay:
+            _mismatch()
+        if replay and any(
+            (record.response_body or {}).get("_mcp_financial") != binding
+            for record in records
+        ):
+            _mismatch()
+        fresh_scopes = (
+            {"donate-idempotent"}
+            if operation == DONATE
+            else {CONFIRMED_SUBSCRIBE_SCOPE, f"{SUBSCRIBE_SHARED_SCOPE}:{recipient}"}
+        )
+        if not replay and any(
+            record.user_id != actor.user.pk or record.scope not in fresh_scopes
+            for record in records
+        ):
+            _mismatch()
         if operation == PURCHASE and not replay and body["renewal_max_price"] == 0:
             # Native creation inherits expected_price. Revoke that future
             # authority before the outer transaction commits or jobs can run.
@@ -149,19 +188,9 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
                 raise ValidationError(
                     "Could not disable renewals; the purchase was rolled back."
                 )
-        scopes_to_bind = (
-            ["donate-idempotent"]
-            if operation == DONATE
-            else [CONFIRMED_SUBSCRIBE_SCOPE, f"subscribe-intent:{recipient}"]
-        )
-        records = list(
-            IdempotencyKey.objects.filter(
-                user=actor.user, key=key, scope__in=scopes_to_bind
-            )
-        )
-        if not records:
-            raise RuntimeError("Native settlement did not persist a receipt")
         for record in records:
+            if replay:
+                continue
             stored = dict(record.response_body)
             stored["_mcp_financial"] = binding
             if operation == PURCHASE and not replay and body["renewal_max_price"] == 0:
@@ -174,7 +203,10 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
             result["charge_tuzis"] = (
                 result["data"]["charged"]
                 if operation == DONATE
-                else str(body["expected_price"] if result["data"]["charged"] else 0)
+                else str(
+                    records[0].response_body["_mcp_financial"]["body"]["expected_price"]
+                    if result["data"]["charged"] else 0
+                )
             )
         result["payer_account_id"] = str(actor.account_id)
         result["recipient_id"] = recipient

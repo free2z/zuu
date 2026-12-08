@@ -3,13 +3,13 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 266,
-    "django-python": 988,
+    "django-python": 989,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
     "svelte-route-source": 96,
     "svelte-source": 549,
-    "tests-or-migrations": 544
+    "tests-or-migrations": 545
   },
   "rows": [
     {
@@ -10007,7 +10007,7 @@
       "path": "py/free2z/dj/apps/mcpserver/financial.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "dbe65dc05ee6d0c7dd5edd338760b885a0841cac7ff83677e21b677821470d5a",
+      "sha256": "64a2c6e7d1a44df83e5dc666ae20ad1a266807ded2d54ce943f61176ed57c5bb",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -10130,7 +10130,7 @@
       "path": "py/free2z/dj/apps/mcpserver/test_financial.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "32c0f6335fdf83e04b782055fa3469e7b9960015b37dfe340af52d78e826f380",
+      "sha256": "b611a6b24999077bb1f328f9b87689b928f8d0af1fe7ba2a8d0f36bcf8fb05d0",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14213,7 +14213,7 @@
       "path": "py/free2z/dj/apps/test_pgbouncer_session_state.py",
       "subsystem": "test_pgbouncer_session_state.py",
       "kind": "django-python",
-      "sha256": "4a5d5d438a9f88a070de5619b45f56a59911cbf12f039e263f45aeb64150bda0",
+      "sha256": "a4574ae0802bacfc988dce97cab80f574185cee7f63ab0d2a49c1dfb6be8e16b",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14596,7 +14596,7 @@
       "path": "py/free2z/dj/apps/tuzis/models.py",
       "subsystem": "tuzis",
       "kind": "django-python",
-      "sha256": "5226aeafc3fc906730a925d732497766765aa4a31b2b7550de4c5648129ec3ff",
+      "sha256": "b74ac050ffe329bc199cf7cfc42063f9d36cf3f90cc3bdb27f37ce3ec2b807d1",
       "facts": [
         {
           "type": "declaration",
@@ -14606,37 +14606,37 @@
         {
           "type": "declaration",
           "name": "SubscriptionIntentAbandonment",
-          "line": 165
+          "line": 168
         },
         {
           "type": "declaration",
           "name": "SubscriptionIntentEvidence",
-          "line": 193
+          "line": 196
         },
         {
           "type": "declaration",
           "name": "ProviderReservation",
-          "line": 220
+          "line": 223
         },
         {
           "type": "declaration",
           "name": "ZecCreditReceipt",
-          "line": 509
+          "line": 512
         },
         {
           "type": "declaration",
           "name": "ZecPendingNotice",
-          "line": 640
+          "line": 643
         },
         {
           "type": "declaration",
           "name": "ZecMemoDisposition",
-          "line": 695
+          "line": 698
         },
         {
           "type": "declaration",
           "name": "TuziGrant",
-          "line": 807
+          "line": 810
         }
       ],
       "triage": {
@@ -14742,6 +14742,19 @@
       "subsystem": "tuzis",
       "kind": "django-python",
       "sha256": "8c7484e9f9f7b3bf3dc7b51429edb146970447c91a6affc3aef3e9128283d02d",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/tuzis/test_migration_0011_receipt_index.py",
+      "subsystem": "tuzis",
+      "kind": "django-python",
+      "sha256": "730ad0acfe315d55493e3bbe6c444821cf2166afd897777bbe20f79dd8d1289f",
       "facts": [],
       "triage": {
         "owner": "free2z",
