@@ -31,8 +31,9 @@ import stripe
 from dj.apps.ztripe.views import STRIPE_API_VERSION
 
 #What stripe-python would send on its own with the currently pinned
-#requirement (16.0.0). Bump this in the same PR that reviews the changelog.
-SDK_DEFAULT_API_VERSION_AT_PIN_TIME = "2026-09-30.endive"
+#requirement (16.1.0). Its default advances within Endive; the explicit
+#Dahlia wire contract remains pinned independently in stripe_identity.py.
+SDK_DEFAULT_API_VERSION_AT_PIN_TIME = "2026-10-28.endive"
 
 
 class _RecordingHTTPClient:

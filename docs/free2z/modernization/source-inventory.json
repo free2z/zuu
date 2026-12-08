@@ -16651,7 +16651,7 @@
       "path": "py/free2z/dj/apps/ztripe/test_api_version_pin.py",
       "subsystem": "ztripe",
       "kind": "django-python",
-      "sha256": "cc772159c61c54b9cb4838ba1fc6d1cb62748622d80e6511d9d9667c915a7be7",
+      "sha256": "a3b233cea5d77bb714faf696ed33e8c0e73b9474aec896422dadb8d04ea59a79",
       "facts": [],
       "triage": {
         "owner": "free2z",
