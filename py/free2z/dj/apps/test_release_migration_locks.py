@@ -15,6 +15,8 @@ CASES = [
     ("dyte", "0021_ppv_credit_receipts", "0022_creatormeeting_title", "dyte_creatormeeting", "title"),
     ("events", "0017_alter_event_type", "0018_event_provider_session_id", "events_event", "provider_session_id"),
     ("identity", "0003_backfill_passwordless_identity_fallbacks", "0004_authcontext_otp_binding", "identity_authcontext", "otp_binding"),
+    ("kyc", "0008_alter_userprofile_additional_document_and_more", "0009_userprofile_tax_form_classification", "kyc_userprofile", "tax_form_classification"),
+    ("kyc", "0009_userprofile_tax_form_classification", "0010_userprofile_tax_form_version", "kyc_userprofile", "tax_form_version"),
 ]
 
 
@@ -24,7 +26,7 @@ def columns(table):
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("app,before,after,table,column", CASES, ids=[case[0] for case in CASES])
+@pytest.mark.parametrize("app,before,after,table,column", CASES, ids=[f"kyc-{case[2][:4]}" if case[0] == "kyc" else case[0] for case in CASES])
 @pytest.mark.parametrize("direction", ["forward", "reverse"])
 def test_release_schema_lock_wait_rolls_back_and_retries(app, before, after, table, column, direction):
     old, new = (app, before), (app, after)

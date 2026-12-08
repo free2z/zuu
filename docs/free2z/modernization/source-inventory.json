@@ -14328,7 +14328,7 @@
       "path": "py/free2z/dj/apps/test_release_migration_locks.py",
       "subsystem": "test_release_migration_locks.py",
       "kind": "django-python",
-      "sha256": "f448044d5be2703bb379965493e0a3ee7fc60fb7784931ba4699f6b6b0869877",
+      "sha256": "fa529e3072fa6c0d596d0b4d08fcc3accd70d0b0b66dad0c061f2e63cf9979ae",
       "facts": [],
       "triage": {
         "owner": "free2z",

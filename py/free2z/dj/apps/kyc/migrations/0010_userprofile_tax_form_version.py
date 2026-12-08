@@ -5,4 +5,5 @@ class Migration(migrations.Migration):
     operations = [
         migrations.RunSQL("SET LOCAL lock_timeout = '3s'", migrations.RunSQL.noop),
         migrations.AddField(model_name='userprofile', name='tax_form_version', field=models.PositiveBigIntegerField(default=0, db_default=0)),
+        migrations.RunSQL(migrations.RunSQL.noop, "SET LOCAL lock_timeout = '3s'"),
     ]

@@ -9,4 +9,5 @@ class Migration(migrations.Migration):
             model_name='userprofile', name='tax_form_classification',
             field=models.CharField(blank=True, default='', db_default='', max_length=16),
         ),
+        migrations.RunSQL(migrations.RunSQL.noop, "SET LOCAL lock_timeout = '3s'"),
     ]
