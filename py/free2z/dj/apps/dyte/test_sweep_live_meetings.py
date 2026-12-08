@@ -519,7 +519,10 @@ def test_live_status_does_not_500_on_provider_error(
         reverse("live_meeting_status", args=[creator.username]))
 
     assert resp.status_code == 200
-    assert resp.json() == {}
+    # A failed count observation cannot turn a live database row into offline.
+    assert set(resp.json()) == {"broadcast"}
+    assert resp.json()["broadcast"]["participants"] is None
+    assert resp.json()["broadcast"]["participant_count_as_of"] is None
 
 
 @pytest.mark.django_db
@@ -531,7 +534,14 @@ def test_live_status_reports_idle_room_as_not_live(
     _make_meeting(creator, "live-status-404")
     mocker.patch(
         "dj.apps.dyte.client._SESSION.get",
-        return_value=_FakeResponse(404, {"success": False}),
+        side_effect=[
+            _FakeResponse(404, {"success": False}),
+            # A valid room lookup distinguishes an idle session from an
+            # unknown/missing room or an intermediary's routing error.
+            _FakeResponse(200, {"success": True, "data": {
+                "id": "182bd5e5-6e1a-4fe4-a799-aa6d9a6ab26e",
+            }}),
+        ],
     )
 
     resp = api_client.get(
@@ -609,3 +619,31 @@ def test_deactivated_creator_is_absent_from_live_list_and_status(
     assert status_response.status_code == 200
     assert status_response.json() == {}
     probe.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_sweep_generation_failure_preserves_provider_probe_without_unfenced_publication(
+    mocker, creator_factory,
+):
+    from django.core.cache import cache
+    from dj.apps.dyte.client import _count_snapshot_key
+
+    creator = creator_factory()
+    stale = timezone.now() - timedelta(hours=1)
+    cm = _make_meeting(creator, "generation-unavailable", last_seen_at=stale)
+    raw = mocker.Mock()
+    raw.eval.side_effect = ConnectionError("fixture Redis unavailable")
+    mocker.patch("dj.apps.dyte.client._raw_redis", return_value=raw)
+    probe = _patch_count(mocker, return_value=3)
+    cache.delete(_count_snapshot_key(cm.meeting_id))
+
+    sweep_live_meetings(0)
+
+    probe.assert_called_once()
+    cm.refresh_from_db()
+    assert cm.live_now is True
+    assert cm.last_seen_at > stale
+    # Only generation allocation reached Redis; no write is allowed without
+    # its shared fencing token, even though the provider observation succeeded.
+    assert raw.eval.call_count == 1
+    assert cache.get(_count_snapshot_key(cm.meeting_id)) is None

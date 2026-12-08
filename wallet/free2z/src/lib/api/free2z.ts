@@ -234,6 +234,8 @@ interface RawDyteMeeting {
   meeting_type: unknown;
   live_now: boolean;
   price_per_minute?: unknown;
+  participant_count?: unknown;
+  participant_count_as_of?: unknown;
   admission_minimum_tuzis?: unknown;
 }
 
@@ -770,12 +772,16 @@ export function ppvPrice(pricePerMinute: unknown): number {
   return Number((hundredths * 30n + 99n) / 100n + 15n);
 }
 
-function mapLivestream(m: RawDyteMeeting): Livestream {
+export function mapLivestream(m: RawDyteMeeting): Livestream {
   const kind = streamKindFromType(m.meeting_type);
   const creator = mapCreator(m.creator);
   const rate = kind === "ppv" ? parsePpvRate(m.price_per_minute) : undefined;
   const admissionMinimum =
     kind === "ppv" ? parseAdmissionMinimum(m.admission_minimum_tuzis) : null;
+  const participants = normalizeFreshParticipantCount(
+    m.participant_count,
+    m.participant_count_as_of,
+  );
   return {
     id: String(m.id),
     meetingId: m.meeting_id,
@@ -784,9 +790,8 @@ function mapLivestream(m: RawDyteMeeting): Livestream {
     title: m.title?.trim() || `${creator.display_name} is live`,
     kind,
     live: !!m.live_now,
-    // The public meeting listing does not carry an authoritative count. #265
-    // will hydrate one; until then the only truthful client value is unknown.
-    participants: null,
+    participants: participants.count,
+    participants_as_of: participants.asOf,
     price_tuzis: admissionMinimum ?? 0,
     ...(rate !== undefined ? { price_per_minute: rate } : {}),
     admission_minimum_tuzis: admissionMinimum,
@@ -794,6 +799,27 @@ function mapLivestream(m: RawDyteMeeting): Livestream {
     started_at: undefined,
     category: undefined,
   };
+}
+
+const PARTICIPANT_SNAPSHOT_MAX_AGE_MS = 90_000;
+export function normalizeFreshParticipantCount(
+  count: unknown,
+  asOf: unknown,
+  now = Date.now(),
+): { count: number | null; asOf: string | null } {
+  const normalized = normalizeParticipantCount(count);
+  if (normalized === null || typeof asOf !== "string") {
+    return { count: null, asOf: null };
+  }
+  const timestamp = Date.parse(asOf);
+  if (
+    !Number.isFinite(timestamp) ||
+    timestamp > now ||
+    now - timestamp > PARTICIPANT_SNAPSHOT_MAX_AGE_MS
+  ) {
+    return { count: null, asOf: null };
+  }
+  return { count: normalized, asOf };
 }
 
 function parsePpvRate(value: unknown): string {

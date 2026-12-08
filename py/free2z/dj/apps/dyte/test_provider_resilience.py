@@ -1,4 +1,4 @@
-import multiprocessing
+import queue
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +9,8 @@ import requests
 from django.core.cache import cache
 from dj.apps.dyte.client import (
     DyteClient, _count_cache_keys, _count_generation, _write_count_if_current,
+    _count_snapshot_key, PARTICIPANT_COUNT_TTL,
+    PARTICIPANT_COUNT_SNAPSHOT_TTL,
 )
 from dj.apps.dyte.models import PRIVATE, CreatorMeeting
 
@@ -27,19 +29,26 @@ class _ProcessSharedCache:
     def make_key(self, key):
         return key
 
+
     def eval(self, script, key_count, *args):
         with self.lock:
-            if key_count == 2:
-                generation_key, current_key, token, *_ = args
+            if key_count == 3:
+                generation_key, current_key, snapshot_key, token, *_ = args
                 generation = self.values.get(generation_key, 0) + 1
                 self.values[generation_key] = generation
                 self.values[current_key] = f"{generation}:{token}"
+                self.values.pop(snapshot_key, None)
                 return generation
-            current_key, recent_key, stale_key, generation, count, *_ = args
+            current_key, recent_key, stale_key, snapshot_key, generation, count, *rest = args
             if self.values.get(current_key) != generation:
                 return 0
             self.values[recent_key] = int(count)
             self.values[stale_key] = int(count)
+            if len(rest) >= 2 and rest[-2]:
+                import json
+                self.values[snapshot_key] = json.loads(rest[-2])
+            else:
+                self.values.pop(snapshot_key, None)
             return 1
 
     def get(self, key, default=None):
@@ -72,23 +81,63 @@ class _ProcessSharedCache:
         with self.lock:
             return self.values.pop(key, None) is not None
 
+@pytest.mark.django_db
+def test_successful_host_alone_observation_writes_timestamped_snapshot(mocker):
+    room = "snapshot-host-alone"
+    session = uuid.uuid4()
+    cache.delete(_count_snapshot_key(room))
+    mocker.patch.object(DyteClient, "get_participants_count", return_value=1)
 
-def _run_count_probe_worker(shared_cache, first_started, release_first,
-                            result_queue, result):
-    import dj.apps.dyte.client as client_module
+    assert DyteClient().get_cached_participants_count(room, session) == 1
+    snapshot = DyteClient().get_cached_participant_snapshot(room, session)
+    assert snapshot["count"] == 1
+    assert snapshot["provider_session_id"] == str(session)
+    assert snapshot["room_id"] == room
+    assert timezone.datetime.fromisoformat(snapshot["observed_at"]).tzinfo
 
-    client_module.cache = shared_cache
+
+@pytest.mark.django_db
+def test_snapshot_reader_rejects_legacy_malformed_expired_future_and_other_session(mocker):
+    from django.utils import timezone
+
+    room = "snapshot-invalid"
+    key = _count_snapshot_key(room)
+    session = uuid.uuid4()
+    cache.set(_count_cache_keys(room)[0], 1, PARTICIPANT_COUNT_TTL)
+    cache.delete(key)
     client = DyteClient()
+    assert client.get_cached_participant_snapshot(room, session) is None
+    now = timezone.now()
+    base = {"version": 1, "count": 1, "room_id": room,
+            "provider_session_id": str(session), "observed_at": now.isoformat()}
+    for value in ("legacy", {**base, "observed_at": "bad"},
+                  {**base, "observed_at": (now - timezone.timedelta(seconds=PARTICIPANT_COUNT_SNAPSHOT_TTL + 1)).isoformat()},
+                  {**base, "observed_at": (now + timezone.timedelta(seconds=1)).isoformat()},
+                  {**base, "provider_session_id": str(uuid.uuid4())}):
+        cache.set(key, value, PARTICIPANT_COUNT_TTL)
+        assert client.get_cached_participant_snapshot(room, session) is None
 
-    def probe(_meeting_id):
-        if result == 1:
-            first_started.set()
-            if not release_first.wait(5):
-                raise TimeoutError("newer worker did not release the older probe")
-        return result
 
-    client.get_participants_count = probe
-    result_queue.put(client.get_cached_participants_count("cross-worker-count-order"))
+@pytest.mark.django_db
+def test_provider_failure_does_not_refresh_snapshot(mocker):
+    room = "snapshot-failed-observation"
+    session = uuid.uuid4()
+    key = _count_snapshot_key(room)
+    old = {"version": 1, "count": 1, "room_id": room,
+           "provider_session_id": str(session),
+           "observed_at": "2026-01-01T00:00:00+00:00"}
+    cache.set(key, old, PARTICIPANT_COUNT_TTL)
+    cache.delete(_count_cache_keys(room)[0])
+    mocker.patch.object(DyteClient, "get_participants_count", side_effect=requests.Timeout())
+    with pytest.raises(requests.Timeout):
+        DyteClient().get_cached_participants_count(room, session)
+    # Beginning a replacement probe invalidates the prior public snapshot;
+    # the later failed observation cannot republish the stale integer.
+    assert cache.get(key) is None
+    assert DyteClient().get_cached_participant_snapshot(room, session) is None
+
+
+from django.utils import timezone
 
 
 @pytest.mark.django_db
@@ -147,39 +196,76 @@ def test_concurrent_participant_count_misses_are_coalesced(mocker):
     assert calls == [meeting_id]
 
 
-@pytest.mark.django_db
-def test_older_probe_from_another_worker_cannot_overwrite_shared_cache():
+def test_older_probe_from_another_worker_cannot_overwrite_shared_cache(mocker):
+    """A newer probe of 9 wins; a late older result of 1 must not replace it.
+
+    ``_count_lock`` coalesces probes inside one process and does not exist
+    across workers. Each thread stands in for a worker and therefore keeps
+    the lock ``_count_lock`` would create in that process. The shared
+    generation, not that lock, rejects the late write. No manager server.
+    """
     meeting_id = "cross-worker-count-order"
     recent_key, stale_key = _count_cache_keys(meeting_id)
-    context = multiprocessing.get_context("fork")
-    with context.Manager() as manager:
-        shared_backend = _ProcessSharedCache(
-            manager.dict(), manager.RLock(),
-        )
-        first_entered = manager.Event()
-        release_first = manager.Event()
-        result_queue = manager.Queue()
-        older = context.Process(
-            target=_run_count_probe_worker,
-            args=(shared_backend, first_entered, release_first, result_queue, 1),
-        )
-        newer = context.Process(
-            target=_run_count_probe_worker,
-            args=(shared_backend, first_entered, release_first, result_queue, 9),
-        )
+    shared = _ProcessSharedCache({}, threading.RLock())
+    mocker.patch("dj.apps.dyte.client.cache", shared)
+
+    class _WorkerLocalLocks(dict):
+        def setdefault(self, key, default=None):
+            return super().setdefault((threading.get_ident(), key), default)
+
+    mocker.patch("dj.apps.dyte.client._COUNT_LOCKS", _WorkerLocalLocks())
+    first_started = threading.Event()
+    release_first = threading.Event()
+    results = queue.Queue()
+
+    def run(result):
+        client = DyteClient()
+
+        def probe(_meeting_id):
+            if result == 1:
+                first_started.set()
+                if not release_first.wait(5):
+                    raise TimeoutError(
+                        "newer worker did not release the older probe")
+            return result
+
+        client.get_participants_count = probe
+        try:
+            results.put((
+                "ok", client.get_cached_participants_count(meeting_id),
+            ))
+        except Exception as exc:
+            results.put(("err", exc))
+
+    def take(timeout):
+        kind, value = results.get(timeout=timeout)
+        if kind != "ok":
+            raise value
+        return value
+
+    older = threading.Thread(target=run, args=(1,), daemon=True)
+    newer = threading.Thread(target=run, args=(9,), daemon=True)
+    started = []
+    try:
         older.start()
-        assert first_entered.wait(3)
+        started.append(older)
+        assert first_started.wait(3)
         newer.start()
-        assert result_queue.get(timeout=5) == 9
+        started.append(newer)
+        assert take(5) == 9
         release_first.set()
-        assert result_queue.get(timeout=5) == 1
+        assert take(5) == 1
         older.join(timeout=3)
         newer.join(timeout=3)
-        assert older.exitcode == 0
-        assert newer.exitcode == 0
-
-        assert shared_backend.get(recent_key) == 9
-        assert shared_backend.get(stale_key) == 9
+        assert not older.is_alive()
+        assert not newer.is_alive()
+        assert shared.get(recent_key) == 9
+        assert shared.get(stale_key) == 9
+        assert shared.get(_count_snapshot_key(meeting_id))["count"] == 9
+    finally:
+        release_first.set()
+        for thread in started:
+            thread.join(timeout=3)
 
 
 def test_expired_writer_token_cannot_partially_update_count_snapshots(mocker):
@@ -197,6 +283,22 @@ def test_expired_writer_token_cannot_partially_update_count_snapshots(mocker):
 
     assert shared.get(recent_key) == 11
     assert shared.get(stale_key) == 11
+    assert shared.get(_count_snapshot_key(meeting_id)) is None
+
+
+def test_new_generation_invalidates_snapshot_before_late_old_writer(mocker):
+    meeting_id = "pre-invalidation-snapshot"
+    shared = _ProcessSharedCache({}, threading.RLock())
+    mocker.patch("dj.apps.dyte.client.cache", shared)
+    old = _count_generation(meeting_id)
+    snapshot = {"version": 1, "count": 1, "observed_at": "old",
+                "room_id": meeting_id, "provider_session_id": "old-session"}
+    _write_count_if_current(meeting_id, old, 1, snapshot)
+    assert shared.get(_count_snapshot_key(meeting_id)) == snapshot
+
+    _count_generation(meeting_id)  # invalidates current snapshot atomically
+    _write_count_if_current(meeting_id, old, 1, snapshot)
+    assert shared.get(_count_snapshot_key(meeting_id)) is None
 
 
 @pytest.mark.django_db
@@ -272,6 +374,12 @@ def test_live_status_exposes_public_provider_session_for_ppv_key_scope(
         "dj.apps.dyte.views.DyteClient.get_cached_participants_count",
         return_value=2,
     )
+    cache.set(_count_snapshot_key("ppv-session-room"), {
+        "version": 1, "count": 2,
+        "observed_at": timezone.now().isoformat(),
+        "room_id": "ppv-session-room",
+        "provider_session_id": str(session_id),
+    }, PARTICIPANT_COUNT_TTL)
 
     result = api_client.get(f"/api/dyte/{host.username}/live-status")
 
@@ -297,3 +405,77 @@ def test_add_participant_uses_passed_meeting_without_owner_queries(
 
     assert post.call_count == 1
     assert post.call_args.kwargs["json"]["preset_name"] == "webinar-participant"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("count", [None, 0, 3], ids=["unknown", "confirmed-zero", "confirmed-live"])
+def test_live_status_distinguishes_unknown_count_from_confirmed_zero(
+    api_client, creator_factory, mocker, count,
+):
+    host = creator_factory(username=f"count-contract-{count}")
+    room = f"count-contract-room-{count}"
+    session = uuid.uuid4()
+    CreatorMeeting.objects.create(
+        creator=host, meeting_id=room, meeting_type="broadcast",
+        is_public=True, live_now=True, provider_session_id=session,
+    )
+    CreatorMeeting.objects.create(
+        creator=host, meeting_id=f"{room}-private", meeting_type="private",
+        is_public=False, live_now=True,
+    )
+    CreatorMeeting.objects.create(
+        creator=host, meeting_id=f"{room}-ended", meeting_type="ppv",
+        is_public=True, live_now=False,
+    )
+    mocker.patch.object(DyteClient, "get_cached_participants_count", return_value=count)
+    observed_at = timezone.now().isoformat()
+    if count is not None:
+        cache.set(_count_snapshot_key(room), {
+            "version": 1, "count": count, "observed_at": observed_at,
+            "room_id": room, "provider_session_id": str(session),
+        }, PARTICIPANT_COUNT_SNAPSHOT_TTL)
+    cache.set(f"rtk-recording-public:{room}", True)
+
+    result = api_client.get(f"/api/dyte/{host.username}/live-status")
+
+    assert result.status_code == 200
+    if count == 0:
+        assert result.data == {}
+    else:
+        assert set(result.data) == {"broadcast"}
+        stream = result.data["broadcast"]
+        assert stream["participants"] == count
+        assert stream["participant_count_as_of"] == (observed_at if count is not None else None)
+        assert stream["session_id"] == str(session)
+        assert stream["recording"] is True
+
+
+@pytest.mark.django_db
+def test_live_status_keeps_room_when_refresh_invalidates_snapshot_and_provider_fails(
+    api_client, creator_factory, mocker,
+):
+    host = creator_factory(username="count-refresh-failure")
+    room = "count-refresh-failure-room"
+    session = uuid.uuid4()
+    CreatorMeeting.objects.create(
+        creator=host, meeting_id=room, meeting_type="broadcast",
+        is_public=True, live_now=True, provider_session_id=session,
+    )
+    recent_key, stale_key = _count_cache_keys(room)
+    cache.delete(recent_key)
+    cache.set(stale_key, 5, PARTICIPANT_COUNT_SNAPSHOT_TTL)
+    cache.set(_count_snapshot_key(room), {
+        "version": 1, "count": 5,
+        "observed_at": (timezone.now() - timezone.timedelta(seconds=20)).isoformat(),
+        "room_id": room, "provider_session_id": str(session),
+    }, PARTICIPANT_COUNT_SNAPSHOT_TTL)
+    probe = mocker.patch.object(DyteClient, "get_participants_count", side_effect=requests.Timeout())
+
+    result = api_client.get(f"/api/dyte/{host.username}/live-status")
+
+    assert result.status_code == 200
+    probe.assert_called_once_with(room)
+    assert cache.get(_count_snapshot_key(room)) is None
+    assert result.data["broadcast"]["participants"] is None
+    assert result.data["broadcast"]["participant_count_as_of"] is None
+    assert result.data["broadcast"]["session_id"] == str(session)

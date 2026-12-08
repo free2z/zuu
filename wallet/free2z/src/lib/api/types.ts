@@ -356,6 +356,7 @@ export interface LiveStatus {
   live: boolean;
   /** Authoritative hydrated count, or null while the count is unavailable. */
   participants: number | null;
+  participants_as_of: string | null;
   kind: StreamKind;
 }
 
@@ -371,6 +372,7 @@ export interface Livestream {
   live: boolean;
   /** Authoritative hydrated count, or null while the count is unavailable. */
   participants: number | null;
+  participants_as_of?: string | null;
   /** Compatibility alias for the authoritative admission minimum; never a charge. */
   price_tuzis: number;
   /** Creator's actual PPV rate, in 2Z per minute. */
