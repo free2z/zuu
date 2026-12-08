@@ -347,7 +347,17 @@ test("the shipped rtk-participants-audio plays the replacement track after a rec
         audioEnabled: true,
         audioTrack: after,
       });
-      await audio.play();
+      // Recovery belongs to the component. Calling play() here would hide
+      // an SDK that rebinds the live track but leaves its audio element paused.
+      const recoveryDeadline = Date.now() + 5_000;
+      while (
+        audio.paused ||
+        audio.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+      ) {
+        if (Date.now() > recoveryDeadline)
+          throw new Error("Component did not resume replacement audio");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       // Snapshot the installed track before captureStream observes output.
       const tracks = (audio.srcObject as MediaStream).getAudioTracks();
       const result = {
