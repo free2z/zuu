@@ -35,6 +35,7 @@ const KYCBasicInfoStep = ({ state, dispatch }: KYCBasicInfoStepProps) => {
 
     useEffect(() => {
         if (userData && userData.data) {
+            dispatch({ type: 'SET_TAX_FORM_VERSION', payload: userData.data.tax_form_version });
             dispatch({ type: 'SET_IS_US', payload: userData.data.is_us });
             dispatch({ type: 'SET_IS_INDIVIDUAL', payload: userData.data.is_individual });
         }
@@ -55,7 +56,8 @@ const KYCBasicInfoStep = ({ state, dispatch }: KYCBasicInfoStepProps) => {
             is_individual: state.is_individual,
         };
         mutation.mutate(newUserInfo, {
-            onSuccess: () => {
+            onSuccess: (response) => {
+                dispatch({ type: 'SET_TAX_FORM_VERSION', payload: response.data.tax_form_version });
                 dispatch({ type: 'NEXT_STEP' });
                 setIsSubmitting(false);
                 // HRM.

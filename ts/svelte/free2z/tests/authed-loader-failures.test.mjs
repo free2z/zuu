@@ -106,6 +106,18 @@ function eventFor(name, fetchFn) {
   };
 }
 
+test("KYC server load carries the reviewed tax form version to the browser", async () => {
+  const data = await loaders.kyc(
+    eventFor("kyc", async (input) => {
+      if (String(input) === AUTH_USER_URL) return json({ username: "alice" });
+      if (String(input).endsWith("user-profile"))
+        return json({ tax_form_version: 17 });
+      return json({});
+    }),
+  );
+  assert.equal(data.profile.tax_form_version, 17);
+});
+
 test("KYC preserves large decimal balance text when its route snapshot updates auth", async () => {
   const decimal = "9007199254740.991";
   const data = await loaders.kyc(

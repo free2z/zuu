@@ -11,6 +11,7 @@ import { useTransitionNavigate } from '../hooks/useTransitionNavigate';
 import KYCElectronicSignature from './KYCElectronicSignature';
 import KYCLivePhotoCapture from './KYCLivePhotoCapture';
 import axios from 'axios';
+import { taxFormPrecondition, refreshAfterTaxConflict } from './kycContract';
 import { Helmet } from 'react-helmet-async';
 
 
@@ -18,32 +19,46 @@ export type KYCState = {
     activeStep: number;
     is_us: boolean | null;
     is_individual: boolean | null;
-    // tax_form_file: File | null;
+    tax_form_version: number | null;
+    tax_form_preview_revision: number;
     tax_form_file_url: string | null;
     uploading: boolean;
 };
 
 export type KYCAction =
+    | { type: 'SET_TAX_FORM_VERSION'; payload: number }
+    | { type: 'REFRESH_TAX_PROFILE'; payload: { is_us: boolean | null; is_individual: boolean | null; tax_form_version: number } }
     | { type: 'NEXT_STEP' }
     | { type: 'PREVIOUS_STEP' }
     | { type: 'SET_IS_US'; payload: boolean | null }
     | { type: 'SET_IS_INDIVIDUAL'; payload: boolean | null }
     // | { type: 'SET_TAX_FORM_FILE'; payload: File | null }
     | { type: 'SET_UPLOADING'; payload: boolean }
-    | { type: 'SET_TAX_FORM_FILE_URL'; payload: string | null }
+    | { type: 'SET_TAX_FORM_FILE_URL'; payload: string | null; expectedRevision?: number; expectedVersion?: number | null }
     ;
 
 const initialState = {
     activeStep: 0,
     is_us: null,
     is_individual: null,
-    // tax_form_file: null,
+    tax_form_version: null,
+    tax_form_preview_revision: 0,
     tax_form_file_url: null,
     uploading: false,
 };
 
 function kycReducer(state: KYCState, action: KYCAction): KYCState {
     switch (action.type) {
+        case 'SET_TAX_FORM_VERSION':
+            // A newer version cannot reuse the document this tab reviewed.
+            return {
+                ...state,
+                tax_form_version: action.payload,
+                tax_form_file_url: state.tax_form_version === action.payload ? state.tax_form_file_url : null,
+                tax_form_preview_revision: state.tax_form_preview_revision + Number(state.tax_form_version !== action.payload),
+            };
+        case 'REFRESH_TAX_PROFILE':
+            return { ...state, ...action.payload, activeStep: 1, tax_form_file_url: null, uploading: false, tax_form_preview_revision: state.tax_form_preview_revision + 1 };
         case 'NEXT_STEP':
             return { ...state, activeStep: state.activeStep + 1 };
         case 'PREVIOUS_STEP':
@@ -57,7 +72,10 @@ function kycReducer(state: KYCState, action: KYCAction): KYCState {
         case 'SET_UPLOADING':
             return { ...state, uploading: action.payload };
         case 'SET_TAX_FORM_FILE_URL':
-            return { ...state, tax_form_file_url: action.payload };
+            // Check at reducer time so batched upload/read replies stay ordered.
+            if (action.expectedRevision !== undefined && action.expectedRevision !== state.tax_form_preview_revision) return state;
+            if (action.expectedVersion !== undefined && action.expectedVersion !== state.tax_form_version) return state;
+            return { ...state, tax_form_file_url: action.payload, tax_form_preview_revision: state.tax_form_preview_revision + Number(action.expectedRevision === undefined) };
         default:
             return state;
     }
@@ -212,14 +230,14 @@ export default function KYCPage() {
                                     onClick={() => {
                                         // dispatch({ type: 'NEXT_STEP' })
                                         // POST and set status
-                                        axios.post('/api/kyc/change-status').then((res) => {
+                                        axios.post('/api/kyc/change-status', taxFormPrecondition(state)).then((res) => {
                                             navigate('/profile')
-                                        }).catch(() => {
-                                            // console.error(err);
+                                        }).catch(async (error) => {
+                                            await refreshAfterTaxConflict(error, dispatch);
                                             setSnackbar({
                                                 open: true,
                                                 severity: 'error',
-                                                message: 'Error changing status. Please try again.',
+                                                message: 'Unable to submit. Review the current tax form and try again.',
                                                 duration: null,
                                             })
                                         })
