@@ -11740,7 +11740,7 @@
       "path": "py/free2z/dj/apps/openai/test_reasoning_idle_timeouts.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "31da1dd68fd3232d534097d667687207a5d549b119ba62f6fadd846187c5bf11",
+      "sha256": "8f53fd097de4cb2e6ac5c3e36abaf78f613de5d1c29da2a1790890b15c4833a2",
       "facts": [],
       "triage": {
         "owner": "free2z",
