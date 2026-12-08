@@ -2178,7 +2178,9 @@ export const live = {
       }
       return {
         authToken: as === "host" ? "mock-host" : "mock-part",
-        meetingId: "mock",
+        meetingId: mockLivestreams.find(
+          stream => stream.username === username && stream.kind === kind,
+        )?.meetingId ?? "mock",
         roomName: "zuuli-live",
         as,
       };

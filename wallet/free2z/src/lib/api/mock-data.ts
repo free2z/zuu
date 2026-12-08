@@ -381,6 +381,7 @@ export function mockDeletePersonality(id: string): void {
 export const mockLivestreams: Livestream[] = [
   {
     id: "ls-1",
+    meetingId: "mock-ls-1",
     username: "nine",
     creator: mockCreators[3],
     title:
@@ -396,6 +397,7 @@ export const mockLivestreams: Livestream[] = [
   },
   {
     id: "ls-2",
+    meetingId: "mock-ls-2",
     username: "mining_maya",
     creator: mockCreators[1],
     title:
@@ -413,6 +415,7 @@ export const mockLivestreams: Livestream[] = [
   },
   {
     id: "ls-3",
+    meetingId: "mock-ls-3",
     username: "zooko",
     creator: mockCreators[0],
     title:
@@ -428,6 +431,7 @@ export const mockLivestreams: Livestream[] = [
   },
   {
     id: "ls-4",
+    meetingId: "mock-ls-4",
     username: "f2z",
     creator: mockCreators[2],
     title:
