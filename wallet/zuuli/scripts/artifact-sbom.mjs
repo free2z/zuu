@@ -1860,7 +1860,7 @@ export function artifactSbomWorkflowFailures(packaging, release) {
         `Scan Linux ${display} shipped artifact`,
         [
           ...(expectedIf ? [`if: ${expectedIf}`] : []),
-          "uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3",
+          "uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4",
           "with:",
           "syft-version: v1.50.0",
           `path: wallet/zuuli/artifact-sbom-work/linux-${path}/root`,
@@ -1874,7 +1874,7 @@ export function artifactSbomWorkflowFailures(packaging, release) {
     }
   }
   const syftAction =
-    "uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c";
+    "uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56";
   for (const [workflowLabel, block, expectedCount] of [
     ["packaging linux", packagingLinux, 6],
     ["release linux artifacts", releaseLinux, 4],
