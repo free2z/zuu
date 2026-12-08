@@ -103,15 +103,15 @@ const ALLOWED_JOB_SECRETS = new Map([
 // all unenumerated execution paths. Update only after reviewing the full job.
 const CREDENTIAL_JOB_SHA256 = new Map([
   ["android-sign-upload", "d69bc2c1ad6bc6b05e4bcc5fb04d65fd561111f9a4ed70f48b35c11b3a943cdd"],
-  ["ios-sign", "003784b1d43039827904ef7ecbf93da7cc2bb4893ab0cc9ba9caaf8c739fa2f7"],
-  ["ios-upload", "086492c3eef95b222f4046a09d858f328cd3df8f418dcca022ed19880fb87e47"],
-  ["macos-sign", "76125cd143bf9240acdf2e4973c9a8f1e98bfb83d2fd11b70ed814172315b472"],
+  ["ios-sign", "64bacb62bf27cd0fd345acf41c38fd5612af437b55199b3e7bf126dcf798e65b"],
+  ["ios-upload", "dfdb8da4f3a887b164e26c6723661747bb22337d5cf2e0edb6c2ecd0dce7ca4c"],
+  ["macos-sign", "3d0ade74f940cd514595134421a7729fe5614d6c6154a1871893cfaf5cd36e51"],
 ]);
 // The credential-free builder is also exact: its source-identity check and
 // compile happen in separate steps, so an unreviewed command between them
 // could otherwise build stale bytes while attesting the requested source SHA.
 const ANDROID_BUILD_JOB_SHA256 =
-  "7e35f6569042a2caf5af61f036f99c552d846982acd4a787cd3899c2c8b044a4";
+  "1ac6e35f680de894f56828b08aed99805bd1a6b261e97ae750fdb683b238f4a1";
 const ANDROID_FINALIZER_JOB_SHA256 =
   "151aa806b79fbbf8236f3e64bdd6d0b1520a418fc5fd316d5bddc8adace065b4";
 const RELEASE_INDEX_JOB_SHA256 =
