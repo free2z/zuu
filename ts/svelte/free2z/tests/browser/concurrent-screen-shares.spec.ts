@@ -95,6 +95,7 @@ declare global {
   interface Window {
     __shareFixture: {
       calls: string[];
+      mode: (mode: string) => void;
       pending: Array<{
         ids: string[];
         resolve: () => void;
@@ -108,4 +109,73 @@ declare global {
       dispose: () => Promise<void>;
     };
   }
+}
+
+for (const initialViewMode of ["ACTIVE_GRID", "MANUAL"]) {
+  test(`respects SDK subscription ownership across ${initialViewMode} mode changes`, async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.evaluate(async (initialViewMode) => {
+      const target = document.createElement("div");
+      document.body.append(target);
+      const runtimeUrl = "/tests/browser/svelte-runtime.ts";
+      const fixtureUrl =
+        "/tests/browser/concurrent-screen-shares-fixture.svelte";
+      const [{ mount }, { default: Fixture }] = await Promise.all([
+        import(runtimeUrl),
+        import(fixtureUrl),
+      ]);
+      (window as any).__mountedShares = mount(Fixture, {
+        target,
+        props: { initialViewMode },
+      });
+    }, initialViewMode);
+    await expect(page.getByTestId("share-fixture-ready")).toHaveAttribute(
+      "data-ready",
+      "true",
+    );
+    await expect(
+      page.getByTestId("screen-share-grid").getByText("Ada", { exact: true }),
+    ).toBeVisible();
+    const calls = () => page.evaluate(() => [...window.__shareFixture.calls]);
+    if (initialViewMode === "ACTIVE_GRID") {
+      expect(await calls()).toEqual([]);
+      await page.evaluate(() => window.__shareFixture.mode("MANUAL"));
+    }
+    await expect
+      .poll(calls)
+      .toEqual(["subscribe:remote-a", "subscribe:remote-b"]);
+    await page.evaluate(() => {
+      window.__shareFixture.resolve("remote-a");
+    });
+    await page.evaluate(() => {
+      window.__shareFixture.mode("ACTIVE_GRID");
+      window.__shareFixture.resolve("remote-b");
+    });
+    await expect(page.getByRole("status")).toHaveCount(0);
+    expect(await calls()).toEqual(["subscribe:remote-a", "subscribe:remote-b"]);
+    await page.evaluate(() => window.__shareFixture.mode("MANUAL"));
+    await expect
+      .poll(calls)
+      .toEqual([
+        "subscribe:remote-a",
+        "subscribe:remote-b",
+        "subscribe:remote-a",
+        "subscribe:remote-b",
+      ]);
+    await page.evaluate(() => window.__shareFixture.resolve("remote-a"));
+    await page.evaluate(() => window.__shareFixture.dispose());
+    await page.evaluate(() => window.__shareFixture.resolve("remote-b"));
+    await expect
+      .poll(calls)
+      .toEqual([
+        "subscribe:remote-a",
+        "subscribe:remote-b",
+        "subscribe:remote-a",
+        "subscribe:remote-b",
+        "unsubscribe:remote-a",
+        "unsubscribe:remote-b",
+      ]);
+  });
 }

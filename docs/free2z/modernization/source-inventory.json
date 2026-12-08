@@ -3,7 +3,7 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 992,
+    "django-python": 994,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
@@ -3798,6 +3798,19 @@
       "subsystem": "emails",
       "kind": "django-python",
       "sha256": "0396d2b4c020efe841993587c65fad35e79f53b8ca28a27e8223a2dca358dd52",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/emails/test_reset_devserver.py",
+      "subsystem": "emails",
+      "kind": "django-python",
+      "sha256": "1c96ff2ad273d15e093cbb7ee70b282b5997d9c8239ab8986098b25fa2991103",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11779,7 +11792,7 @@
       "path": "py/free2z/dj/apps/openai/test_reasoning_idle_timeouts.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "31da1dd68fd3232d534097d667687207a5d549b119ba62f6fadd846187c5bf11",
+      "sha256": "8f53fd097de4cb2e6ac5c3e36abaf78f613de5d1c29da2a1790890b15c4833a2",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14304,6 +14317,19 @@
           "line": 66
         }
       ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/test_release_migration_locks.py",
+      "subsystem": "test_release_migration_locks.py",
+      "kind": "django-python",
+      "sha256": "f448044d5be2703bb379965493e0a3ee7fc60fb7784931ba4699f6b6b0869877",
+      "facts": [],
       "triage": {
         "owner": "free2z",
         "disposition": "work-remaining",
@@ -26662,7 +26688,7 @@
       "path": "ts/svelte/free2z/src/lib/components/stream/ConcurrentScreenShares.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "8b40847c980665a33ede57428007d2a0c00b0e969c1cde4f09c3ed750aca0df6",
+      "sha256": "c822e8e1a8e67add9918a57d8ac2c2816545853154e29abd72d14eab6f22185f",
       "facts": [
         {
           "type": "component-candidate",
@@ -26757,7 +26783,7 @@
       "path": "ts/svelte/free2z/src/lib/components/stream/LiveStreamViewer.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "d964d54780fb719e6c89e3a101796650f378342cc50369821ffed9b0366ab844",
+      "sha256": "699332acba849edc4bb0d412822700b9b00049290ccd1b297d615022123b9f18",
       "facts": [
         {
           "type": "component-candidate",

@@ -10,6 +10,7 @@ test.beforeEach(async ({ page }) => {
   // application-layout test while allowing the real Svelte branch to mount.
   await page.addInitScript(() => {
     customElements.define("rtk-meeting", class extends HTMLElement {});
+    customElements.define("rtk-screenshare-view", class extends HTMLElement {});
   });
 });
 
@@ -108,26 +109,43 @@ function expectHealthyAttachedFrame(
   }
 }
 
-async function installRtkFaithfulMeeting(page: Page) {
+async function installRtkFaithfulMeeting(page: Page, screenShare = false) {
   // Wait until admission has failed and scheduled its retry, then mark the
   // fixture connected. The real viewer cancels that retry on connection.
   await expect(
     page.getByText("Retrying connection...", { exact: true }),
   ).toBeVisible();
-  await page.evaluate(async (storeLoader) => {
-    const { liveStreamStore } = await new Function(storeLoader)();
-    const emitter = { on() {}, off() {} };
-    const meeting = {
-      self: { id: "viewer", ...emitter },
-      participants: {
+  await page.evaluate(
+    async ({ storeLoader, screenShare }) => {
+      const { liveStreamStore } = await new Function(storeLoader)();
+      const emitter = { on() {}, off() {} };
+      const presenter = {
+        id: "presenter",
+        name: "Presenter",
+        screenShareEnabled: true,
+        manualProducerConfig: { screenshareVideo: true },
         ...emitter,
-        joined: Object.assign(new Map(), emitter, { toArray: () => [] }),
-      },
-    };
-    liveStreamStore.init(meeting, "broadcast", false);
-    liveStreamStore.setConnectionStatus("connected");
-  }, STORE_LOADER);
+      };
+      const peers = screenShare ? [presenter] : [];
+      const meeting = {
+        self: { id: "viewer", ...emitter },
+        participants: {
+          ...emitter,
+          joined: Object.assign(
+            new Map(peers.map((peer) => [peer.id, peer])),
+            emitter,
+            { toArray: () => peers },
+          ),
+        },
+      };
+      liveStreamStore.init(meeting, "broadcast", false);
+      liveStreamStore.setConnectionStatus("connected");
+    },
+    { storeLoader: STORE_LOADER, screenShare },
+  );
   await expect(page.locator("rtk-meeting")).toBeAttached();
+  if (screenShare)
+    await expect(page.getByTestId("concurrent-screen-shares")).toBeVisible();
   await page.locator("[data-public-meeting-frame]").evaluate((liveFrame) => {
     // Clone the FULL rendered Free2Z chain, including LiveStreamViewer's
     // screen-share layout and InlineRtkMeeting. Only the provider is synthetic.
@@ -222,6 +240,26 @@ async function installRtkFaithfulMeeting(page: Page) {
   });
   await page.evaluate(async () => {
     await (window as any).__rtkGeometryState.playPromise;
+  });
+}
+
+for (const height of [390, 320]) {
+  test(`screen sharing preserves video and reachable controls in a ${height}px landscape viewport`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height });
+    await page.goto(VIEWER_URL);
+    await installRtkFaithfulMeeting(page, true);
+    const measured = await geometry(page);
+    expect(measured.stage.height).toBeGreaterThanOrEqual(79);
+    const controls = page.locator("rtk-faithful-meeting button");
+    await expect(controls).toBeInViewport({ ratio: 1 });
+    const share = page.getByTestId("concurrent-screen-shares");
+    await share.scrollIntoViewIfNeeded();
+    await expect(share).toBeInViewport();
+    await controls.scrollIntoViewIfNeeded();
+    await expect(controls).toBeInViewport({ ratio: 1 });
+    expect((await geometry(page)).media.trackReadyState).toBe("live");
   });
 }
 

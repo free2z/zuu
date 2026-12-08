@@ -85,8 +85,15 @@ before starting the server:
 
 ```sh
 python dj/free2z/manage.py migrate
-python dj/free2z/manage.py runserver 127.0.0.1:8000
+python dj/free2z/manage.py runserver 127.0.0.1:8000 --noasgi --nothreading --noreload
 ```
+
+Password-reset delivery uses a process timer and requires synchronous WSGI
+requests on the process main thread. All three options are required: Daphne's
+ASGI server, request threading, and the auto-reloader each move execution to a
+background thread. Restart this development server after editing Python code.
+Use the container stack for WebSocket development; it runs separate ASGI and
+synchronous Gunicorn services without these development-server flags.
 
 Web reauthentication is enabled per provider through
 `SOCIAL_WEB_REAUTH_PROVIDERS`, a comma-separated list of `google`, `github`,

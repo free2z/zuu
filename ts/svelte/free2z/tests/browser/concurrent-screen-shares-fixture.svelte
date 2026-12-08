@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import ConcurrentScreenShares from "$lib/components/stream/ConcurrentScreenShares.svelte";
 
+  export let initialViewMode = "MANUAL";
+
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const peers = new Map<string, any>();
   const calls: string[] = [];
@@ -49,15 +51,23 @@
   const meeting: any = {
     self,
     participants: {
+      ...emitter("participants"),
+      viewMode: initialViewMode,
       joined,
       subscribe: (ids: string[]) => {
         calls.push(`subscribe:${ids.join(",")}`);
+        if (meeting.participants.viewMode !== "MANUAL")
+          return Promise.reject(
+            new Error("1206: manual subscription requires MANUAL mode"),
+          );
         return new Promise<void>((resolve, reject) =>
           pending.push({ ids, resolve, reject }),
         );
       },
       unsubscribe: async (ids: string[]) => {
         calls.push(`unsubscribe:${ids.join(",")}`);
+        if (meeting.participants.viewMode !== "MANUAL")
+          throw new Error("1206: manual subscription requires MANUAL mode");
       },
     },
   };
@@ -74,6 +84,10 @@
     (window as any).__shareFixture = {
       calls,
       pending,
+      mode: (mode: string) => {
+        meeting.participants.viewMode = mode;
+        emitter("participants").emit("viewModeChanged", mode);
+      },
       stop: (id: string) => {
         const p = peers.get(id);
         p.screenShareEnabled = false;
@@ -88,9 +102,9 @@
         emitter("joined").emit("participantsUpdate");
       },
       resolve: (id: string) =>
-        pending.find((entry) => entry.ids.includes(id))?.resolve(),
+        pending.findLast((entry) => entry.ids.includes(id))?.resolve(),
       reject: (id: string) =>
-        pending.find((entry) => entry.ids.includes(id))?.reject(),
+        pending.findLast((entry) => entry.ids.includes(id))?.reject(),
       dispose: async () => {
         const { unmount } = await import("svelte");
         await unmount((window as any).__mountedShares);

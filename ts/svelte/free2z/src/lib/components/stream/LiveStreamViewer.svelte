@@ -768,11 +768,15 @@
 >
   {#if meeting && connectionStatus !== "ended"}
     <div class="absolute inset-0">
-      <div class="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-        <div class="min-h-0 flex-1">
+      <div
+        class="flex h-full min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+      >
+        <div class="min-h-[min(100%,14rem)] flex-1">
           <InlineRtkMeeting {meeting} translator={rtkTranslator} />
         </div>
-        <ConcurrentScreenShares {meeting} />
+        <div class="shrink-0">
+          <ConcurrentScreenShares {meeting} />
+        </div>
       </div>
       <MeetingRecordingNotice {meeting} {serverRecording} />
       <RtkAudioHealth

@@ -7,9 +7,12 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # Atomic migrations restore this connection setting on commit or rollback.
+        migrations.RunSQL("SET LOCAL lock_timeout = '3s'", reverse_sql=migrations.RunSQL.noop),
         migrations.AddField(
             model_name='event',
             name='provider_session_id',
             field=models.UUIDField(blank=True, editable=False, null=True),
         ),
+        migrations.RunSQL(migrations.RunSQL.noop, reverse_sql="SET LOCAL lock_timeout = '3s'"),
     ]

@@ -17,6 +17,8 @@
   const owned = new Set<string>();
   const pending = new Map<string, number>();
   let generation = 0;
+  let modeEpoch = 0;
+  let manualMode = meeting.participants.viewMode === "MANUAL";
   let stopListening = () => {};
   const MAX_SHARES = 4;
   function alreadySubscribed(id: string) {
@@ -46,6 +48,17 @@
     shares = all;
     if (!all.some((share) => share.id === selectedId))
       selectedId = all[0]?.id ?? "";
+    const nextManualMode = meeting.participants.viewMode === "MANUAL";
+    if (manualMode !== nextManualMode) {
+      manualMode = nextManualMode;
+      modeEpoch += 1;
+      owned.clear();
+      pending.clear();
+      error = "";
+    }
+    // ACTIVE_GRID and other automatic modes own media selection in the SDK.
+    // Calling manual subscription methods there rejects with SDK error 1206.
+    if (!manualMode) return;
     const remoteIds = all
       .map((share) => share.id)
       .filter((id) => id !== meeting.self.id);
@@ -74,15 +87,22 @@
     for (const id of remoteIds) {
       if (owned.has(id) || pending.has(id) || alreadySubscribed(id)) continue;
       const requestGeneration = ++generation;
+      const requestModeEpoch = modeEpoch;
       pending.set(id, requestGeneration);
       void meeting.participants
         .subscribe([id], ["screenshareVideo"])
         .then(() => {
+          if (
+            requestModeEpoch !== modeEpoch ||
+            meeting.participants.viewMode !== "MANUAL"
+          )
+            return;
           if (pending.get(id) !== requestGeneration || disposed) {
-            // A stale completion can only be undone when this component initiated it.
-            void meeting.participants
-              .unsubscribe([id], ["screenshareVideo"])
-              .catch(() => {});
+            // A newer request may own this peer after a stop/rejoin race.
+            if (!pending.has(id) && !owned.has(id))
+              void meeting.participants
+                .unsubscribe([id], ["screenshareVideo"])
+                .catch(() => {});
             return;
           }
           pending.delete(id);
@@ -90,7 +110,11 @@
           error = "";
         })
         .catch(() => {
-          if (pending.get(id) === requestGeneration && !disposed) {
+          if (
+            requestModeEpoch === modeEpoch &&
+            pending.get(id) === requestGeneration &&
+            !disposed
+          ) {
             pending.delete(id);
             error = t(
               "live.screenShares.subscribeError",
@@ -105,6 +129,10 @@
   // remote peers; self publishes its own event on meeting.self.
   onMount(() => {
     const joined = meeting.participants.joined;
+    meeting.participants.on?.("viewModeChanged", refresh);
+    const stopModeListener = () =>
+      meeting.participants.off?.("viewModeChanged", refresh);
+    stopListening = stopModeListener;
     if (
       !joined ||
       typeof joined.on !== "function" ||
@@ -151,6 +179,7 @@
     syncPeerListeners();
     refresh();
     stopListening = () => {
+      stopModeListener();
       joined.off("participantsUpdate", refresh);
       joined.off("participantLeft", refresh);
       joined.off("participantsCleared", refresh);
@@ -166,7 +195,7 @@
   onDestroy(() => {
     disposed = true;
     stopListening();
-    for (const id of owned)
+    for (const id of meeting.participants.viewMode === "MANUAL" ? owned : [])
       void meeting.participants
         .unsubscribe([id], ["screenshareVideo"])
         .catch(() => {});
