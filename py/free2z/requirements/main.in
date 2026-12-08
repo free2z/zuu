@@ -142,7 +142,7 @@ pgvector==0.5.1
 procrastinate[django]==3.10.0
 psycopg2==2.9.13
 psycopg==3.3.9
-pydantic==2.14.1
+pydantic==2.14.4
 PyJWT==2.15.1
 pyotp==2.10.0
 pyyaml==6.0.3
