@@ -11,6 +11,7 @@ import time
 from collections import namedtuple
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -87,6 +88,47 @@ PASSWORD_RESET_MFA_ATTEMPT_LIMIT = 5
 PASSWORD_RESET_MFA_ATTEMPT_TTL_SECONDS = 86400
 _recovery_provider_started = ContextVar('recovery_provider_started', default=False)
 _recovery_worker_elapsed = ContextVar('recovery_worker_elapsed', default=0.0)
+_reset_email_attempt = ContextVar('reset_email_attempt', default=None)
+
+
+@dataclass
+class _ResetEmailAttempt:
+    """Facts needed for bounded compensation after the request timer unwinds."""
+
+    address: str = ''
+    quota_claimed: bool = False
+    token: object = None
+    phase: str = 'unclaimed'
+    provider_may_have_started: bool = False
+    refund_started: bool = False
+
+    def entering_commit(self):
+        # A lost COMMIT acknowledgement is not proof of a rollback.
+        self.phase = 'commit_unknown'
+
+
+def _refund_reset_attempt(address, attempt):
+    if attempt is not None:
+        # Mark before Redis I/O: a timeout after DECR may have spent the refund.
+        # The outer deadline compensator must never retry that operation.
+        attempt.refund_started = True
+    _release_reset_email_quota(address)
+
+
+def _compensate_reset_deadline(attempt):
+    if (attempt.refund_started or attempt.provider_may_have_started
+            or attempt.phase not in ('precommit', 'committed')):
+        return
+    if attempt.phase == 'precommit':
+        # The deadline closed this connection before atomic unwinding. COMMIT
+        # was never entered, so any INSERT is rolled back without another query.
+        discarded = True
+    else:
+        # Known commit, no provider submission: retract only an unused token.
+        # The original connection has closed; this reuses its Django wrapper.
+        discarded = _discard_unused_reset_token(attempt.token)
+    if discarded and attempt.quota_claimed:
+        _refund_reset_attempt(attempt.address, attempt)
 
 
 class ConfirmationMailErrorSerializer(serializers.Serializer):
@@ -471,7 +513,7 @@ OPT_OUT_LEGACY_TOKEN_PARAMETER = OpenApiParameter(
 
 
 @contextmanager
-def _bounded_recovery_transaction():
+def _bounded_recovery_transaction(*, before_commit=None):
     """Bound database waits locally, without changing the caller's settings."""
     with transaction.atomic():
         previous = None
@@ -484,6 +526,8 @@ def _bounded_recovery_transaction():
         if previous:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('lock_timeout', %s, true), set_config('statement_timeout', %s, true)", previous)
+        if before_commit is not None:
+            before_commit()
 
 
 @contextmanager
@@ -555,6 +599,12 @@ def _bounded_recovery_send(email):
                 with child:
                     try:
                         signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+                        attempt = _reset_email_attempt.get()
+                        if email is not None and attempt is not None:
+                            # Set before passing message bytes to the child.
+                            # A pending alarm during Popen construction has not
+                            # submitted a message and can still be compensated.
+                            attempt.provider_may_have_started = True
                         child.communicate(input=payload, timeout=settings.EMAIL_SEND_TIMEOUT_SECONDS)
                     except BaseException:
                         child.kill()
@@ -746,8 +796,13 @@ def send_password_reset_email(email_instance):
     # nest this helper without Django's durable-transaction guard raising.
     quota_claimed = False
     reset_token = None
+    attempt = _reset_email_attempt.get()
+    if attempt is not None:
+        attempt.address = email_instance.email
     try:
-        with _bounded_recovery_transaction():
+        with _bounded_recovery_transaction(
+            before_commit=attempt.entering_commit if attempt is not None else None,
+        ):
             current_user = Creator.objects.select_for_update().only('password', 'kt_account_epoch').get(
                 pk=email_instance.user_id
             )
@@ -796,7 +851,14 @@ def send_password_reset_email(email_instance):
             # claim may or may not exist in Redis; its durable fallback needs
             # no cache compensation.
             quota_claimed = quota_claim is True
+            if attempt is not None:
+                attempt.quota_claimed = quota_claimed
+                attempt.phase = 'precommit'
             reset_token = PasswordResetToken.objects.create(email=email_instance)
+            if attempt is not None:
+                attempt.token = reset_token
+        if attempt is not None:
+            attempt.phase = 'committed'
         # Count only attempts that made it through identity, opt-out, quota,
         # and token issuance. This avoids treating unknown or intentionally
         # suppressed addresses as failed delivery.
@@ -808,7 +870,7 @@ def send_password_reset_email(email_instance):
             reset_token is None or _discard_unused_reset_token(reset_token)
         )
         if quota_claimed and token_discarded:
-            _release_reset_email_quota(email_instance.email)
+            _refund_reset_attempt(email_instance.email, attempt)
         raise
 
     try:
@@ -866,7 +928,7 @@ def send_password_reset_email(email_instance):
         if not may_send:
             token_discarded = _discard_unused_reset_token(reset_token)
             if quota_claimed and token_discarded:
-                _release_reset_email_quota(email_instance.email)
+                _refund_reset_attempt(email_instance.email, attempt)
             return
         if not accepted:
             # Django's mail API can return zero when a backend silently
@@ -887,13 +949,17 @@ def send_password_reset_email(email_instance):
                 type(exc).__name__,
             )
             raise
+        if attempt is not None:
+            # A definitive provider refusal permits the same compensation as
+            # preparation failure; ambiguous delivery above keeps both facts.
+            attempt.provider_may_have_started = False
         # RequestResetPasswordView deliberately hides provider failures to
         # avoid account enumeration. Do not let that safety property strand a
         # real user for 24 hours: retract the undelivered credential and refund
         # its atomic quota claim before propagating to the view's logger.
         token_discarded = _discard_unused_reset_token(reset_token)
         if quota_claimed and token_discarded:
-            _release_reset_email_quota(email_instance.email)
+            _refund_reset_attempt(email_instance.email, attempt)
         raise
     return True
 
@@ -2238,9 +2304,11 @@ class RequestResetPasswordView(APIView):
         except reset_admission.ResetAdmissionUnavailable:
             return self._busy_response()
         expired = False
+        attempt = _ResetEmailAttempt()
+        attempt_marker = _reset_email_attempt.set(attempt)
         try:
             with reset_admission.reset_deadline(
-                lease.remaining_seconds(), close_database=True,
+                lease.work_seconds(), close_database=True,
             ):
                 return self._admitted(email_address)
         except reset_admission.ResetAdmissionUnavailable:
@@ -2248,10 +2316,23 @@ class RequestResetPasswordView(APIView):
         except reset_admission.ResetRequestDeadline:
             expired = True
             logger.warning("password_reset_request_deadline")
+            # The first timer and every atomic/provider cleanup have finished.
+            # A fresh, bounded slice uses only the remaining original budget.
+            try:
+                with reset_admission.reset_deadline(
+                    min(reset_admission.RESET_CLEANUP_SECONDS, lease.remaining_seconds()),
+                    close_database=True,
+                ):
+                    _compensate_reset_deadline(attempt)
+            except (Exception, reset_admission.ResetRequestDeadline):
+                logger.warning("password_reset_deadline_compensation_unavailable")
             return self._response()
         finally:
-            if not expired:
-                reset_admission.release_reset_request(lease)
+            try:
+                if not expired:
+                    reset_admission.release_reset_request(lease)
+            finally:
+                _reset_email_attempt.reset(attempt_marker)
 
     @staticmethod
     def _busy_response():
