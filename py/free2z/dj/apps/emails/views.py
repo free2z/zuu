@@ -629,6 +629,10 @@ def _bounded_recovery_send(email):
             mail.outbox.append(email)
         return 1
     if returncode in (20, 21):
+        if email is not None and attempt is not None:
+            # Only an explicit provider refusal makes a submitted message
+            # safe to compensate. Later gate/COMMIT errors cannot do that.
+            attempt.provider_may_have_started = False
         raise RuntimeError('recovery mail provider refused the message')
     raise TimeoutError('recovery mail provider outcome unknown')
 
@@ -872,6 +876,7 @@ def send_password_reset_email(email_instance):
             _refund_reset_attempt(email_instance.email, attempt)
         raise
 
+    provider_accepted = False
     try:
         # Origin from configuration, never request.get_host(). If it
         # is misconfigured this raises here, inside the try, so the undelivered
@@ -924,6 +929,7 @@ def send_password_reset_email(email_instance):
             reset_token=reset_token,
         ) as may_send:
             accepted = _bounded_recovery_send(email) if may_send else None
+            provider_accepted = bool(accepted)
         if not may_send:
             token_discarded = _discard_unused_reset_token(reset_token)
             if quota_claimed and token_discarded:
@@ -942,16 +948,13 @@ def send_password_reset_email(email_instance):
         # That mail may still arrive; retracting its token would hand the user
         # a dead link and refunding the quota would let delivered mail escape
         # the per-address cap. Keep both and propagate to the view's logger.
-        if delivery_outcome_unknown(exc):
+        if (delivery_outcome_unknown(exc) or provider_accepted
+                or attempt is not None and attempt.provider_may_have_started):
             logger.warning(
                 "password_reset_email_outcome_unknown: %s; token kept",
                 type(exc).__name__,
             )
             raise
-        if attempt is not None:
-            # A definitive provider refusal permits the same compensation as
-            # preparation failure; ambiguous delivery above keeps both facts.
-            attempt.provider_may_have_started = False
         # RequestResetPasswordView deliberately hides provider failures to
         # avoid account enumeration. Do not let that safety property strand a
         # real user for 24 hours: retract the undelivered credential and refund

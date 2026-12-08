@@ -87,6 +87,72 @@ def test_release_uses_only_the_remaining_request_budget(mocker):
     assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
 
 
+def test_actual_timer_expiring_during_installation_restores_admission(mocker):
+    install = signal.setitimer
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+
+    def delayed_install(which, seconds, *args):
+        result = install(which, seconds, *args)
+        if seconds > 0:
+            time.sleep(.03)
+        return result
+
+    mocker.patch.object(signal, 'setitimer', side_effect=delayed_install)
+    with pytest.raises(admission.ResetRequestDeadline):
+        with admission.reset_deadline(.01):
+            pytest.fail('the expired setup must not admit work')
+    assert signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == mask
+    owner = admission.acquire_reset_request()
+    admission.release_reset_request(owner)
+
+
+def test_handler_installation_exception_restores_signal_state(mocker):
+    install = signal.signal
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+
+    def interrupted_install(signum, handler):
+        result = install(signum, handler)
+        if callable(handler) and handler.__name__ == 'expired':
+            raise admission.ResetRequestDeadline
+        return result
+
+    mocker.patch.object(signal, 'signal', side_effect=interrupted_install)
+    with pytest.raises(admission.ResetRequestDeadline):
+        with admission.reset_deadline(.1):
+            pytest.fail('interrupted handler installation cannot admit work')
+    assert signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == mask
+
+
+def test_pending_alarm_during_cleanup_runs_before_default_handler_is_restored(mocker):
+    install = signal.setitimer
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+    queued = []
+    db = mocker.patch.object(admission, 'connection')
+
+    def alarm_during_disarm(which, seconds, *args):
+        if seconds == 0 and not queued:
+            assert signal.SIGALRM in signal.pthread_sigmask(signal.SIG_BLOCK, set())
+            queued.append('pending')
+            os.kill(os.getpid(), signal.SIGALRM)
+        return install(which, seconds, *args)
+
+    mocker.patch.object(signal, 'setitimer', side_effect=alarm_during_disarm)
+    with pytest.raises(admission.ResetRequestDeadline):
+        with admission.reset_deadline(.2, close_database=True):
+            pass
+    assert queued == ['pending']
+    db.close.assert_called_once()
+    assert signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == mask
+    owner = admission.acquire_reset_request()
+    admission.release_reset_request(owner)
+
+
 def test_local_cache_is_refused_in_deployed_mode(settings):
     settings.PASSWORD_RESET_ALLOW_LOCAL_CACHE = False
     with pytest.raises(admission.ResetAdmissionUnavailable):
@@ -520,6 +586,40 @@ def test_deadline_during_commit_acknowledgement_keeps_token_and_quota(
     assert api_client.post(URL, {'email': email.email}, format='json').status_code == 200
     assert committed == ['committed-before-deadline']
     provider.assert_not_called()
+    assert raw.get(key) == b'1'
+    assert PasswordResetToken.objects.filter(email=email, used=False).count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_accepted_provider_then_send_gate_commit_error_keeps_token_and_quota(
+    api_client, creator_factory, reset_quota_redis, settings, mocker,
+):
+    from django.db import OperationalError
+    from django.core import mail
+    backend, raw = reset_quota_redis
+    settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    settings.EMAIL_SEND_TIMEOUT_SECONDS = 10
+    mocker.patch.object(admission, 'RESET_REQUEST_SECONDS', 15)
+    email = _make_email(creator_factory(), 'quota-accepted-gate-error@example.com', confirmed=True)
+    key = backend.make_key(f'reset_email_count_v2_{email.email}')
+    commit = connection.commit
+    failures = []
+
+    def gate_commit_error():
+        commit()
+        attempt = views._reset_email_attempt.get()
+        if attempt is not None and attempt.provider_may_have_started and not failures:
+            assert len(mail.outbox) == 1, 'the real child returned provider acceptance'
+            failures.append('gate-commit-error-after-acceptance')
+            raise OperationalError('send gate commit acknowledgement lost')
+
+    mocker.patch.object(connection, 'commit', side_effect=gate_commit_error)
+    discard = mocker.spy(views, '_discard_unused_reset_token')
+    refund = mocker.spy(views, '_release_reset_email_quota')
+    assert api_client.post(URL, {'email': email.email}, format='json').status_code == 200
+    assert failures == ['gate-commit-error-after-acceptance']
+    discard.assert_not_called()
+    refund.assert_not_called()
     assert raw.get(key) == b'1'
     assert PasswordResetToken.objects.filter(email=email, used=False).count() == 1
 

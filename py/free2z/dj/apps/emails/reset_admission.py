@@ -91,13 +91,29 @@ def reset_deadline(seconds, *, close_database=False):
         finally:
             raise ResetRequestDeadline
 
-    signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
+        # Install and arm only inside the cleanup region. Defer a timer that
+        # expires during setup until that region can unwind it safely.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+        signal.signal(signal.SIGALRM, expired)
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
         yield
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous_handler)
+        # Disarm while blocked, then deliver any pending owned alarm while
+        # our handler is still installed. Restoring SIG_DFL before unmasking a
+        # pending alarm would terminate the worker instead of raising a deadline.
+        # Each restoration runs even if the preceding operation is interrupted.
+        try:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+        finally:
+            try:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+            finally:
+                try:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+                finally:
+                    signal.signal(signal.SIGALRM, previous_handler)
 
 
 @contextmanager
