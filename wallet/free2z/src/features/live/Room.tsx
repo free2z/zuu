@@ -127,6 +127,23 @@ export function Room() {
     return { streams: await live.listPublic(), inviteTicket: null };
   }, [justStarted, inviteSecret, privateInviteAttempt, username]);
 
+  // Refresh the same authoritative listing while visible so snapshot age is
+  // bounded on a room kept open for longer than the server freshness window.
+  useEffect(() => {
+    if (justStarted || inviteSecret) return;
+    const interval = window.setInterval(() => {
+      if (!document.hidden) reload();
+    }, 15_000);
+    const onVisible = () => {
+      if (!document.hidden) reload();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [justStarted, inviteSecret, reload]);
+
   // Resolve the stream: prefer the public listing; otherwise synthesize one
   // from the just-started host session (creator's own stream isn't public
   // until it's discoverable).
