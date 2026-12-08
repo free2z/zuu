@@ -4,11 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
 import threading
+import time
 import uuid
 from unittest.mock import patch
 
 import pytest
-from django.db import IntegrityError, OperationalError, connection, transaction
+from django.db import (
+    IntegrityError, OperationalError, close_old_connections, connection, transaction,
+)
 from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -337,6 +340,82 @@ def test_subscription_lock_timeout_releases_claim_and_returns_retryable_409(
     assert response.status_code == 409, response.content
     assert response.data["code"] == "subscription_retryable"
     assert not IdempotencyKey.objects.filter(key=key, user=fan).exists()
+
+
+@pytest.mark.parametrize("route", ["confirmed", "legacy", "legacy_without_key"])
+def test_purchase_times_out_while_creator_lock_is_held_then_retries(
+    creator_factory, route,
+):
+    from dj.apps.ledger.models import Transfer
+
+    fan = creator_factory(tuzis=Decimal("100"))
+    star = creator_factory(tuzis=Decimal("0"), member_price=Decimal("10"))
+    key = make_key("creator-lock-timeout")
+    confirmed = route == "confirmed"
+    path = f"/api/tuzis/{'subscribe-confirmed' if confirmed else 'subscribe'}/{star.username}"
+    body = {"creator_id": star.pk, "expected_price": "10"} if confirmed else {}
+    headers = {} if route == "legacy_without_key" else {"HTTP_IDEMPOTENCY_KEY": key}
+    transfers_before = Transfer.objects.count()
+    connected = threading.Event()
+    peer = {}
+
+    def purchase():
+        close_old_connections()
+        try:
+            with connection.cursor() as cursor:
+                # No inherited lock timeout can make a missing request guard pass.
+                cursor.execute("SET lock_timeout = '0'")
+                cursor.execute("SET statement_timeout = '20s'")
+                cursor.execute("SELECT pg_backend_pid()")
+                peer["pid"] = cursor.fetchone()[0]
+            connected.set()
+            client = APIClient()
+            client.force_authenticate(user=Creator.objects.get(pk=fan.pk))
+            return client.post(path, body, format="json", **headers)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            Creator.objects.select_for_update(no_key=True).get(pk=star.pk)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                blocker_pid = cursor.fetchone()[0]
+            future = pool.submit(purchase)
+            assert connected.wait(5), "purchase did not connect"
+            deadline = time.monotonic() + 5
+            while True:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_stat_clear_snapshot()")
+                    cursor.execute(
+                        "SELECT %s = ANY(pg_blocking_pids(%s))",
+                        [blocker_pid, peer["pid"]],
+                    )
+                    if cursor.fetchone()[0]:
+                        break
+                assert time.monotonic() < deadline, "purchase never waited on the creator lock"
+                time.sleep(0.01)
+            # The blocker stays locked until AFTER the HTTP response arrives.
+            # A missing five-second guard fails this bounded wait; leaving the
+            # atomic block then releases the peer before executor teardown.
+            response = future.result(timeout=10)
+            assert response.status_code == 409, response.content
+            assert response.data["code"] == "subscription_retryable"
+
+        assert Creator.objects.get(pk=fan.pk).tuzis == 100
+        assert Creator.objects.get(pk=star.pk).tuzis == 0
+        assert Transfer.objects.count() == transfers_before
+        assert not Subscription.objects.filter(fan=fan, star=star).exists()
+        assert not IdempotencyKey.objects.filter(user=fan, key=key).exists()
+
+    client = APIClient()
+    client.force_authenticate(user=Creator.objects.get(pk=fan.pk))
+    retry = client.post(path, body, format="json", **headers)
+    assert retry.status_code == 200, retry.content
+    assert retry.data["charged"] is True
+    assert Creator.objects.get(pk=fan.pk).tuzis == 90
+    assert Creator.objects.get(pk=star.pk).tuzis == 10
+    assert Subscription.objects.filter(fan=fan, star=star).count() == 1
 
 
 def test_recovery_lock_timeout_is_retryable_409(creator_factory):
