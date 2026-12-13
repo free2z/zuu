@@ -14,6 +14,7 @@ above an input threshold has its window capped so that the x1.15 tokenizer
 safety factor still lands under the threshold.
 """
 import importlib
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -299,11 +300,21 @@ def test_the_migration_seeds_new_rows_reprices_old_ones_and_keeps_narrower_windo
 
 
 @pytest.mark.django_db
-def test_the_seed_command_agrees_with_the_migration():
+def test_the_seed_command_agrees_with_the_migration(monkeypatch):
     from io import StringIO
 
     from django.core.management import call_command
+    from f2z.ai import retirements
 
+    class ReviewedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            # The seed applies cutoffs that have since passed. This check is
+            # that the command still reproduces the frozen migration, so the
+            # clock stays on the date that inventory was reviewed.
+            return datetime(2026, 11, 10, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(retirements, "datetime", ReviewedClock)
     AIModel.objects.all().delete()
     _seed_historical_lineup()
     CAP_MIGRATION.cap(apps, None)
