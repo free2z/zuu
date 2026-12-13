@@ -438,3 +438,44 @@ def test_retry_cannot_switch_selected_payer(
     assert changed["status"] == 409, changed
     assert Creator.objects.get(pk=payers[1].pk).tuzis == 100
     assert Creator.objects.get(pk=star.pk).tuzis == (3 if operation == DONATE else 5)
+
+
+@pytest.mark.parametrize("receipt_scope", ["subscribe", "subscribe-intent"])
+@pytest.mark.parametrize("renewal", [0, 5])
+def test_browser_membership_receipt_is_not_adopted_as_hosted_intent(
+    signed_in, user, creator_factory, receipt_scope, renewal
+):
+    raw = issue(signed_in, user)[2]["access_token"]
+    fan = creator_factory(username="browserpayer", tuzis=100)
+    star = creator_factory(username="browserrecipient", tuzis=0, member_price=5)
+    grant, _ = link(raw, fan, scopes=["mcp:transfer", "mcp:renew"])
+    args = purchase(star, renewal)
+    browser = APIClient()
+    browser.force_authenticate(fan)
+    response = browser.post(
+        f"/api/tuzis/subscribe/{star.username}", {}, format="json", secure=True,
+        HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
+    )
+    assert response.status_code == 200, response.data
+    assert response.data["charged"] is True
+    # Retain each actual native receipt shape independently, including the
+    # historical route receipt and its shared settlement gate.
+    scope = f"{receipt_scope}:{star.pk}"
+    IdempotencyKey.objects.filter(user=fan, key=args["idempotency_key"]).exclude(scope=scope).delete()
+    receipt = IdempotencyKey.objects.get(user=fan, key=args["idempotency_key"], scope=scope)
+    original_body = receipt.response_body.copy()
+    sub = Subscription.objects.get(fan=fan, star=star)
+    sub.max_price = renewal
+    sub.save(update_fields=["max_price"])
+    original_expiry = sub.expires
+    args["body"]["expected_price"] = 100
+    args["max_charge_tuzis"] = "100"
+    result = call(raw, grant["id"], PURCHASE, **args)
+    assert result["status"] == 409, result
+    assert "charge_tuzis" not in result
+    receipt.refresh_from_db()
+    sub.refresh_from_db()
+    assert receipt.response_body == original_body
+    assert sub.expires == original_expiry and sub.max_price == renewal
+    assert Creator.objects.get(pk=fan.pk).tuzis == 95
+    assert Creator.objects.get(pk=star.pk).tuzis == 5

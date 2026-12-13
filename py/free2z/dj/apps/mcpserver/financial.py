@@ -63,7 +63,9 @@ def _mismatch():
 def execute(actor, operation, recipient, body, key, ceiling, native, original):
     from dj.apps.g12f.models import Creator, Subscription
     from dj.apps.tuzis.models import IdempotencyKey, uuid4_key
-    from dj.apps.tuzis.views import CONFIRMED_SUBSCRIBE_SCOPE
+    from dj.apps.tuzis.views import (
+        CONFIRMED_SUBSCRIBE_SCOPE, LEGACY_SUBSCRIBE_SCOPE, SUBSCRIBE_SHARED_SCOPE,
+    )
 
     star = Creator.objects.get(pk=recipient)  # already locked by authorization
     native_body = {
@@ -81,8 +83,12 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
             "body": body,
             "max_charge_tuzis": ceiling,
         }
-        scope = (
-            "donate-idempotent" if operation == DONATE else CONFIRMED_SUBSCRIBE_SCOPE
+        receipt_scopes = (
+            ["donate-idempotent"] if operation == DONATE else [
+                CONFIRMED_SUBSCRIBE_SCOPE,
+                f"{LEGACY_SUBSCRIBE_SCOPE}:{recipient}",
+                f"{SUBSCRIBE_SHARED_SCOPE}:{recipient}",
+            ]
         )
         # A connection can select several payers. Reusing its pending handle
         # with another selected payer is changed intent, not a second gift.
@@ -90,7 +96,7 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
         # the connection lifecycle lock serializes this check with its calls.
         payer_ids = actor.connection.account_grants.values_list("user_id", flat=True)
         prior = IdempotencyKey.objects.filter(
-            user_id__in=payer_ids, key=key, scope=scope
+            user_id__in=payer_ids, key=key, scope__in=receipt_scopes
         )
         for record in prior:
             stored = (record.response_body or {}).get("_mcp_financial")
@@ -130,6 +136,11 @@ def execute(actor, operation, recipient, body, key, ceiling, native, original):
 
     result = native(star, native_body)
     if result["status"] < 400 and binding is not None:
+        # Native routes may accept compatibility receipts that cannot prove
+        # the hosted price/renewal/ceiling contract. Never relabel an unseen
+        # native replay, including one that appeared after the lookup above.
+        if result["data"].get("replayed") and not replay:
+            _mismatch()
         if operation == PURCHASE and not replay and body["renewal_max_price"] == 0:
             # Native creation inherits expected_price. Revoke that future
             # authority before the outer transaction commits or jobs can run.
