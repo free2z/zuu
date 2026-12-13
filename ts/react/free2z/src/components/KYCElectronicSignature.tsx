@@ -4,6 +4,7 @@ import {
 } from '@mui/material';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
 import axios from 'axios';
+import { taxFormPrecondition, refreshAfterTaxConflict } from './kycContract';
 import { KYCTaxFormStepProps } from './KYCTaxFormStep';
 import { useGlobalState } from '../state/global';
 
@@ -11,10 +12,6 @@ const fetchSignature = async () => {
     const { data } = await axios.get('/api/kyc/tax-form-signature');
     // console.log("??", data)
     return data
-};
-
-const submitSignature = async (signature: string) => {
-    await axios.post('/api/kyc/tax-form-signature', { tax_form_signature: signature });
 };
 
 export default function KYCElectronicSignature(props: KYCTaxFormStepProps) {
@@ -45,7 +42,10 @@ export default function KYCElectronicSignature(props: KYCTaxFormStepProps) {
         }
     });
 
-    const mutation = useMutation(submitSignature, {
+    const mutation = useMutation((signature: string) => axios.post(
+        '/api/kyc/tax-form-signature',
+        { tax_form_signature: signature, ...taxFormPrecondition(state) },
+    ), {
         onSuccess: () => {
             // setSnackbar({
             //     open: true,
@@ -56,12 +56,13 @@ export default function KYCElectronicSignature(props: KYCTaxFormStepProps) {
             dispatch({ type: 'NEXT_STEP' });
             queryClient.invalidateQueries('signature');
         },
-        onError: (error) => {
+        onError: async (error) => {
+            await refreshAfterTaxConflict(error, dispatch);
             console.error('Error submitting signature:', error);
             setSnackbar({
                 open: true,
                 severity: 'error',
-                message: 'Error submitting signature. Please try again.',
+                message: 'Unable to sign. Review the current tax form and try again.',
                 duration: null,
             });
         }
@@ -109,7 +110,7 @@ export default function KYCElectronicSignature(props: KYCTaxFormStepProps) {
                 label="Type Your Full Name"
                 helperText="This will act as your electronic signature"
                 variant="outlined"
-                value={signature || existingSignature.tax_form_signature || ''}
+                value={signature || existingSignature?.tax_form_signature || ''}
                 onChange={handleSignatureChange}
                 sx={{ mb: 2, width: '100%' }}
             />
