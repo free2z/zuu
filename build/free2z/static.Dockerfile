@@ -6,6 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 ENV NODE_OPTIONS=--use-openssl-ca
 WORKDIR /src/ts/react/free2z
 COPY ts/react/free2z/package*.json ./
+COPY ts/react/free2z/scripts/glob-compat/ ./scripts/glob-compat/
+COPY ts/react/free2z/scripts/minimatch-compat/ ./scripts/minimatch-compat/
 RUN npm ci --legacy-peer-deps
 COPY ts/react/free2z/ ./
 # Classic shares the generated meeting-request type with the Svelte client.
