@@ -14,7 +14,7 @@ above an input threshold has its window capped so that the x1.15 tokenizer
 safety factor still lands under the threshold.
 """
 import importlib
-from datetime import datetime, timezone
+from datetime import datetime, timezone as datetime_timezone
 from decimal import Decimal
 
 import pytest
@@ -312,7 +312,7 @@ def test_the_seed_command_agrees_with_the_migration(monkeypatch):
             # The seed applies cutoffs that have since passed. This check is
             # that the command still reproduces the frozen migration, so the
             # clock stays on the date that inventory was reviewed.
-            return datetime(2026, 11, 10, tzinfo=timezone.utc)
+            return datetime(2026, 11, 10, tzinfo=datetime_timezone.utc)
 
     monkeypatch.setattr(retirements, "datetime", ReviewedClock)
     AIModel.objects.all().delete()
