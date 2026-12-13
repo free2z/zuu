@@ -3,13 +3,13 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 989,
+    "django-python": 990,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
     "svelte-route-source": 96,
     "svelte-source": 549,
-    "tests-or-migrations": 546
+    "tests-or-migrations": 547
   },
   "rows": [
     {
@@ -10020,7 +10020,7 @@
       "path": "py/free2z/dj/apps/mcpserver/financial.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "8d30d83fe400a9cc2cedfdcfceefaea67c7b08e1a2fa8827e7fe4e942d52d7c1",
+      "sha256": "64a2c6e7d1a44df83e5dc666ae20ad1a266807ded2d54ce943f61176ed57c5bb",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -10143,7 +10143,7 @@
       "path": "py/free2z/dj/apps/mcpserver/test_financial.py",
       "subsystem": "mcpserver",
       "kind": "django-python",
-      "sha256": "a77fc8684326dea262f38455dad82e19b2d1f28fec33d77c5d5a2071af3831b9",
+      "sha256": "b611a6b24999077bb1f328f9b87689b928f8d0af1fe7ba2a8d0f36bcf8fb05d0",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11636,7 +11636,7 @@
       "path": "py/free2z/dj/apps/openai/test_lineup_v3_migration.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "17e12d03611c3a09a3a029f943d2d7293e09426bbc38a44138c7a9e83f5d8dc8",
+      "sha256": "d88666348cd895d4d3cbdb2aca25e9fd9bcecf2311648c1fb3202fb91b25db96",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11688,7 +11688,7 @@
       "path": "py/free2z/dj/apps/openai/test_model_retirement.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "35516976d04289ee721293d37964c5a4821f6bc6b68b1c4e536fa5d7639def77",
+      "sha256": "d10a8242ee22bd0e195abdb82472344f1c6b5ff299e05218ce6396b9770b3a4d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11779,7 +11779,7 @@
       "path": "py/free2z/dj/apps/openai/test_retirement_inventory.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "37bd839ee704ad73bcc2ebeb0c7b0c4134af372d0c4fb5e1102bc528fee1bce0",
+      "sha256": "c14f6b82197d9440938d4ed23831c8faa7da59098ac7f29f0cd43023e6a9596e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11792,7 +11792,7 @@
       "path": "py/free2z/dj/apps/openai/test_spend_ceiling.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "12bb014a34c8695e5c4500824432118044cffd2a4d64ba5723ccfc0fbe7459eb",
+      "sha256": "6b1c588f3266f490cf2643f639e49af61ef4b11b512d9cf4200ae89c88621d1c",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14226,7 +14226,7 @@
       "path": "py/free2z/dj/apps/test_pgbouncer_session_state.py",
       "subsystem": "test_pgbouncer_session_state.py",
       "kind": "django-python",
-      "sha256": "4a5d5d438a9f88a070de5619b45f56a59911cbf12f039e263f45aeb64150bda0",
+      "sha256": "a4574ae0802bacfc988dce97cab80f574185cee7f63ab0d2a49c1dfb6be8e16b",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14609,7 +14609,7 @@
       "path": "py/free2z/dj/apps/tuzis/models.py",
       "subsystem": "tuzis",
       "kind": "django-python",
-      "sha256": "5226aeafc3fc906730a925d732497766765aa4a31b2b7550de4c5648129ec3ff",
+      "sha256": "b74ac050ffe329bc199cf7cfc42063f9d36cf3f90cc3bdb27f37ce3ec2b807d1",
       "facts": [
         {
           "type": "declaration",
@@ -14619,37 +14619,37 @@
         {
           "type": "declaration",
           "name": "SubscriptionIntentAbandonment",
-          "line": 165
+          "line": 168
         },
         {
           "type": "declaration",
           "name": "SubscriptionIntentEvidence",
-          "line": 193
+          "line": 196
         },
         {
           "type": "declaration",
           "name": "ProviderReservation",
-          "line": 220
+          "line": 223
         },
         {
           "type": "declaration",
           "name": "ZecCreditReceipt",
-          "line": 509
+          "line": 512
         },
         {
           "type": "declaration",
           "name": "ZecPendingNotice",
-          "line": 640
+          "line": 643
         },
         {
           "type": "declaration",
           "name": "ZecMemoDisposition",
-          "line": 695
+          "line": 698
         },
         {
           "type": "declaration",
           "name": "TuziGrant",
-          "line": 807
+          "line": 810
         }
       ],
       "triage": {
@@ -14764,6 +14764,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/tuzis/test_migration_0011_receipt_index.py",
+      "subsystem": "tuzis",
+      "kind": "django-python",
+      "sha256": "730ad0acfe315d55493e3bbe6c444821cf2166afd897777bbe20f79dd8d1289f",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/tuzis/test_money_atomicity.py",
       "subsystem": "tuzis",
       "kind": "django-python",
@@ -14832,7 +14845,7 @@
       "path": "py/free2z/dj/apps/tuzis/test_subscription_recovery.py",
       "subsystem": "tuzis",
       "kind": "django-python",
-      "sha256": "ea5b69747fbedb46dc4dee66a9036da8b7e36a759a8a35b904d078ac6ae0e007",
+      "sha256": "9ab49091da9fec74b50e29029c100d09c83b692692b4f880faa1bf720f056940",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14956,52 +14969,52 @@
       "path": "py/free2z/dj/apps/tuzis/views.py",
       "subsystem": "tuzis",
       "kind": "django-python",
-      "sha256": "0f90c200fe6fbd417770655ec5b414a34e5bfe7b19a3dce3c1ed732e19be802a",
+      "sha256": "1c1605ebf0cba9845e2d613a224019241f9ce9ded05fac4f1fb47a62b878015f",
       "facts": [
         {
           "type": "declaration",
           "name": "Donate2Z",
-          "line": 1296
+          "line": 1303
         },
         {
           "type": "declaration",
           "name": "IdempotentDonate2Z",
-          "line": 1376
+          "line": 1383
         },
         {
           "type": "declaration",
           "name": "ConfirmedSubscribeView",
-          "line": 1574
+          "line": 1581
         },
         {
           "type": "declaration",
           "name": "SubscriptionStatusView",
-          "line": 1920
+          "line": 1928
         },
         {
           "type": "declaration",
           "name": "CreatorSubscribeView",
-          "line": 1961
+          "line": 1969
         },
         {
           "type": "declaration",
           "name": "SubscriptionIntentRecoveryView",
-          "line": 2680
+          "line": 2689
         },
         {
           "type": "declaration",
           "name": "MySubscribersListView",
-          "line": 2761
+          "line": 2770
         },
         {
           "type": "declaration",
           "name": "MySubscriptionsListView",
-          "line": 2786
+          "line": 2795
         },
         {
           "type": "declaration",
           "name": "MySubscriptionRenewalSummaryView",
-          "line": 2808
+          "line": 2817
         }
       ],
       "triage": {

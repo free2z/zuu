@@ -1833,7 +1833,7 @@
     "py/free2z/dj/apps/tuzis/ledger.py": "0463350f004a7d25cbcc68f9a083e821f4bf9fae0b395347f1b7412d10dce843",
     "py/free2z/dj/apps/tuzis/management/commands/cleanup_idempotency.py": "28f1a4b70db341aafa2645aa7e19f56fbf8379c8938788bffb98b79b55941cf2",
     "py/free2z/dj/apps/tuzis/management/commands/heal_ledger_drift.py": "bcd1bd67e9fa3afbabca1ddc5216afc4ad01d8216e05e369ab35e13c7f4b60c6",
-    "py/free2z/dj/apps/tuzis/models.py": "2cbe07826e84b58fbe06cc2e1f7bad8b516edc540b32a7b8a5cace9dadd871e3",
+    "py/free2z/dj/apps/tuzis/models.py": "b74ac050ffe329bc199cf7cfc42063f9d36cf3f90cc3bdb27f37ce3ec2b807d1",
     "py/free2z/dj/apps/twitter/models.py": "4f5fbe910f5078fffde98bd87f0a07b66aba31806042ad2e875fdf33bd6b377e",
     "py/free2z/dj/apps/uploads/models.py": "8c11eb8846d74434a2376f21debc2d5ca3bd0186e7cd27e15d860accad92b521",
     "py/free2z/dj/apps/zauth/models.py": "a2cbe6804a8c6fde2eea0b5cc81c819cf5648e3a3bc031fc5c37b489c2665a11",

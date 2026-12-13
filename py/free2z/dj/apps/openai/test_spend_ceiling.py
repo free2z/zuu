@@ -247,13 +247,14 @@ def test_admission_lineup_matches_seeded_availability():
     priced = {(row[0], row[1]) for row in SEEDED_PRICED_GA}
     assert priced - available == {
         ("openai", "gpt-4.1-nano"), ("openai", "o1"),
-        ("openai", "o3-mini"), ("openai", "o4-mini"),
+        ("openai", "o3"), ("openai", "o3-mini"), ("openai", "o4-mini"),
+        ("openai", "gpt-5"), ("openai", "gpt-5-mini"), ("openai", "gpt-5-nano"),
         ("openai", "gpt-5.6-sol"),
     }
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("name", ["gpt-4.1-nano", "o1", "o3-mini", "o4-mini"])
+@pytest.mark.parametrize("name", ["gpt-4.1-nano", "o1", "o3", "o3-mini", "o4-mini", "gpt-5", "gpt-5-mini", "gpt-5-nano"])
 @pytest.mark.parametrize("funds", ["100", "1000000"])
 @pytest.mark.parametrize("requested", [None, 16384])
 def test_retired_priced_models_refuse_even_when_the_user_can_pay(
