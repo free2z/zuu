@@ -11636,7 +11636,7 @@
       "path": "py/free2z/dj/apps/openai/test_lineup_v3_migration.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "17e12d03611c3a09a3a029f943d2d7293e09426bbc38a44138c7a9e83f5d8dc8",
+      "sha256": "d88666348cd895d4d3cbdb2aca25e9fd9bcecf2311648c1fb3202fb91b25db96",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11688,7 +11688,7 @@
       "path": "py/free2z/dj/apps/openai/test_model_retirement.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "35516976d04289ee721293d37964c5a4821f6bc6b68b1c4e536fa5d7639def77",
+      "sha256": "d10a8242ee22bd0e195abdb82472344f1c6b5ff299e05218ce6396b9770b3a4d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11779,7 +11779,7 @@
       "path": "py/free2z/dj/apps/openai/test_retirement_inventory.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "37bd839ee704ad73bcc2ebeb0c7b0c4134af372d0c4fb5e1102bc528fee1bce0",
+      "sha256": "c14f6b82197d9440938d4ed23831c8faa7da59098ac7f29f0cd43023e6a9596e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11792,7 +11792,7 @@
       "path": "py/free2z/dj/apps/openai/test_spend_ceiling.py",
       "subsystem": "openai",
       "kind": "django-python",
-      "sha256": "12bb014a34c8695e5c4500824432118044cffd2a4d64ba5723ccfc0fbe7459eb",
+      "sha256": "6b1c588f3266f490cf2643f639e49af61ef4b11b512d9cf4200ae89c88621d1c",
       "facts": [],
       "triage": {
         "owner": "free2z",
