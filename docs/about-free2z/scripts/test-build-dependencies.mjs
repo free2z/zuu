@@ -69,3 +69,14 @@ test('qs preserves nested parsing and encodes empty array keys', () => {
   assert.equal(encoded, 'x%26admin%3Dtrue[]');
   assert.deepEqual(qs.parse(encoded, { allowEmptyArrays: true }), { 'x&admin=true': [] });
 });
+
+test('patched selector parser preserves document selection and selector escaping', () => {
+  const { load } = require('cheerio');
+  const document = load('<main><p class="keep">selected</p><p>other</p></main>');
+  assert.equal(document('main > p.keep:not([hidden])').text(), 'selected');
+  const { parse, stringify } = require('css-what');
+  const selector = '.scope\\{\\} body';
+  assert.equal(stringify(parse(selector)), selector);
+  const nested = ':not('.repeat(7000) + 'a' + ')'.repeat(7000);
+  assert.equal(stringify(parse(nested)), nested);
+});
