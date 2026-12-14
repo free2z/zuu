@@ -293,11 +293,13 @@ fn raw_block_from_transaction(tx: Transaction, height: u32) -> (Vec<u8>, String)
         BranchId::for_height(&MAIN_NETWORK, height.into()),
         0,
         BlockHeight::from_u32(height),
-        Some(TransparentBundle {
-            vin: vec![TxIn::from_parts(OutPoint::NULL, script, u32::MAX)],
-            vout: vec![TxOut::new(Zatoshis::ZERO, Script::default())],
-            authorization: TransparentAuthorized,
-        }),
+        Some(TransparentBundle::from_parts(
+            vec![TxIn::from_parts(OutPoint::NULL, script, u32::MAX)],
+            vec![TxOut::new(Zatoshis::ZERO, Script::default())],
+            vec![],
+            vec![],
+            TransparentAuthorized,
+        )),
         None,
         None,
         None,
@@ -527,5 +529,213 @@ fn observer_rejects_known_but_wrong_network_upgrade_branch() {
             &raw
         )
         .is_err()
+    );
+}
+
+/// NU8 (ZIP 280) activates on Mainnet at this height with consensus branch ID 0x42E13092.
+const NU8_HEIGHT: u32 = 3_685_000;
+
+/// A synthetic block in the shape every Mainnet block takes from NU8: a ZIP 248 v7
+/// coinbase, carrying its height in the coinbase bundle rather than a scriptSig, then
+/// one v7 payment transaction. Neither transaction is consensus-valid.
+fn raw_nu8_block_from_transaction(tx: Transaction, height: u32) -> (Vec<u8>, String) {
+    use sha2::{Digest, Sha256};
+    use transparent::{
+        address::Script,
+        bundle::{Authorized as TransparentAuthorized, Bundle as TransparentBundle, TxOut},
+    };
+    use zcash_primitives::{
+        block::{BlockHash, BlockHeaderData},
+        transaction::{TxVersion, zip248},
+    };
+    use zcash_protocol::value::Zatoshis;
+    let coinbase_bundle = zip248::CoinbaseBundle::from_parts(
+        BlockHeight::from_u32(height),
+        Zatoshis::const_from_u64(1_000),
+        vec![],
+        vec![],
+        None,
+    )
+    .unwrap();
+    let coinbase = TransactionData::<Authorized>::from_parts_with_value_pool_deltas(
+        TxVersion::V7,
+        BranchId::for_height(&MAIN_NETWORK, height.into()),
+        0,
+        BlockHeight::from_u32(height),
+        zip248::ValuePoolDeltas::empty(),
+        Some(TransparentBundle::from_legacy_parts(
+            vec![],
+            vec![TxOut::new(
+                Zatoshis::const_from_u64(1_000),
+                Script::default(),
+            )],
+            TransparentAuthorized,
+        )),
+        None,
+        None,
+        None,
+        None,
+        Some(coinbase_bundle),
+        Default::default(),
+    )
+    .unwrap()
+    .freeze()
+    .unwrap();
+    assert_eq!(coinbase.version(), TxVersion::V7);
+    let mut leaves = Vec::with_capacity(64);
+    leaves.extend_from_slice(coinbase.txid().as_ref());
+    leaves.extend_from_slice(tx.txid().as_ref());
+    let merkle_root: [u8; 32] = Sha256::digest(Sha256::digest(&leaves)).into();
+    let header = BlockHeaderData {
+        version: 4,
+        prev_block: BlockHash([1; 32]),
+        merkle_root,
+        final_sapling_root: [0; 32],
+        time: 1_797_480_000,
+        bits: 0x1f07ffff,
+        nonce: [0; 32],
+        solution: vec![0; 1344],
+    }
+    .freeze()
+    .unwrap();
+    let expected_hash = header.hash().to_string();
+    let mut raw = vec![];
+    header.write(&mut raw).unwrap();
+    raw.push(2); // CompactSize transaction count, bounded hermetic fixture.
+    coinbase.write(&mut raw).unwrap();
+    tx.write(&mut raw).unwrap();
+    (raw, expected_hash)
+}
+
+/// A v7 payment to the Orchard and Ironwood receivers of `ufvk`, funded by one
+/// transparent input. ZIP 219 forbids adding value to Sapling from NU8.
+fn nu8_encrypted_transaction(
+    ufvk: &UnifiedFullViewingKey,
+    scope: Scope,
+    memo: [u8; 512],
+    height: u32,
+) -> Transaction {
+    use transparent::{
+        address::Script,
+        bundle::{
+            Authorized as TransparentAuthorized, Bundle as TransparentBundle, OutPoint, TxIn,
+        },
+    };
+    use zcash_protocol::value::Zatoshis;
+    let fee = 10_000;
+    let input_value = Zatoshis::const_from_u64(2 * VALUE + fee);
+    let outpoint = OutPoint::new([9; 32], 0);
+    let tx = TransactionData::<Authorized>::from_parts_v7(
+        BranchId::for_height(&MAIN_NETWORK, height.into()),
+        0,
+        BlockHeight::from_u32(height + 120),
+        ZatBalance::from(input_value),
+        |prevout| (*prevout == OutPoint::new([9; 32], 0)).then_some(input_value),
+        Zatoshis::ZERO,
+        Zatoshis::const_from_u64(fee),
+        Some(TransparentBundle::from_legacy_parts(
+            vec![TxIn::from_parts(
+                outpoint,
+                Script(zcash_script::script::Code(vec![0])),
+                u32::MAX,
+            )],
+            vec![],
+            TransparentAuthorized,
+        )),
+        None,
+        Some(orchard_bundle(ufvk, scope, memo, false)),
+        Some(orchard_bundle(ufvk, scope, memo, true)),
+    )
+    .unwrap()
+    .freeze()
+    .unwrap();
+    let mut raw = vec![];
+    tx.write(&mut raw).unwrap();
+    let parsed = Transaction::read(
+        raw.as_slice(),
+        BranchId::for_height(&MAIN_NETWORK, height.into()),
+    )
+    .unwrap();
+    assert_eq!(parsed.consensus_branch_id(), BranchId::Nu8);
+    parsed
+}
+
+#[test]
+fn mainnet_nu8_activation_height_and_branch_id() {
+    assert_eq!(
+        u32::from(BranchId::for_height(
+            &MAIN_NETWORK,
+            BlockHeight::from(NU8_HEIGHT - 1)
+        )),
+        0x7719_0ad9
+    );
+    assert_eq!(
+        u32::from(BranchId::for_height(
+            &MAIN_NETWORK,
+            BlockHeight::from(NU8_HEIGHT)
+        )),
+        0x42e1_3092
+    );
+}
+
+#[test]
+fn observer_extracts_payments_from_nu8_block_with_v7_coinbase() {
+    use zcash_paymentd::chain::decrypt_block;
+    use zcash_protocol::consensus::Network;
+    let ufvk = test_ufvk(1);
+    let keys = HashMap::from([(7u32, ufvk.clone())]);
+    let memo = [0x08; 512];
+    let tx = nu8_encrypted_transaction(&ufvk, Scope::External, memo, NU8_HEIGHT);
+    let (raw, hash) = raw_nu8_block_from_transaction(tx, NU8_HEIGHT);
+    let observed = decrypt_block(
+        &Network::MainNetwork,
+        "main",
+        &keys,
+        NU8_HEIGHT,
+        &hash,
+        &raw,
+    )
+    .unwrap();
+    assert_eq!(observed.height, NU8_HEIGHT);
+    let mut pools: Vec<_> = observed.payments.iter().map(|p| p.pool.as_str()).collect();
+    pools.sort_unstable();
+    assert_eq!(pools, ["ironwood", "orchard"]);
+    let expected_receiver = ufvk
+        .orchard()
+        .unwrap()
+        .address_at(0u32, Scope::External)
+        .to_raw_address_bytes();
+    for payment in &observed.payments {
+        assert_eq!(payment.value_zatoshis, VALUE);
+        assert_eq!(payment.memo_hex, hex::encode(memo));
+        assert_eq!(payment.recipient_hex, hex::encode(expected_receiver));
+    }
+    // The same bytes claimed one block earlier are in the NU7 branch: refuse them.
+    assert!(
+        decrypt_block(
+            &Network::MainNetwork,
+            "main",
+            &keys,
+            NU8_HEIGHT - 1,
+            &hash,
+            &raw
+        )
+        .is_err()
+    );
+    // Internal change is never a payment.
+    let tx = nu8_encrypted_transaction(&ufvk, Scope::Internal, memo, NU8_HEIGHT);
+    let (raw, hash) = raw_nu8_block_from_transaction(tx, NU8_HEIGHT);
+    assert!(
+        decrypt_block(
+            &Network::MainNetwork,
+            "main",
+            &keys,
+            NU8_HEIGHT,
+            &hash,
+            &raw
+        )
+        .unwrap()
+        .payments
+        .is_empty()
     );
 }

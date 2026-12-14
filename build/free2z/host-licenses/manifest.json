@@ -41,35 +41,6 @@
     },
     {
       "name": "equihash",
-      "version": "0.3.0",
-      "checksum": "306286e8dcc39ab3dfceb74c792ce8baffdab90591321d3ffaae64829734c37f",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/zcash/librustzcash",
-      "commit": "eafd51ace8818198a21dbadfe921273e06d66999",
-      "basis": {
-        "kind": "crate-vcs-info",
-        "commit": "eafd51ace8818198a21dbadfe921273e06d66999"
-      },
-      "files": [
-        {
-          "path": "equihash-0.3.0/COPYING.md",
-          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/eafd51ace8818198a21dbadfe921273e06d66999/COPYING.md",
-          "sha256": "1b0f8332e3f8b72835e1bf816a7471103c74e82b16c149e08f36136e175d9846"
-        },
-        {
-          "path": "equihash-0.3.0/LICENSE-APACHE",
-          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/eafd51ace8818198a21dbadfe921273e06d66999/LICENSE-APACHE",
-          "sha256": "3708458dee7f359ac6c9c5558023ed481be87e5372c43ebd7f2ca7ad23c12026"
-        },
-        {
-          "path": "equihash-0.3.0/LICENSE-MIT",
-          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/eafd51ace8818198a21dbadfe921273e06d66999/LICENSE-MIT",
-          "sha256": "bf145b7a25b6cc65f07176f8b8a6e789ca1d1c762bfbd3c53450bf8031ef5291"
-        }
-      ]
-    },
-    {
-      "name": "equihash",
       "version": "0.3.1",
       "checksum": "49eac9289a160ac92d99537b3434a1a3696df0177fe2c66818bdb9a33b6d5770",
       "license": "MIT OR Apache-2.0",
@@ -688,19 +659,19 @@
     },
     {
       "name": "zcash_script",
-      "version": "0.6.0",
-      "checksum": "10106859d08a2a4119af8a0fa8db72afe35647768b562f94b7a2124adad41275",
+      "version": "0.7.0-pre.0",
+      "checksum": "cbb9c1b21c594ca1515cb3e52a8f41eea7f6da7e0b7709f2ed0a3bc0046d079e",
       "license": "Apache-2.0",
       "repository": "https://github.com/ZcashFoundation/zcash_script",
-      "commit": "8d2fc24b63a3f38fab25517e223e421b8f07aa68",
+      "commit": "5a60934b994a87b24ff3b8511d9165fad48ab86c",
       "basis": {
         "kind": "crate-vcs-info",
-        "commit": "8d2fc24b63a3f38fab25517e223e421b8f07aa68"
+        "commit": "5a60934b994a87b24ff3b8511d9165fad48ab86c"
       },
       "files": [
         {
-          "path": "zcash_script-0.6.0/LICENSE",
-          "upstream_url": "https://raw.githubusercontent.com/ZcashFoundation/zcash_script/8d2fc24b63a3f38fab25517e223e421b8f07aa68/LICENSE",
+          "path": "zcash_script-0.7.0-pre.0/LICENSE",
+          "upstream_url": "https://raw.githubusercontent.com/ZcashFoundation/zcash_script/5a60934b994a87b24ff3b8511d9165fad48ab86c/LICENSE",
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
         }
       ]
