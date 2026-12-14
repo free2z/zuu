@@ -4450,7 +4450,7 @@
       "path": "py/free2z/dj/apps/exports/test_account_data_export.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "ffc4afa9c830ee6c47274a32d420ba972c8190ffa8f3afa36347f18c49859827",
+      "sha256": "6d3d08d3123cc53170b9ffacd1606a4354ecd814ad94a1b1f216959fe1476a30",
       "facts": [
         {
           "type": "declaration",
@@ -8479,6 +8479,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/jobs/duplicate_run.py",
+      "subsystem": "jobs",
+      "kind": "django-python",
+      "sha256": "b0ed8dcdcbfa347e0597dea57bc186c09824c44c1dc2a725f353e6699be11a7a",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/jobs/health.py",
       "subsystem": "jobs",
       "kind": "django-python",
@@ -8733,7 +8746,7 @@
       "path": "py/free2z/dj/apps/jobs/reclaim_policy.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "8d9beea23a2d320c539d709f1edfe226a8d12014cf9e7e74d91458e87baa7a6f",
+      "sha256": "8c2bf22a6d2e8dbb6b084708c8478e6448d3791403b611959956625106e70fe4",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -9123,6 +9136,19 @@
       "subsystem": "jobs",
       "kind": "django-python",
       "sha256": "94d34d018c7885a25257e0874d1f77a69dcf86ed9a3dd34103d1892f4e2fa7d2",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/jobs/test_task_effect_contracts.py",
+      "subsystem": "jobs",
+      "kind": "django-python",
+      "sha256": "58333272d442ceda50d657830b739de2a9d86a4de4ec22bdc0b460055ae4b357",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -15876,7 +15902,7 @@
       "path": "py/free2z/dj/apps/uploads/test_image_variants.py",
       "subsystem": "uploads",
       "kind": "django-python",
-      "sha256": "054775064f043d522d8988467ec04a8561c851d48f91d02a524790c077ee3ebe",
+      "sha256": "a2f626c1bbafdf3ffad85aedf4cbf36f7cbf3b6b48ca04dc853e9340212715b8",
       "facts": [],
       "triage": {
         "owner": "free2z",

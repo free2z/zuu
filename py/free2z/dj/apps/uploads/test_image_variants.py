@@ -1134,3 +1134,18 @@ def test_serializer_exposes_ladder_fields(creator_factory):
     assert all(v["url"] for v in data["variants"])
     # legacy field untouched
     assert data["thumbnail"] == gfile.get_thumbnail()
+
+
+@pytest.mark.django_db
+def test_a_duplicate_variant_job_adds_no_variant(creator_factory):
+    """Effect contract for ``uploads.generate_image_variants`` (#1278): a
+    retried or reclaimed copy of the same job finds every width already
+    stored and writes no second variant."""
+    from dj.apps.jobs.duplicate_run import assert_duplicate_is_harmless
+
+    gfile = _make_image(creator_factory(), width=1000, height=600)
+    assert_duplicate_is_harmless(
+        generate_image_variants,
+        side_effects=lambda: ImageVariant.objects.filter(parent=gfile).count(),
+        expect_first=4, generic_file_id=gfile.pk,
+    )
