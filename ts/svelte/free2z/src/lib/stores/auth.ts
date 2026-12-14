@@ -250,6 +250,11 @@ function createAuthStore() {
   const { subscribe, set }: Writable<AuthState> = writable(initialState);
   let currentState = initialState;
   let authCheckPromise: Promise<boolean> | null = null;
+  // The answer an ordinary (non-fresh) caller gets when it joins the check in
+  // flight. A fresh check answers `false` when its read cannot prove a
+  // post-settlement balance; that is not "signed out", so a paid guard joining
+  // a background fresh refresh must receive the ordinary answer instead.
+  let authCheckOrdinaryPromise: Promise<boolean> | null = null;
   let authCheckGeneration = -1;
   let balanceSnapshotOrder = 0;
   let authCheckReadOrder = -1;
@@ -1124,7 +1129,8 @@ function createAuthStore() {
         authCheckGeneration === authGeneration &&
         authCheckReadOrder > balanceSnapshotOrder
       ) {
-        return authCheckPromise;
+        // Only ordinary callers reach this join: `fresh` cleared it above.
+        return authCheckOrdinaryPromise ?? authCheckPromise;
       }
 
       if (
@@ -1148,7 +1154,17 @@ function createAuthStore() {
       const checkReadOrder = beginAccountBalanceRead();
       authCheckGeneration = checkGeneration;
       authCheckReadOrder = checkReadOrder;
-      authCheckPromise = (async () => {
+      // `result` is this caller's answer. `ordinary` is what a non-fresh check
+      // would have answered for the same response; it differs only where a
+      // fresh check refuses to treat a read as proof of a settled balance.
+      const answer = (ordinary: boolean) => ({
+        result: fresh ? false : ordinary,
+        ordinary,
+      });
+      const outcome = (async (): Promise<{
+        result: boolean;
+        ordinary: boolean;
+      }> => {
         if (!silent) {
           patchState((state) => ({ ...state, loading: true }));
         }
@@ -1203,14 +1219,13 @@ function createAuthStore() {
           // The replacement may have completed before the stale response
           // arrived. Only its exact current, successful read can satisfy an
           // ordinary guard; a later pending or failed read cannot reuse it.
-          return (
-            !fresh &&
+          return answer(
             !abort.signal.aborted &&
-            !authCheckPromise &&
-            checkOwner === requestOwnershipGeneration &&
-            authCheckGeneration > checkGeneration &&
-            authCheckGeneration === authGeneration &&
-            successfulAuthCheckReadOrder === authCheckReadOrder
+              !authCheckPromise &&
+              checkOwner === requestOwnershipGeneration &&
+              authCheckGeneration > checkGeneration &&
+              authCheckGeneration === authGeneration &&
+              successfulAuthCheckReadOrder === authCheckReadOrder,
           );
         };
 
@@ -1243,7 +1258,7 @@ function createAuthStore() {
             ) {
               successfulAuthCheckReadOrder = checkReadOrder;
               lastValidatedAt = Date.now();
-              return fresh ? false : currentState.isAuthenticated;
+              return answer(currentState.isAuthenticated);
             }
             if (
               checkReadOrder <= balanceSnapshotOrder &&
@@ -1254,12 +1269,12 @@ function createAuthStore() {
               // authenticated identity or an auth failure to resolve normally.
               successfulAuthCheckReadOrder = checkReadOrder;
               lastValidatedAt = Date.now();
-              return fresh ? false : currentState.isAuthenticated;
+              return answer(currentState.isAuthenticated);
             }
             setAuthenticatedState(creator, false, checkReadOrder);
             successfulAuthCheckReadOrder = checkReadOrder;
             lastValidatedAt = Date.now();
-            return true;
+            return { result: true, ordinary: true };
           }
 
           if (checkGeneration !== authGeneration) {
@@ -1267,7 +1282,7 @@ function createAuthStore() {
           }
 
           if (store.handleAuthFailure(response.status)) {
-            return false;
+            return { result: false, ordinary: false };
           }
 
           // A 5xx (or anything else non-auth) tells us nothing about the
@@ -1276,7 +1291,7 @@ function createAuthStore() {
           // asking for less traffic, not a transient blip — do not retry it.
           lastValidatedAt = Date.now();
           settleUnresolvedState(response.status >= 500);
-          return fresh ? false : currentState.isAuthenticated;
+          return answer(currentState.isAuthenticated);
         } catch (error) {
           console.error("Auth check failed:", error);
           if (checkGeneration !== authGeneration) {
@@ -1284,7 +1299,7 @@ function createAuthStore() {
           }
           lastValidatedAt = Date.now();
           settleUnresolvedState();
-          return fresh ? false : currentState.isAuthenticated;
+          return answer(currentState.isAuthenticated);
         } finally {
           abort.cleanup();
           // A previous session's request must not clear a newer check.
@@ -1299,6 +1314,10 @@ function createAuthStore() {
           }
         }
       })();
+      authCheckPromise = outcome.then(({ result }) => result);
+      authCheckOrdinaryPromise = outcome.then(({ ordinary }) => ordinary);
+      // Joiners are optional; do not report an unjoined branch as unhandled.
+      authCheckOrdinaryPromise.catch(() => {});
 
       return authCheckPromise;
     },
