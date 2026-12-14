@@ -1012,6 +1012,18 @@ GRACE_PERIOD = timedelta(days=30)
 #At most this many published pages are re-queued for search when an
 #account is kept (most recently updated first), so the keep answers fast.
 KEEP_REINDEX_LIMIT = 500
+#``jsonPayload.event`` of the one-line WARNING a keep writes when it stops
+#at ``KEEP_REINDEX_LIMIT``. Written with ``jobs.logs.emit_json_line`` so it
+#is structured in the web process too (whose root handler is plain text):
+#a log-based metric counts it until the durable ``g12f.reindex_creator_pages``
+#producer replaces the bounded loop.
+KEEP_REINDEX_TRUNCATED_EVENT = "account_kept_reindex_truncated"
+#At most this many memberships (soonest expiry first) are re-armed INSIDE the
+#keep's transaction, so the keep's lock and its work stay bounded however
+#many members or memberships the account has. The post-commit re-check then
+#re-arms every one, in batches of ``KEEP_REARM_BATCH``.
+KEEP_REARM_IN_TRANSACTION_LIMIT = 200
+KEEP_REARM_BATCH = 500
 #How long a keep token, minted by a successful sign-in, may be spent.
 KEEP_TOKEN_MAX_AGE = 600
 _KEEP_TOKEN_SALT = "dj.apps.g12f.account_deletion.keep"
@@ -1426,7 +1438,10 @@ def keep_account(keep_token: str, *, browser_nonce: str | None = None):
         # In the transaction, not on commit: the renewal jobs commit with the
         # reactivation or not at all (a keep token cannot be spent twice, so
         # a lost post-commit enqueue could never be retried).
-        _rearm_incoming_renewals(creator.pk)
+        # Bounded: the soonest-expiring memberships -- the ones a lost
+        # re-arm could cost before the daily backstop looks -- re-arm here;
+        # the post-commit re-check below covers every one.
+        _rearm_incoming_renewals(creator.pk, limit=KEEP_REARM_IN_TRANSACTION_LIMIT)
         #...and once more after commit: a pending job that a worker claimed
         # before this commit read the account still inactive and scheduled
         # nothing (the jobs.transactional re-check, for the same race).
@@ -1459,11 +1474,7 @@ def _reindex_published_pages_robust(creator_pk: int) -> None:
                 # inventory (it runs before the response is sent). The rest
                 # is indexed when next saved; a durable batched reindex task
                 # replaces this once registered (register first, ).
-                logger.warning(
-                    "account kept: reindexed only the %d most recent pages: user=%s",
-                    KEEP_REINDEX_LIMIT, creator_pk,
-                    extra={"event": "account_kept_reindex_truncated",
-                           "user_id": creator_pk})
+                _note_reindex_truncated(creator_pk, done)
                 break
             reindex_published_zpage(page)
             done += 1
@@ -1471,7 +1482,27 @@ def _reindex_published_pages_robust(creator_pk: int) -> None:
         logger.exception("account kept: page reindex failed: user=%s", creator_pk)
 
 
-def _rearm_incoming_renewals(creator_pk: int) -> None:
+def _note_reindex_truncated(creator_pk: int, reindexed: int) -> None:
+    """The countable line for a keep that stopped at ``KEEP_REINDEX_LIMIT``.
+
+    Ids and counts only. Its own ``try``: a logging failure must not turn a
+    truncated reindex into a reported reindex failure."""
+    from dj.apps.jobs.logs import emit_json_line
+
+    try:
+        emit_json_line(
+            logger,
+            {"event": KEEP_REINDEX_TRUNCATED_EVENT, "user_id": creator_pk,
+             "reindexed": reindexed, "limit": KEEP_REINDEX_LIMIT},
+            "WARNING",
+            f"account kept: reindexed only the {reindexed} most recent "
+            f"pages: user={creator_pk}",
+        )
+    except Exception:
+        logger.exception("account kept: truncation line failed: user=%s", creator_pk)
+
+
+def _rearm_incoming_renewals(creator_pk: int, *, limit: int | None = None) -> int:
     """Re-arm the renewal chains of the kept account's memberships, both
     ways: its members' (it is the creator) and its own (it is the fan).
 
@@ -1486,6 +1517,15 @@ def _rearm_incoming_renewals(creator_pk: int) -> None:
     nothing. Runs inside the keep's transaction (the web process's Django
     connector joins it): a failure rolls the keep back, unspent, and the
     holder tries again.
+
+    ``limit`` bounds the work (the keep passes
+    ``KEEP_REARM_IN_TRANSACTION_LIMIT``): only that many memberships, the
+    soonest to expire first, since those are the ones whose window is open
+    or about to open. Without it every membership is re-armed, in
+    primary-key batches of ``KEEP_REARM_BATCH`` (the post-commit re-check).
+    A membership whose window opens later still has its own pending job, and
+    the daily ``renew_subs`` backstop sweeps the window either way. Returns
+    how many memberships were re-armed.
     """
     from .models import Subscription
     from .tasks import RENEWAL_LEAD, defer_renewal
@@ -1494,10 +1534,25 @@ def _rearm_incoming_renewals(creator_pk: int) -> None:
     rows = Subscription.objects.filter(
         Q(star_id=creator_pk) | Q(fan_id=creator_pk),
         max_price__gt=0, expires__gt=now,
-    ).values_list("pk", "expires")
-    for sub_id, expires in rows:
-        defer_renewal(sub_id, expires, schedule_at=expires - RENEWAL_LEAD,
-                      pull_forward=True)
+    )
+
+    def rearm(batch) -> int:
+        for sub_id, expires in batch:
+            defer_renewal(sub_id, expires, schedule_at=expires - RENEWAL_LEAD,
+                          pull_forward=True)
+        return len(batch)
+
+    if limit is not None:
+        return rearm(list(rows.order_by("expires", "pk")
+                          .values_list("pk", "expires")[:limit]))
+    done, after = 0, 0
+    while True:
+        batch = list(rows.filter(pk__gt=after).order_by("pk")
+                     .values_list("pk", "expires")[:KEEP_REARM_BATCH])
+        if not batch:
+            return done
+        done += rearm(batch)
+        after = batch[-1][0]
 
 
 def _rearm_incoming_renewals_robust(creator_pk: int) -> None:
