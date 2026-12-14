@@ -877,6 +877,18 @@ ZCASH_LOGIN_ADMISSION_LIMITS = {
 # not use a global django-redis KEY_PREFIX here: changing that would split
 # established cache/OAuth namespaces during a mixed-version rollout.
 ZCASH_AUTH_ADMISSION_NAMESPACE = os.environ.get("DBNAME", "free2z")
+# The shared TOTP attempt budget (dj.apps.otp.utils.claim_totp_attempt) is
+# namespaced the same way and for the same reason: environments that share a
+# cache database must not spend, or reset, one another's per-account guess
+# budget. The value is hashed before it reaches a key; a missing or empty
+# value makes every TOTP gate fail closed rather than count un-namespaced.
+#
+# One-time transition: the namespaced keys use a new `totp-attempts:v2:`
+# prefix, so counters held under the old prefix are not carried over. While a
+# rollout mixes old and new pods, one window's budget can therefore be spent
+# once on each side; old keys are never read by new pods and expire on their
+# own TTL (five minutes for login scopes, one day for a password-reset link).
+TOTP_ATTEMPT_NAMESPACE = os.environ.get("DBNAME", "free2z")
 # The cache backend is a declared part of this deployment's topology, not an
 # implicit default.  Leaving CACHES unset makes Django synthesize a
 # LocMemCache -- the right backend for this module, arrived at the wrong way,
