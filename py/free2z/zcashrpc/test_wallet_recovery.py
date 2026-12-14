@@ -109,22 +109,98 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(command.call_count, 4)
 
     def test_persistent_notfound_is_rate_bounded_across_restarts(self):
-        from zcashrpc.wallet_recovery import FAST_ATTEMPTS, MAX_COOLDOWN
+        from zcashrpc.wallet_recovery import FAST_ATTEMPTS, SLOW_COOLDOWN
         day = 86400
         with patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n') as command:
             # Every pass reopens the sidecar: a fresh process each cycle.
             for now in range(0, 7 * day, 300):
                 recover(self.wallet, **self.config, now=now)
             calls = command.call_count
-        # Fast lane, then 1h/2h/4h/8h slow-lane cooldowns, then at most one
-        # provider lookup per day: 3 + 4 + 6 lookups in a week, never ending.
-        self.assertEqual(MAX_COOLDOWN, day)
-        self.assertEqual(FAST_ATTEMPTS, 3)
-        self.assertEqual(calls, 13)
+        # Three fast tries 300 s apart (0, 300, 600), then one lookup per
+        # hour from 4200 s on, for as long as the note stays unknown.
+        self.assertEqual((FAST_ATTEMPTS, SLOW_COOLDOWN), (3, 3600))
+        self.assertEqual(calls, 3 + len(range(600 + 3600, 7 * day, 3600)))
         with sqlite3.connect(self.state) as state:
             attempts, next_at = state.execute('SELECT attempts,next_at FROM recovery').fetchone()
-        self.assertEqual(attempts, calls)
-        self.assertLessEqual(next_at - 7 * day, day)
+        # Stored attempts never exceed the fast lane, so an older build reads
+        # this sidecar as exhausted rather than invalid (rollback-safe).
+        self.assertEqual(attempts, FAST_ATTEMPTS)
+        self.assertLessEqual(next_at - 7 * day, SLOW_COOLDOWN)
+
+    def _second_unknown_note(self):
+        with sqlite3.connect(self.wallet) as db:
+            db.execute('INSERT INTO transactions VALUES(2,?,NULL,100)', (bytes([2]) * 32,))
+            db.execute('INSERT INTO orchard_received_notes VALUES(2,1,NULL)')
+
+    def _spend_fast_lane(self):
+        with patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n'):
+            for now in (0, 300, 600):
+                recover(self.wallet, **self.config, now=now)
+
+    def test_slow_lane_command_failure_never_halts_verified_payments(self):
+        # A persistent outage or schema mismatch after the fast lane must not
+        # withhold crediting: record it against that txid and keep going.
+        self._spend_fast_lane()
+        self._second_unknown_note()
+        calls = []
+
+        def provider(args, *unused):
+            calls.append(bytes.fromhex(args[args.index('--txid') + 1])[::-1])
+            if calls[-1] == bytes(32):
+                raise subprocess.CalledProcessError(1, 'wallet-recover')
+            return b'unavailable\n'
+
+        env = dict(WALLET_DB=self.wallet, WALLET_RECOVERY_BINARY='wallet-recover',
+                   WALLET_RECOVERY_SERVER=self.config['server'], WALLET_RECOVERY_NETWORK='main',
+                   WALLET_RECOVERY_STATE=self.state)
+        with patch.dict(os.environ, env), patch('zcashrpc.wallet_recovery.time.time', return_value=600 + 3600), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command', side_effect=provider), \
+                patch('sys.stderr') as stderr:
+            self.assertEqual(main(), 0)
+        # The failing slow-lane txid did not stop the later note's lookup.
+        self.assertEqual(calls, [bytes(32), bytes([2]) * 32])
+        logged = ''.join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertIn('1 slow-lane lookup(s) failed', logged)
+        with sqlite3.connect(self.state) as state:
+            self.assertEqual(state.execute('SELECT attempts,next_at FROM recovery WHERE txid=?',
+                                           (bytes(32),)).fetchone(), (3, 600 + 2 * 3600))
+
+    def test_slow_lane_timeout_keeps_progress_without_failing_preflight(self):
+        from zcashrpc.wallet_recovery import ScanBudgetExceeded
+        self._spend_fast_lane()
+        self._second_unknown_note()
+        clock = iter([0, 0, 0, 0])
+
+        def monotonic():
+            return next(clock, 10 ** 6)
+
+        with patch('zcashrpc.wallet_recovery.run_recovery_command',
+                   side_effect=subprocess.TimeoutExpired('wallet-recover', 20)) as command, \
+                patch('zcashrpc.wallet_recovery.time.monotonic', side_effect=monotonic), \
+                patch('zcashrpc.wallet_recovery.bounded_sql'), patch('sys.stderr'), \
+                self.assertRaises(ScanBudgetExceeded):
+            recover(self.wallet, **self.config, now=600 + 3600)
+        self.assertEqual(command.call_count, 1)
+        with sqlite3.connect(self.state) as state:
+            self.assertEqual(state.execute('SELECT cursor FROM checkpoint').fetchone()[0], 1)
+
+    def test_fast_lane_failure_still_fails_the_pass_closed(self):
+        self._second_unknown_note()
+        with patch('zcashrpc.wallet_recovery.run_recovery_command',
+                   side_effect=subprocess.CalledProcessError(1, 'wallet-recover')) as command, \
+                self.assertRaises(subprocess.CalledProcessError):
+            recover(self.wallet, **self.config, now=0)
+        self.assertEqual(command.call_count, 1)
+
+    def test_pre_slow_lane_sidecar_is_resumed(self):
+        # A sidecar written by the old terminal policy (attempts=3) is read
+        # without error and retried on the slow lane.
+        self._spend_fast_lane()
+        with sqlite3.connect(self.state) as state:
+            state.execute('UPDATE recovery SET next_at=900')
+        with patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n') as command:
+            self.assertEqual(recover(self.wallet, **self.config, now=900), 1)
+        self.assertEqual(command.call_count, 1)
 
     def test_command_failure_prevents_successful_audit(self):
         env = dict(WALLET_DB=self.wallet, WALLET_RECOVERY_BINARY='wallet-recover',

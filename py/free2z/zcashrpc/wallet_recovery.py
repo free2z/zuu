@@ -7,10 +7,17 @@ admission never does, so it cannot restart a traversal the preflight advanced.
 No sidecar inventory traversal and no wallet queue writes are performed.
 
 A provider NotFound or transport failure is transient, so it never ends
-recovery for a note: after FAST_ATTEMPTS short-cooldown tries, the note moves to
-an exponential slow lane capped at one lookup per MAX_COOLDOWN. Each invocation
-remains bounded (SCAN_ROWS, BATCH, COMMAND_SECONDS) and the note stays blocked
-and visible until its full transaction data is stored.
+recovery for a note: after FAST_ATTEMPTS tries COOLDOWN apart, the note is
+retried once per SLOW_COOLDOWN until its full transaction data is stored. Each
+invocation remains bounded (SCAN_ROWS, BATCH, COMMAND_SECONDS); the note stays
+blocked and visible meanwhile.
+
+Circuit breaker: a failing command fails the pass closed only during a txid's
+fast lane, exactly as before the slow lane existed (at most FAST_ATTEMPTS
+blocked cycles per txid). A slow-lane failure is recorded against that txid
+(its reservation) and the pass continues, so a persistent outage or schema
+mismatch never withholds crediting of verified payments. The sidecar keeps
+attempts <= FAST_ATTEMPTS, so older builds read it as exhausted, not corrupt.
 """
 import fcntl
 import os
@@ -19,6 +26,7 @@ import signal
 import sqlite3
 import stat
 import subprocess
+import sys
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -29,8 +37,6 @@ FAST_ATTEMPTS = 3
 BATCH = 5
 COOLDOWN = 300
 SLOW_COOLDOWN = 3600
-MAX_COOLDOWN = 86400
-ATTEMPT_LIMIT = 2 ** 31 - 1
 SCAN_ROWS = 256
 OUTPUT_BYTES = 1024
 COMMAND_SECONDS = 20
@@ -42,14 +48,22 @@ SCHEMA = (
 
 
 def retry_delay(attempts):
-    """Cooldown after the ``attempts``-th reservation (1-based) for a txid."""
-    if attempts < FAST_ATTEMPTS:
-        return COOLDOWN
-    return min(SLOW_COOLDOWN << min(attempts - FAST_ATTEMPTS, 8), MAX_COOLDOWN)
+    """Cooldown after a reservation that leaves ``attempts`` (1..FAST_ATTEMPTS)."""
+    return COOLDOWN if attempts < FAST_ATTEMPTS else SLOW_COOLDOWN
+
+
+def _report_slow_failures(count):
+    if count:
+        # No txids, paths or provider errors in logs. The affected notes
+        # remain unknown, so credit_creators keeps paging their presence.
+        print(f'credit-loop: wallet recovery: {count} slow-lane lookup(s) failed; '
+              'those notes stay blocked and retry later; verified payments continue',
+              file=sys.stderr)
 
 
 class ScanBudgetExceeded(ValueError):
-    """The traversal stopped at its row budget with its checkpoint committed.
+    """The traversal stopped at its row budget, or its deadline after a
+    slow-lane command timeout, with its checkpoint committed.
 
     Incomplete traversal is never reported as completed hydration. The
     preflight (``wallet_hydration.advance_recovery``) treats it as bounded
@@ -276,7 +290,7 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
             cursor = state.execute('SELECT cursor FROM checkpoint WHERE id=1').fetchone()[0]
             if type(cursor) is not int or cursor < 0:
                 raise ValueError('invalid recovery checkpoint')
-            attempted = 0
+            attempted = slow_failures = 0
             for scanned in range(SCAN_ROWS + 1):
                 row = wallet.execute('SELECT id_tx,txid,mined_height FROM transactions '
                                      'WHERE id_tx>? ORDER BY id_tx LIMIT 1', (cursor,)).fetchone()
@@ -289,6 +303,7 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
                 identity, txid, height = row
                 if scanned == SCAN_ROWS:
                     state.commit()
+                    _report_slow_failures(slow_failures)
                     raise ScanBudgetExceeded('recovery row budget reached; checkpoint retained')
                 if time.monotonic() >= deadline:
                     raise TimeoutError('recovery deadline exceeded')
@@ -307,13 +322,14 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
                         raise ValueError('invalid recovery height')
                     retry = state.execute('SELECT attempts,next_at FROM recovery WHERE txid=?', (txid,)).fetchone()
                     attempts, next_at = retry if retry is not None else (0, 0)
-                    if type(attempts) is not int or not 0 <= attempts <= ATTEMPT_LIMIT or type(next_at) is not int or next_at < 0:
+                    if type(attempts) is not int or not 0 <= attempts <= FAST_ATTEMPTS or type(next_at) is not int or next_at < 0:
                         raise ValueError('invalid recovery attempt state')
-                    # Never terminal: an unavailable note is retried on the
-                    # capped slow lane until hydrated (rate, not count, bound).
+                    # Never terminal: once the fast lane is spent the note is
+                    # retried every SLOW_COOLDOWN until hydrated.
                     eligible = next_at <= now
                     if eligible:
-                        attempts = min(attempts + 1, ATTEMPT_LIMIT)
+                        slow = attempts == FAST_ATTEMPTS
+                        attempts = min(attempts + 1, FAST_ATTEMPTS)
                         with state:
                             state.execute('INSERT OR IGNORE INTO recovery VALUES(?,0,0)', (txid,))
                             state.execute('UPDATE recovery SET attempts=?,next_at=? WHERE txid=?',
@@ -328,9 +344,20 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
                     state.commit()
                 if eligible:
                     attempted += 1
-                    run_recovery_command([binary, '--wallet-db', wallet_db, '--server', server,
-                                          '--network', network, '--txid', txid[::-1].hex(),
-                                          '--height', str(height)], max(0.001, deadline - time.monotonic()))
+                    try:
+                        run_recovery_command([binary, '--wallet-db', wallet_db, '--server', server,
+                                              '--network', network, '--txid', txid[::-1].hex(),
+                                              '--height', str(height)], max(0.001, deadline - time.monotonic()))
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        if not slow:
+                            raise  # Fast lane: fail the pass closed.
+                        slow_failures += 1
+                        if time.monotonic() >= deadline:
+                            # The timeout spent this pass; keep the progress.
+                            _report_slow_failures(slow_failures)
+                            raise ScanBudgetExceeded('recovery deadline reached after a slow-lane '
+                                                     'timeout; checkpoint retained') from None
+            _report_slow_failures(slow_failures)
             if time.monotonic() >= deadline:
                 raise TimeoutError('recovery deadline exceeded')
             with state:

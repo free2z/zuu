@@ -22,9 +22,23 @@ but keeps the note's identity, value and confirmations for reconciliation, and
 `credit_creators` reports it as blocked presence. Other verified payments keep
 crediting.
 
-These all fail closed, with no crediting and no success heartbeat: a schema or
-database read error, a recovery command timeout or failure, an exhausted
-row/time/SQL budget.
+The per-cycle preflight (`python -m zcashrpc.wallet_hydration`) first advances
+recovery by one bounded pass, then runs the read-only audit. The credit
+commands' admission gate runs only the audit and never runs recovery.
+
+The preflight exits non-zero, so the cycle credits nothing and sends no success
+heartbeat, when any of these happens:
+
+- a wallet schema or database read fails
+- the audit exhausts its SQL or time budget
+- recovery state is invalid
+- a recovery command fails or times out during a txid's fast lane
+- the recovery pass deadline runs out for any reason other than a slow-lane timeout
+
+A pass that stops at its row budget is progress, not a failure. It saves its
+checkpoint and prints `wallet recovery advanced one bounded page`, and the cycle
+credits normally. It never prints `full transaction hydration verified`. The
+next cycle resumes from the checkpoint.
 
 ## Recovery (opt-in)
 
@@ -47,20 +61,38 @@ output. Then it stores the transaction through the wallet library's
 writes nothing to the wallet. Nothing edits the wallet's queue tables with SQL.
 
 Bounds for one pass: at most 256 scanned rows (`SCAN_ROWS`), 5 command runs
-(`BATCH`), a 20 second deadline and 1 KiB of command output. A pass that hits
-the row budget saves its checkpoint and does not report success.
+(`BATCH`), a 20 second deadline and 1 KiB of command output.
 
 Each txid is retried on this schedule (`retry_delay`):
 
-1. Three fast attempts, 5 minutes apart (`FAST_ATTEMPTS`, `COOLDOWN`).
-2. Then a slow lane of 1 h, 2 h, 4 h and 8 h.
-3. Then at most one provider lookup per day (`MAX_COOLDOWN`), until the note is
+1. Fast lane: three attempts, 5 minutes apart (`FAST_ATTEMPTS`, `COOLDOWN`).
+2. Slow lane: one attempt per hour (`SLOW_COOLDOWN`), until the note is
    hydrated.
 
 A transient `NotFound`, timeout or transport failure therefore never ends
 recovery for a note. The attempt is reserved before the command runs, so a
 crash or restart cannot skip the cooldown. Once a note is hydrated it is no
 longer unknown and is never requested again.
+
+The two lanes treat a failed command differently:
+
+- **Fast lane:** a command failure or timeout fails the pass closed. Each txid
+  can withhold crediting for at most three cycles.
+- **Slow lane:** a failure is recorded against that txid and the pass moves on
+  to the next transaction. The preflight prints `N slow-lane lookup(s) failed`
+  and the cycle credits normally.
+
+A slow-lane timeout spends the pass deadline. That pass ends as bounded
+progress, with its checkpoint kept.
+
+A persistent provider outage or wallet incompatibility therefore never
+withholds crediting of verified payments. The affected notes stay unknown, so
+`credit_creators` keeps reporting them as blocked presence.
+
+Stored `attempts` never exceeds 3. A build from before the slow lane existed
+reads such a sidecar as "exhausted", not invalid, so rolling back needs no
+sidecar change. The older build then stops retrying those notes. The newer
+build resumes them.
 
 ## Existing consumed requests
 
@@ -69,9 +101,10 @@ were consumed before recovery was enabled are found by the same scan. Enabling
 recovery is the supported path, and no wallet SQL repair is needed or
 authorized. The binary opens only a wallet whose schema exactly matches the
 wallet library it was built with. It never migrates a wallet. A wallet from a
-different library revision is refused: every pass with a due attempt fails
-closed, at the retry schedule above, until the deployment qualifies a matching
-build or disables recovery.
+different library revision is refused. Each newly unknown txid then costs up
+to three fail-closed cycles in its fast lane. After that its hourly slow-lane
+failures are only reported, until the deployment qualifies a matching build or
+disables recovery.
 
 ## Operator dispositions
 
