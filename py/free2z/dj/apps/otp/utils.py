@@ -156,6 +156,30 @@ def lock_factor(user):
     return OTPSecret.objects.select_for_update().filter(user_id=user.pk).first()
 
 
+def context_proves_factor(context, factor):
+    """Whether an AuthContext satisfies the account's current TOTP factor.
+
+    ``factor`` is the row :func:`lock_factor` returned (``None`` when the
+    account never enrolled). An account without an ACTIVE factor needs no
+    proof. An enrolled account needs a context that verified ``otp`` against
+    THIS row and seed: a session or token from before enrolment, from a
+    retired seed, or with no recorded context at all does not qualify. This
+    is the rule every credential exchange applies before it turns an
+    existing credential into a new bearer (Knox token or OAuth grant).
+    """
+    if factor is None or not factor.is_active:
+        return True
+    if context is None:
+        return False
+    from dj.apps.identity.auth_context import AMR_OTP
+
+    return (
+        AMR_OTP in (context.amr or ())
+        and bool(context.otp_binding)
+        and context.otp_binding == factor_binding(factor)
+    )
+
+
 def check_user_totp(user, token) -> TotpGate:
     """:func:`verify_user_totp`, saying which way it passed.
 
