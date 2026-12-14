@@ -33,7 +33,6 @@ import {
   mockTransactions,
   mockUser,
 } from "./mock-data";
-import { SOCIAL_PROVIDERS } from "./types";
 import type {
   AuthUser,
   LoginResult,
@@ -48,11 +47,6 @@ import type {
   TuziTransaction,
 } from "./types";
 import { parseSocialProvidersStatus } from "./social-providers";
-import {
-  isConflict,
-  socialLinkConflictMessage,
-  zcashLinkConflictMessage,
-} from "./link-conflicts";
 import {
   parseCheckoutPaymentStatus,
   parseCheckoutReturnClaim,
@@ -261,8 +255,6 @@ export const auth = {
       can_stream?: boolean;
       is_verified?: boolean;
       tuzis?: string;
-      zcash_identity_linked?: unknown;
-      social_identities?: unknown;
       avatar_image?: RawImage | null;
       banner_image?: RawImage | null;
     }>("/api/auth/user/", { cache: "no-store", authToken, signal });
@@ -284,17 +276,6 @@ export const auth = {
       can_stream: u.can_stream ?? false,
       is_verified: u.is_verified ?? false,
       tuzis: balance,
-      // Link state is account state: hydrate it from this response on every
-      // read and never synthesize it from a link the client just attempted.
-      zcash_identity_linked:
-        typeof u.zcash_identity_linked === "boolean"
-          ? u.zcash_identity_linked
-          : undefined,
-      social_identities: Array.isArray(u.social_identities)
-        ? u.social_identities.filter((provider): provider is SocialProvider =>
-            SOCIAL_PROVIDERS.includes(provider as SocialProvider),
-          )
-        : undefined,
     };
   },
 
@@ -382,12 +363,11 @@ export const auth = {
    * account instead of logging in/creating one (`ZcashLoginView` in
    * `tuzi/py/dj/apps/zauth/views.py`).
    *
-   * The backend returns 409 for two different conflicts: the address is
-   * already linked to a DIFFERENT account, or this account already has a
-   * different Zcash identity. `zcashLinkConflictMessage` names which one
-   * happened, and offers only resolutions that exist (there is no
-   * self-service Zcash unlink). The returned user is the re-read account,
-   * never the submitted address.
+   * The backend returns 409 for either conflict case: the address is already
+   * linked to a DIFFERENT account, or this account already has a linked
+   * Zcash identity. We can't (and don't need to) distinguish the two for the
+   * user — both mean "pick a different key, or unlink the existing one
+   * first" — so we surface one clear message for any 409.
    */
   async zcashAssociate(params: {
     address: string;
@@ -407,10 +387,15 @@ export const auth = {
         body: params,
       });
     } catch (e) {
-      if (isConflict(e)) throw new Error(zcashLinkConflictMessage(e));
+      if (e instanceof ApiError && e.status === 409) {
+        throw new Error(
+          "That Zcash key is already linked — either to a different free2z account, or this account already has a linked Zcash identity. Unlink it there first, or sign with a different key.",
+        );
+      }
       throw e;
     }
-    return auth.me();
+    const me = await auth.me();
+    return { ...me, zcash_identity: params.address };
   },
 
   /**
@@ -480,7 +465,8 @@ export const auth = {
    *   - `associate: true` — POSTs WITH the current session's knox token
    *     attached (not anonymous), so the backend links the identity to the
    *     signed-in account instead. A 409 means the identity is already
-   *     linked to a different free2z account (`socialLinkConflictMessage`).
+   *     linked elsewhere, or this account already has one for this
+   *     provider — surfaced as one clear message, same as `zcashAssociate`.
    *
    * Availability is discovered at runtime through the strictly validated
    * `socialProviders()` contract. A configured discovery result gates the
@@ -537,7 +523,11 @@ export const auth = {
           if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
             await cancelMobileOAuth(state).catch(() => undefined);
           }
-          if (isConflict(e)) throw new Error(socialLinkConflictMessage(provider));
+          if (e instanceof ApiError && e.status === 409) {
+            throw new Error(
+              "That account is already linked — either to a different free2z account, or this account already has a linked identity for this provider. Unlink it there first, or use a different account.",
+            );
+          }
           throw e;
         }
         const me = await auth.me(lease.initiatingToken ?? undefined, lease.signal);
@@ -545,7 +535,10 @@ export const auth = {
         return {
           status: "associated",
           sessionGeneration: lease.sessionGeneration,
-          user: me,
+          user: {
+            ...me,
+            social_identities: { ...me.social_identities, [provider]: true },
+          },
         };
       }
 
@@ -570,7 +563,10 @@ export const auth = {
         sessionGeneration: lease.sessionGeneration,
         session: {
           token: tok.token,
-          user: me,
+          user: {
+            ...me,
+            social_identities: { ...me.social_identities, [provider]: true },
+          },
         },
       };
     });

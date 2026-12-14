@@ -2,7 +2,6 @@
 // premium — with no backend and no synced node. Served by the api layer
 // whenever useMock() is true (plain browser / VITE_MOCK=1).
 
-import { ZCASH_LINK_CONFLICT_GENERIC } from "./link-conflicts";
 import type { AuthUser, SimpleCreator, TuziTransaction } from "./types";
 
 // Mutated in place (via `Object.assign`, never reassigned — an ES module
@@ -23,10 +22,10 @@ export const mockUser: AuthUser = {
   is_verified: false,
   tuzis: 4210,
   zcashLinked: true,
-  // Starts UNLINKED so association is demoable end-to-end in mock mode:
-  // `mockAssociateZcash` flips this the way the backend's account read would.
-  zcash_identity_linked: false,
-  social_identities: [],
+  // Starts UNLINKED so the profile's "Linked identities" panel is demoable
+  // end-to-end in mock mode: "Link Zcash key" flips this to the signed
+  // address (see `mockAssociateZcash`).
+  zcash_identity: null,
 };
 
 /**
@@ -35,15 +34,18 @@ export const mockUser: AuthUser = {
  * associate). Mutates `mockUser` in place (never reassigned) so the linked
  * state persists across the mock session, same pattern as `profile.update`.
  *
- * Throws the real 409 path's fallback conflict message
- * (`zcashLinkConflictMessage`) if this account already has a linked key —
- * so re-running the flow against a fresh key demoes the conflict
+ * Throws the same friendly conflict message the real 409 path throws
+ * (`auth.zcashAssociate`) if this account is already linked to a DIFFERENT
+ * address — so re-running the flow against a fresh key demoes the conflict
  * state instead of always silently succeeding.
  */
 export function mockAssociateZcash(address: string): AuthUser {
-  if (mockUser.zcash_identity_linked) throw new Error(ZCASH_LINK_CONFLICT_GENERIC);
-  void address;
-  Object.assign(mockUser, { zcash_identity_linked: true, zcashLinked: true });
+  if (mockUser.zcash_identity && mockUser.zcash_identity !== address) {
+    throw new Error(
+      "That Zcash key is already linked — either to a different free2z account, or this account already has a linked Zcash identity. Unlink it there first, or sign with a different key.",
+    );
+  }
+  Object.assign(mockUser, { zcash_identity: address, zcashLinked: true });
   return { ...mockUser };
 }
 
