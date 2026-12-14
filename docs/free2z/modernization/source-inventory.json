@@ -3,7 +3,7 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 993,
+    "django-python": 995,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
