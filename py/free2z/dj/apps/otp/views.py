@@ -1,6 +1,7 @@
 import urllib.parse
 
 from django.contrib.auth import authenticate, login
+from django.contrib.auth.hashers import make_password
 from django.db import transaction
 
 from rest_framework.parsers import JSONParser
@@ -423,7 +424,7 @@ class PasswordTokenLoginView(APIView):
         # username -- so timing does not tell which names exist.
         user = Creator.objects.filter(username__iexact=username).first()
         if user is None:
-            Creator().set_password(password)
+            make_password(password)
             return _password_token_error(
                 "invalid_credentials", "Invalid credentials.",
                 status.HTTP_401_UNAUTHORIZED,
