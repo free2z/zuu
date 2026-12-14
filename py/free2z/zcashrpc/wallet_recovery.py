@@ -1,7 +1,9 @@
 """Bounded explicit enhancement, serialized with sync by the operational lease.
 
 Retry state is application-owned. Each invocation scans one durable keyset page;
-scan exhaustion fails closed while committing its checkpoint for the next run.
+scan exhaustion raises ScanBudgetExceeded after committing its checkpoint for
+the next run. Only the once-per-cycle preflight invokes recovery; credit
+admission never does, so it cannot restart a traversal the preflight advanced.
 No sidecar inventory traversal and no wallet queue writes are performed.
 """
 import fcntl
@@ -31,7 +33,12 @@ SCHEMA = (
 
 
 class ScanBudgetExceeded(ValueError):
-    """Incomplete recovery traversal must never authorize a success heartbeat."""
+    """The traversal stopped at its row budget with its checkpoint committed.
+
+    Incomplete traversal is never reported as completed hydration. The
+    preflight (``wallet_hydration.advance_recovery``) treats it as bounded
+    progress resumed next cycle; credit admission does not run recovery.
+    """
 
 
 def run_recovery_command(args, timeout):

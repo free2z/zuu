@@ -744,6 +744,56 @@ def test_unknown_note_isolated_while_verified_purchase_credits_once(
 
 
 @pytest.mark.django_db
+def test_long_hydrated_history_with_recovery_admits_credit_every_cycle(
+        adapter, wallet_file, tmp_path, creator_factory, mocker, monkeypatch,
+        capsys):
+    """The operational composition: preflight -> credit_creators -> pages.
+
+    More than one recovery page (256 transactions) of fully hydrated history,
+    across successive cycles. Each cycle must admit both credit commands; the
+    verified purchase credits once and the genuinely unknown note is still
+    refused and paged rather than issued.
+    """
+    from zcashrpc.wallet_hydration import main
+
+    buyer = creator_factory(username="longhistory", tuzis=Decimal("0"))
+    purchase = _memo_bytes({"act": "buy_2z", "id": "longhistory"})
+    for i in range(300):
+        wallet_file.add_note(txid_display=f"{i:064x}", pool="orchard",
+                             index=0, zats=1000, memo=b"\xf6" + bytes(511),
+                             spent=i % 2 == 0)
+    wallet_file.add_note(txid_display="b3" * 32, pool="orchard", index=0,
+                         zats=40_000_000, memo=purchase, raw=None)
+    wallet_file.add_note(txid_display="b4" * 32, pool="orchard", index=0,
+                         zats=50_000_000, memo=purchase)
+    state_dir = tmp_path / "recovery-state"
+    state_dir.mkdir(mode=0o700)
+    for key, value in {
+            "WALLET_RECOVERY_BINARY": "wallet-recover",
+            "WALLET_RECOVERY_SERVER": "https://provider.invalid",
+            "WALLET_RECOVERY_NETWORK": "main",
+            "WALLET_RECOVERY_STATE": str(state_dir / "recovery.sqlite")}.items():
+        monkeypatch.setenv(key, value)
+    recovery = mocker.patch("zcashrpc.wallet_recovery.run_recovery_command",
+                            return_value=b"unavailable\n")
+    mocker.patch(f"{_COMMAND}.Client", adapter.Client)
+    mocker.patch(f"{_COMMAND}.current_tuzis_per_zec", return_value=RATE)
+    mocker.patch("dj.apps.g12f.management.commands.credit_pages_unified.Client",
+                 adapter.Client)
+    for _cycle in range(3):
+        assert main() == 0
+        call_command("credit_creators", no_color=True)
+        call_command("credit_pages_unified", no_color=True)
+        output = capsys.readouterr()
+        assert "hydration unavailable" not in output.out + output.err
+        assert "CREDITING BLOCKED" in output.out
+    assert recovery.call_count >= 1
+    buyer.refresh_from_db(fields=["tuzis"])
+    assert buyer.tuzis == Decimal("45000.000")
+    assert list(ZecCreditReceipt.objects.values_list("txid", flat=True)) == ["b4" * 32]
+
+
+@pytest.mark.django_db
 def test_money_in_an_unreadable_pool_blocks_the_heartbeat(
         adapter, wallet_file, creator_factory, mocker, capsys):
     """Held-but-uncreditable money must not look like a healthy quiet cycle.
