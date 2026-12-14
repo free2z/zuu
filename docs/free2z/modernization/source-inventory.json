@@ -3,12 +3,12 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 992,
+    "django-python": 993,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
     "svelte-route-source": 96,
-    "svelte-source": 549,
+    "svelte-source": 551,
     "tests-or-migrations": 547
   },
   "rows": [
@@ -26691,6 +26691,25 @@
       }
     },
     {
+      "path": "ts/svelte/free2z/src/lib/components/stream/HostBroadcastUsage.svelte",
+      "subsystem": "svelte",
+      "kind": "svelte-source",
+      "sha256": "d9109d434c50def534bf80f563df31b5a6af98bfe49a314e35e14582da817fe6",
+      "facts": [
+        {
+          "type": "component-candidate",
+          "name": "HostBroadcastUsage.svelte",
+          "line": 1
+        }
+      ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "ts/svelte/free2z/src/lib/components/stream/HostRecordingControls.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
@@ -31132,6 +31151,19 @@
       }
     },
     {
+      "path": "ts/svelte/free2z/src/lib/utils/broadcast-usage.ts",
+      "subsystem": "svelte",
+      "kind": "svelte-source",
+      "sha256": "616d9c376b8a4a9de9f0aa091cbe76e7f191abe5a02b56a90f495e0ecf0dbd0f",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "ts/svelte/free2z/src/lib/utils/classic-ui.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
@@ -31304,7 +31336,7 @@
       "path": "ts/svelte/free2z/src/lib/utils/format-tuzis.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "39233b1793fc1db3e062b0e4e7f9608133a66ba44f6b6001537dd556c695d42e",
+      "sha256": "c8d4b5180bf1f4568a4fba5410d40458e292adaebb72bcbeb584422f19ae108b",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -32496,7 +32528,7 @@
       "path": "ts/svelte/free2z/src/routes/[username]/dashboard/stream/+page.svelte",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "029d537759683bf6b5a5fd405531e34b454dcf243d5b03c6764e98dee2df0f2b",
+      "sha256": "809951e9a7fbb2a987b2006e4cd3ede73b28507ed2ca6573926ab9793698f71f",
       "facts": [
         {
           "type": "route-file",
