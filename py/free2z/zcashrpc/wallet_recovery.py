@@ -91,8 +91,9 @@ def _candidate_sql(pools):
 
 
 class ScanBudgetExceeded(ValueError):
-    """The traversal stopped at its row budget, or its deadline after a
-    slow-lane command timeout, with its checkpoint committed.
+    """The traversal stopped at its row budget, at its deadline after a
+    slow-lane command timeout, or at its deadline after this pass committed a
+    checkpoint (between pages or candidates), with that checkpoint committed.
 
     Incomplete traversal is never reported as completed hydration. The
     preflight (``wallet_hydration.advance_recovery``) treats it as bounded
@@ -322,10 +323,25 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
             candidates_sql = _candidate_sql(pools)
             attempted = slow_failures = examined = visited = 0
             wrapped = cursor == 0
+            # True once this pass has committed a checkpoint (a page, or a
+            # candidate reserved before its command). Running out of pass time
+            # after that is bounded progress, not a failure (free2z/zuu#1765).
+            progressed = False
+
+            def out_of_time():
+                if not progressed:
+                    raise TimeoutError('recovery deadline exceeded')
+                state.commit()
+                _report_slow_failures(slow_failures)
+                raise ScanBudgetExceeded('recovery deadline reached between pages; checkpoint retained')
+
             while True:
                 started = time.monotonic()
-                if started >= deadline:
-                    raise TimeoutError('recovery deadline exceeded')
+                if started >= deadline or (progressed and deadline - started < PAGE_SECONDS):
+                    # A later page only starts with its full PAGE_SECONDS, so
+                    # a page that still exhausts its own budget is genuinely
+                    # pathological and fails the pass closed below.
+                    out_of_time()
                 # Each page gets a fresh SQL_STEPS opcode budget and at most
                 # PAGE_SECONDS, never past the pass deadline.
                 renew(min(deadline, started + PAGE_SECONDS))
@@ -361,7 +377,7 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
                         raise ScanBudgetExceeded('recovery row budget reached; checkpoint retained')
                     visited += 1
                     if time.monotonic() >= deadline:
-                        raise TimeoutError('recovery deadline exceeded')
+                        out_of_time()
                     validate_files()
                     if (not isinstance(txid, bytes) or len(txid) != 32 or type(identity) is not int
                             or not cursor < identity <= end):
@@ -391,6 +407,7 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
                     cursor = identity
                     if eligible:
                         state.commit()
+                        progressed = True
                         attempted += 1
                         try:
                             run_recovery_command([binary, '--wallet-db', wallet_db, '--server', server,
@@ -409,13 +426,15 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
                 state.execute('UPDATE checkpoint SET cursor=? WHERE id=1', (end,))
                 cursor = end
                 state.commit()
-            _report_slow_failures(slow_failures)
+                progressed = True
             if time.monotonic() >= deadline:
-                raise TimeoutError('recovery deadline exceeded')
+                out_of_time()
             with state:
                 state.execute('UPDATE checkpoint SET cursor=0 WHERE id=1')
+            progressed = True
             if time.monotonic() >= deadline:
-                raise TimeoutError('recovery deadline exceeded')
+                out_of_time()
+            _report_slow_failures(slow_failures)
             return attempted
 
 

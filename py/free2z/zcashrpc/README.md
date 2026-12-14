@@ -33,12 +33,16 @@ heartbeat, when any of these happens:
 - the audit exhausts its SQL or time budget
 - recovery state is invalid
 - a recovery command fails or times out during a txid's fast lane
-- the recovery pass deadline runs out for any reason other than a slow-lane timeout
+- the recovery pass deadline runs out before the pass commits any checkpoint
+- one recovery page query exhausts its own SQL or time budget
 
-A pass that stops at its row budget is progress, not a failure. It saves its
-checkpoint and prints `wallet recovery advanced one bounded page`, and the cycle
-credits normally. It never prints `full transaction hydration verified`. The
-next cycle resumes from the checkpoint.
+A pass that stops at its row budget is progress, not a failure. So is a pass
+whose deadline runs out after it committed a checkpoint, between pages or
+between transactions. A later page only starts when a full page time budget
+(`PAGE_SECONDS`) remains. Either way the pass saves its checkpoint and prints
+`wallet recovery advanced one bounded page`, and the cycle credits normally.
+It never prints `full transaction hydration verified`. The next cycle resumes
+from the checkpoint.
 
 ## Recovery (opt-in)
 

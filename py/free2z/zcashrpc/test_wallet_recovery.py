@@ -566,3 +566,86 @@ class UnknownNoteCandidateTests(unittest.TestCase):
                 self.assertRaises(sqlite3.OperationalError):
             recover(self.wallet, **self.config, now=0)
         command.assert_not_called()
+
+    def _cursor(self):
+        with sqlite3.connect(self.config['state_path']) as state:
+            return state.execute('SELECT cursor FROM checkpoint').fetchone()[0]
+
+    def test_deadline_between_pages_is_bounded_progress_and_resumes(self):
+        # A cold cache can spend the pass deadline mid-history. Once a page's
+        # checkpoint is committed that is progress (free2z/zuu#1765), so
+        # verified payments keep crediting; the next pass resumes there.
+        from zcashrpc import wallet_recovery
+        from zcashrpc.wallet_recovery import ScanBudgetExceeded
+        for i in range(1, 11):
+            self._add(i, 1, memo=None if i == 8 else b'\xf6')
+        pages = []
+
+        def bounded_sql(conn, deadline):
+            return lambda page_deadline: pages.append(page_deadline)
+
+        def monotonic():
+            # Two pages run at t=0; the third would start with less than a
+            # full PAGE_SECONDS left before the 20 s pass deadline.
+            return 0 if len(pages) < 2 else wallet_recovery.COMMAND_SECONDS - 1
+
+        with patch.object(wallet_recovery, 'SCAN_PAGE_ROWS', 3), \
+                patch.object(wallet_recovery, 'bounded_sql', bounded_sql), \
+                patch.object(wallet_recovery.time, 'monotonic', monotonic), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command',
+                      return_value=b'unavailable\n') as command, \
+                self.assertRaisesRegex(ScanBudgetExceeded, 'checkpoint retained'):
+            recover(self.wallet, **self.config, now=0)
+        command.assert_not_called()
+        self.assertEqual(len(pages), 2)
+        self.assertEqual(self._cursor(), 6)
+        with patch.object(wallet_recovery, 'SCAN_PAGE_ROWS', 3), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command',
+                      return_value=b'unavailable\n') as command:
+            self.assertEqual(recover(self.wallet, **self.config, now=0), 1)
+        self.assertEqual(self._looked_up(command), [8])
+        self.assertEqual(self._cursor(), 0)
+        # Through the preflight the same stop credits normally (exit 0).
+        Path(self.config['state_path']).unlink()
+        pages.clear()
+        env = dict(WALLET_DB=self.wallet, WALLET_RECOVERY_BINARY='wallet-recover',
+                   WALLET_RECOVERY_SERVER=self.config['server'], WALLET_RECOVERY_NETWORK='main',
+                   WALLET_RECOVERY_STATE=self.config['state_path'])
+        err = io.StringIO()
+        with patch.dict(os.environ, env), patch.object(wallet_recovery, 'SCAN_PAGE_ROWS', 3), \
+                patch.object(wallet_recovery, 'bounded_sql', bounded_sql), \
+                patch.object(wallet_recovery.time, 'monotonic', monotonic), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n'), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(), 0)
+        self.assertIn('checkpoint retained', err.getvalue())
+        self.assertEqual(self._cursor(), 6)
+
+    def test_page_exceeding_its_own_budget_after_progress_fails_closed(self):
+        # A later page always starts with its full PAGE_SECONDS, so one that
+        # still cannot finish is pathological: fail closed, keep the
+        # checkpoint of the pages before it.
+        from zcashrpc import wallet_hydration, wallet_recovery
+        self._add(1, 3 * wallet_recovery.SCAN_PAGE_ROWS)
+        real_bounded_sql = wallet_hydration.bounded_sql
+        clock = [0]
+        renewals = []
+
+        def bounded_sql(conn, deadline):
+            renew = real_bounded_sql(conn, deadline)
+
+            def slow_second_page(page_deadline):
+                renew(page_deadline)
+                renewals.append(page_deadline)
+                if len(renewals) == 2:
+                    clock[0] += wallet_hydration.PAGE_SECONDS + 1  # stall inside page 2
+            return slow_second_page
+
+        with patch.object(wallet_recovery, 'bounded_sql', bounded_sql), \
+                patch.object(wallet_recovery.time, 'monotonic', lambda: clock[0]), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command') as command, \
+                self.assertRaisesRegex(sqlite3.OperationalError, 'interrupt'):
+            recover(self.wallet, **self.config, now=0)
+        command.assert_not_called()
+        self.assertEqual(len(renewals), 2)
+        self.assertEqual(self._cursor(), wallet_recovery.SCAN_PAGE_ROWS)
