@@ -3,13 +3,13 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 992,
+    "django-python": 995,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
     "svelte-route-source": 96,
     "svelte-source": 549,
-    "tests-or-migrations": 547
+    "tests-or-migrations": 549
   },
   "rows": [
     {
@@ -5558,7 +5558,7 @@
       "path": "py/free2z/dj/apps/g12f/models/zpage.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "14afc53302534b84cff468880f9338a282cd96389d2b7d142caaed163b5fa944",
+      "sha256": "7e4a5a59e08a0115852eea5f6aad7b8a5f085533794f9632fae473fab70265a3",
       "facts": [
         {
           "type": "declaration",
@@ -5568,17 +5568,17 @@
         {
           "type": "declaration",
           "name": "ZPageTranslation",
-          "line": 825
+          "line": 877
         },
         {
           "type": "declaration",
           "name": "ZPageVariant",
-          "line": 868
+          "line": 920
         },
         {
           "type": "declaration",
           "name": "ZPageMutationActor",
-          "line": 973
+          "line": 1025
         }
       ],
       "triage": {
@@ -5654,6 +5654,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/g12f/preview_image.py",
+      "subsystem": "g12f",
+      "kind": "django-python",
+      "sha256": "b71756f09117e1151828297d5983787e6f181629f9625958f20c84bc96cc575a",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/g12f/publication.py",
       "subsystem": "g12f",
       "kind": "django-python",
@@ -5709,7 +5722,7 @@
       "path": "py/free2z/dj/apps/g12f/serializers/series.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "a42f2ae37d007fe66409c94b2c9eb28c3c558593838b9c0040aabd511fedb7b3",
+      "sha256": "391f69fb2c63c771c66817d807764ccc58a28eec1623aeeb922762623cb4fc09",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -5761,7 +5774,7 @@
       "path": "py/free2z/dj/apps/g12f/serializers/zpage.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "d15653ec12ba4c2678c77f13062e48e892d77569021c57870e8f9242dbc988e2",
+      "sha256": "d3021169cfc1dbbed10339af32e70383cacb823a7298d083cf406a9a5ce0a64c",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -7308,6 +7321,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/g12f/test_zpage_preview_image.py",
+      "subsystem": "g12f",
+      "kind": "django-python",
+      "sha256": "3499a164acac3b8c595ffb9da1dc3767183231246250f121967a97079883d866",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/g12f/test_zpage_second_page_needs_2z.py",
       "subsystem": "g12f",
       "kind": "django-python",
@@ -7957,7 +7983,7 @@
       "path": "py/free2z/dj/apps/g12f/views/zpage.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "8a43996efa2bbc4f889a0ef599fba7e5235409ee0a4a969d847d7ef176b47bcc",
+      "sha256": "4094a003025726d2485fb3452a7c517bae5fa41494a633c24b8439f0676bcef6",
       "facts": [
         {
           "type": "declaration",
@@ -23509,7 +23535,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "4499916ea854a7e968c691fbfadfaf391551bd049739f6008ee5fc30a3ed76eb",
+      "sha256": "e70c978d0b91105985717971e5405abf775010de61a83e64faf9a9bab22a0575",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -24639,7 +24665,7 @@
       "path": "ts/svelte/free2z/src/lib/components/RelatedZpageCard.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "73a4414a918e64733b8131b4837960b1d3c4cde6030c654723d685c89e41fff3",
+      "sha256": "0e06ad0f9abd5e9d95dcf444fbd58b94a51eea96d51fa479603b3f7281a5c393",
       "facts": [
         {
           "type": "component-candidate",
@@ -24905,7 +24931,7 @@
       "path": "ts/svelte/free2z/src/lib/components/ZpageCard.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "ead967f72576cc3b8c7121dc8e2b6afc2758919decbb13c99fe546fe2d07a63c",
+      "sha256": "af71c4f11b0812a1af099be83befe7e29adaeca9261fb5bf9de82626f48c1a06",
       "facts": [
         {
           "type": "component-candidate",
@@ -31044,7 +31070,7 @@
       "path": "ts/svelte/free2z/src/lib/types/zpage.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "99a47c9d0209fc6fb84f7d0d712d3654e971db2c1fabed9d47696c7a40606f28",
+      "sha256": "4c6104582d6d85916a210fcc88d1dd6a6e4fa39563cbdab3ebd3cbcd9138da85",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -32059,7 +32085,7 @@
       "path": "ts/svelte/free2z/src/routes/+page.svelte",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "0fbd5830e6468cdf3d03053e7f3c92464c2eca2082ba3500478b6d1f325f8016",
+      "sha256": "038da3727c9c826e363d0163481d4b3bd51f44c0d2f9725b2b1a25746474c59c",
       "facts": [
         {
           "type": "route-file",
@@ -33313,7 +33339,7 @@
       "path": "ts/svelte/free2z/src/routes/og/zpage/[id].png/+server.ts",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "ba8432e6baebc6abe66c7db5b0b742a8ec6ce89e894ddc13af8795064d244bd6",
+      "sha256": "44550aad2b9e526d0e08fe20b75509c523db0baa96e76fcd6419412467d0e8ea",
       "facts": [
         {
           "type": "route-file",

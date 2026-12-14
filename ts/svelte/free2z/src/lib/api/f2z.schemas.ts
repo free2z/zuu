@@ -3901,6 +3901,8 @@ export interface ZPageList {
   /** @nullable */
   readonly publish_at: string | null;
   featured_image: FeaturedImage;
+  /** The image to show for this page in a card, list or social preview: `featured_image` when the creator set one, otherwise the first image in the article body that is the creator's own PUBLIC upload, otherwise `null` (render the default card image). Never a third-party URL, and never derived from the body of a subscriber-only page. Read-only; editors must keep round-tripping `featured_image`, not this. */
+  readonly preview_image: FeaturedImage | null;
   /**
      * Description for meta tag, AI if blank
      * @maxLength 255
@@ -6311,6 +6313,8 @@ export interface ZPageDetail {
   is_subscriber_only?: boolean;
   readonly total_raised: number;
   featured_image: FeaturedImage;
+  /** The image to show for this page in a card, list or social preview: `featured_image` when the creator set one, otherwise the first image in the article body that is the creator's own PUBLIC upload, otherwise `null` (render the default card image). Never a third-party URL, and never derived from the body of a subscriber-only page. Read-only; editors must keep round-tripping `featured_image`, not this. */
+  readonly preview_image: FeaturedImage | null;
   /**
      * Description for meta tag, AI if blank
      * @maxLength 255

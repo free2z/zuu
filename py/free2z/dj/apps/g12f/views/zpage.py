@@ -1813,11 +1813,12 @@ class zPageView(
                 q = q.order_by('-publication_order', '-id')
 
             q = q.select_related(
-                "creator", "featured_image"
+                "creator", "featured_image", "body_image"
             ).prefetch_related(
                 'tags', 'featured_image__webp',
                 'creator__avatar_image__webp',
                 'featured_image__variants',
+                'body_image__webp', 'body_image__variants',
                 'creator__avatar_image__variants',
                 localized_list_translation_prefetch(
                     viewer_id=(
@@ -1845,7 +1846,7 @@ class zPageView(
             # ).values(
                 'id', 'free2zaddr', 'vanity', 'p2paddr', 'title', 'category',
                 'is_published', 'is_subscriber_only', 'publish_at',
-                'featured_image',
+                'featured_image', 'body_image',
                 'description', 'source_language',
                 # Serialized by zPageListSerializer §3.2. Deferring
                 # a field the serializer reads is an N+1 disguised as a
@@ -1947,20 +1948,22 @@ class zPageView(
                 raise exceptions.NotAuthenticated
             if include_drafts:
                 return zPage.objects.filter(creator=user).select_related(
-                    "creator", "featured_image"
+                    "creator", "featured_image", "body_image"
                 ).prefetch_related(
                     translation_prefetch, "tags", "featured_image__webp",
                     "featured_image__variants", "creator__avatar_image__webp",
+                    "body_image__webp", "body_image__variants",
                     "creator__avatar_image__variants",
                     variant_prefetch,
                 )
             if user.is_anonymous:
                 return zPage.objects.filter(
                     published & Q(is_subscriber_only=False)).select_related(
-                        "creator", "featured_image"
+                        "creator", "featured_image", "body_image"
                     ).prefetch_related(
                         translation_prefetch, "tags", "featured_image__webp",
                         "featured_image__variants", "creator__avatar_image__webp",
+                        "body_image__webp", "body_image__variants",
                         "creator__avatar_image__variants",
                         variant_prefetch,
                     )
@@ -1993,9 +1996,12 @@ class zPageView(
                 ) | Q(creator=user)
                 return zPage.objects.filter(
                     public_visibility
-                ).select_related("creator", "featured_image").prefetch_related(
+                ).select_related(
+                    "creator", "featured_image", "body_image",
+                ).prefetch_related(
                     translation_prefetch, "tags", "featured_image__webp",
                     "featured_image__variants", "creator__avatar_image__webp",
+                    "body_image__webp", "body_image__variants",
                     "creator__avatar_image__variants",
                     variant_prefetch,
                 )
@@ -2228,11 +2234,12 @@ class zPageView(
         # Same select/prefetch/annotate treatment as the list action so
         # zPageListSerializer stays cheap and serves truncated content.
         return q.select_related(
-            "creator", "featured_image"
+            "creator", "featured_image", "body_image"
         ).prefetch_related(
             'tags', 'featured_image__webp',
             'creator__avatar_image__webp',
             'featured_image__variants',
+            'body_image__webp', 'body_image__variants',
             'creator__avatar_image__variants',
             localized_list_translation_prefetch(viewer_id=None),
             *feed_variant_prefetch(source_length=255, viewer_id=None),
