@@ -65,6 +65,12 @@ on:
     # Mondays 07:00 UTC — upstream-canary only (see job `if:` guards).
     - cron: '0 7 * * 1'
 
+# Least privilege for every job. Without this block each job inherits the
+# repository's default workflow permission, a live setting the workflow file
+# cannot see. The `rust` job adds `packages: read` for its CI container.
+permissions:
+  contents: read
+
 concurrency:
   group: zuuallet-${{ github.ref }}
   cancel-in-progress: true
