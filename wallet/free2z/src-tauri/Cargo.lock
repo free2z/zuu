@@ -1046,6 +1046,7 @@ name = "free2z"
 version = "0.1.0"
 dependencies = [
  "f2z-diagnostics",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tauri",
