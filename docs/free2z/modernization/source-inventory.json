@@ -12306,37 +12306,37 @@
       "path": "py/free2z/dj/apps/otp/views.py",
       "subsystem": "otp",
       "kind": "django-python",
-      "sha256": "58e7d74e9d5ecdbb16ca7147d71fa701abe146d61f74b2698fca9d8b95f62107",
+      "sha256": "23ee58e50cf62743e6db0674fe3afdc0b42d6e79a7f0b83e9d54eae5c86a70c4",
       "facts": [
         {
           "type": "declaration",
           "name": "SetupOTPView",
-          "line": 85
+          "line": 86
         },
         {
           "type": "declaration",
           "name": "RetrieveOTPStatusView",
-          "line": 133
+          "line": 134
         },
         {
           "type": "declaration",
           "name": "EnableOTPView",
-          "line": 144
+          "line": 145
         },
         {
           "type": "declaration",
           "name": "DisableOTPView",
-          "line": 183
+          "line": 184
         },
         {
           "type": "declaration",
           "name": "LoginWithOTPView",
-          "line": 264
+          "line": 265
         },
         {
           "type": "declaration",
           "name": "PasswordTokenLoginView",
-          "line": 370
+          "line": 371
         }
       ],
       "triage": {
