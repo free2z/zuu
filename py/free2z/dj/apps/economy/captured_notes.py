@@ -240,8 +240,13 @@ def record_note_observation(*, note_id, confirmations, evidence):
 
 def _notice_target(note):
     from dj.apps.tuzis.models import ZecCreditReceipt
+    from dj.apps.tuzis.zec import refunded_note_disposition
     if note.amount_zatoshi <= 0 or note.dispositions.filter(
             kind__in=['issued', 'legacy_issued', 'revoked']).exists():
+        return None
+    # Refunded is terminal: the payer has their ZEC back, so a memo that
+    # hydrates afterwards must not announce 2Z that will never be issued.
+    if refunded_note_disposition(note.txid, note.pool, note.output_index) is not None:
         return None
     if note.dispositions.filter(kind='pending_resolution',
             evidence__reason__in=['receiver_scope_unconfigured', 'inactive_funding_actor']).exists():
@@ -419,6 +424,21 @@ def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False
             f'captured-note:{note.pk}',bool(prior),'note_revoked',prior.receipt if prior else None)
     if prior:
         return CapturedFundingResult('issued', None, True, '', prior.receipt)
+    from dj.apps.tuzis.models import ZecCreditReceipt,ZecMemoDisposition
+    from dj.apps.tuzis.zec import refunded_note_disposition, take_note_disposition_lock
+    # Serialize with dispose_zec_memo for this note: a refund recorded before
+    # this point is seen below; one attempted after it sees our issuance or
+    # funding reservation. Lock order: note row, then this advisory lock.
+    take_note_disposition_lock(note.txid,note.pool,note.output_index)
+    # A refund is terminal and checked before every hold, brake or retained
+    # claim, so a refunded note never lands in pending_resolution, where a
+    # later manual resolution could pay it as well.
+    refunded=refunded_note_disposition(note.txid,note.pool,note.output_index)
+    if refunded is not None:
+        ZecNoteDisposition.objects.get_or_create(event_key=f'operator-disposition:{note.pk}:{refunded.pk}',defaults={
+            'note':note,'kind':'observed','evidence':{'source_reference':f'zec-memo-disposition:{refunded.pk}',
+                'decision':refunded.decision}})
+        return CapturedFundingResult('resolved_observation',None,False,'existing_memo_disposition')
     # These durable buyer/note-specific holds survive producer rollback and
     # account reactivation. They never erase an exact existing issuance or
     # revocation, and cannot be released merely by replaying the wallet note.
@@ -438,12 +458,7 @@ def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False
             'note': note, 'kind': 'ignored_zero', 'evidence': evidence})
         return CapturedFundingResult('ignored_zero', None, False, 'zero_value_note')
     creator = purchase_target(note)
-    from dj.apps.tuzis.models import ZecCreditReceipt,ZecMemoDisposition
-    from dj.apps.tuzis.zec import take_note_disposition_lock
     from dj.apps.g12f.models.transaction import Transaction
-    # Serialize with dispose_zec_memo for this note: a refund recorded before
-    # this point is seen below; one attempted after it sees our issuance.
-    take_note_disposition_lock(note.txid,note.pool,note.output_index)
     disposition=ZecMemoDisposition.objects.filter(txid=note.txid.lower(),pool=note.pool.lower(),output_index=note.output_index,decision__isnull=False).first()
     from django.db.models import Q
     legacy=(ZecCreditReceipt.objects.filter(txid=note.txid).filter(Q(backfilled=True)|Q(pool='')).exists()

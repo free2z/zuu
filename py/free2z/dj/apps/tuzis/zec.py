@@ -155,21 +155,27 @@ class RefundedZecNote(Exception):
         super().__init__(f"note {disposition} was refunded; it is never issued")
 
 
-def take_note_disposition_lock(txid: str, pool: str, output_index: int) -> None:
-    """Serialize a refund decision with 2Z issuance for ONE note identity.
+def take_note_disposition_lock(txid: str, pool: str = "",
+                               output_index: int | None = None) -> None:
+    """Serialize a refund decision with 2Z issuance and page funding.
 
     Both writers take this transaction-scoped advisory lock before they look at
     the other's state: the disposition writer before checking for an issuance,
-    and every issuance path before checking for a refund and creating its
-    receipt in the same transaction. Whichever commits first is therefore
-    always visible to the second, so a note can end up refunded or issued but
-    never both. The key is the canonical (lower-case) disposition identity, the
-    same one ``ZecMemoDisposition`` rows are stored under. Must be called
-    inside ``transaction.atomic()``; released at commit/rollback.
+    and every issuance or page-funding path before checking for a refund and
+    writing its record in the same transaction. Whichever commits first is
+    therefore always visible to the second, so a note can end up refunded or
+    issued but never both. Must be called inside ``transaction.atomic()``;
+    released at commit/rollback.
+
+    The lock is scoped to the whole transaction (canonical lower-case txid),
+    not one output: a pool-less legacy issuance and page funding (whose
+    ``g12f.Transaction`` row is keyed on the bare txid) cannot name the exact
+    note, and must still serialize with a refund of any output of that
+    transaction. ``pool``/``output_index`` are accepted for call-site clarity.
     """
     if connection.vendor != "postgresql":
         return
-    key = f"zec-note-disposition:{str(txid).lower()}:{str(pool).lower()}:{int(output_index)}"
+    key = f"zec-note-disposition:{str(txid).lower()}"
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [key])
@@ -188,6 +194,26 @@ def refunded_note_disposition(txid: str, pool: str, output_index: int):
     ).first()
 
 
+def refunded_transaction_disposition(txid: str):
+    """Any ``refunded`` disposition for any output of this transaction.
+
+    For callers that cannot name the exact note (a pool-less wallet report):
+    a refund anywhere in the transaction makes the note ambiguous.
+    """
+    return ZecMemoDisposition.objects.filter(
+        txid=str(txid).lower(), decision=ZecMemoDisposition.REFUNDED,
+    ).first()
+
+
+class AmbiguousRefundedNote(ValueError):
+    """A pool-less note in a transaction with a refunded output.
+
+    The note cannot be matched to (or distinguished from) the refunded one, so
+    it is neither issued nor silently skipped: callers page, and a human
+    decides.
+    """
+
+
 def _note_has_issuance(txid: str, pool: str, output_index: int) -> bool:
     """Whether 2Z issuance (or a legacy claim of it) exists for this note.
 
@@ -201,6 +227,8 @@ def _note_has_issuance(txid: str, pool: str, output_index: int) -> bool:
     from dj.apps.economy.models import ZecNoteDisposition
     from dj.apps.g12f.models.transaction import Transaction
 
+    from dj.apps.economy.models import CapturedZecNote, FundingReservation
+
     receipts = ZecCreditReceipt.objects.filter(txid__iexact=txid)
     if receipts.filter(
             Q(pool__iexact=pool, output_index=output_index)
@@ -209,10 +237,23 @@ def _note_has_issuance(txid: str, pool: str, output_index: int) -> bool:
     if not receipts.exists() and Transaction.objects.filter(
             txid__iexact=txid, action="buy_2z").exists():
         return True
+    # Page funding: credit_pages_unified records it on the txid-keyed
+    # Transaction row, so a funded page cannot also be refunded.
+    if Transaction.objects.filter(
+            txid__iexact=txid, zpage__isnull=False).exists():
+        return True
+    notes = CapturedZecNote.objects.filter(
+        txid__iexact=txid, pool__iexact=pool, output_index=output_index)
+    # A live-ZEC funding reservation that was not released is issuance in
+    # flight or awaiting operator resolution; a refund recorded beside it
+    # would let that resolution pay the payer a second time.
+    if FundingReservation.objects.filter(
+            idempotency_key__in=[f"live-zec:{pk}" for pk in
+                                 notes.values_list("pk", flat=True)],
+    ).exclude(state="released").exists():
+        return True
     return ZecNoteDisposition.objects.filter(
-        note__txid__iexact=txid, note__pool__iexact=pool,
-        note__output_index=output_index,
-        kind__in=["issued", "legacy_issued"]).exists()
+        note__in=notes, kind__in=["issued", "legacy_issued"]).exists()
 
 
 def _strict_alias(tx, keys, label):
@@ -720,6 +761,12 @@ def notify_pending_note(*, creator, txid: str, output_index: int,
     """
     from dj.apps.events.dispatch import create_durable_event
 
+    # A refunded note is never coming: telling the payer "2Z on the way"
+    # after their ZEC was sent back is wrong. A pool-less report cannot be
+    # matched exactly, so any refund in its transaction suppresses it.
+    if (refunded_note_disposition(txid, pool, output_index)
+            if str(pool).strip() else refunded_transaction_disposition(txid)):
+        return None
     amount_zec = Decimal(amount_zec)
     expected = (ledger.to_tuzis(Decimal(tuzis_per_zec) * amount_zec)
                 if tuzis_per_zec is not None else None)
@@ -1002,6 +1049,16 @@ def credit_zec_purchase(
         # and in the same transaction that creates the receipt, so a refund
         # and an issuance of one note serialize (see take_note_disposition_lock).
         take_note_disposition_lock(txid, pool, output_index)
+        if not str(pool).strip():
+            # A pool-less report cannot be matched exactly against a refund,
+            # which is always recorded for a pooled note. Refuse rather than
+            # guess whenever any output of the transaction was refunded.
+            ambiguous = refunded_transaction_disposition(txid)
+            if ambiguous is not None:
+                raise AmbiguousRefundedNote(
+                    f"pool-less note {txid}:{output_index} belongs to a "
+                    f"transaction with a refunded output (disposition "
+                    f"{ambiguous.pk}); resolve by hand")
         refunded = refunded_note_disposition(txid, pool, output_index)
         if refunded is not None:
             raise RefundedZecNote(refunded)
