@@ -82,8 +82,9 @@ def advance_recovery(wallet_db) -> bool:
 
     Returns ``False`` when the traversal stopped at its row budget with its
     checkpoint committed: that is progress, resumed by the next cycle, not a
-    failure. Every other recovery error (deadline, command failure, schema,
-    state) still propagates and fails the preflight closed.
+    failure. Every other recovery error (deadline, fast-lane command failure,
+    schema, state) still propagates and fails the preflight closed; slow-lane
+    command failures are recorded per txid inside the pass (wallet_recovery).
 
     Only the per-cycle preflight (``main``) may call this. Credit admission
     (``verify_wallet``) never advances or restarts the traversal: when it did,
