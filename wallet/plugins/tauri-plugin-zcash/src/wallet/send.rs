@@ -3267,7 +3267,7 @@ mod tests {
             state.add_empty_blocks(1);
         }
         let account_id = state.get_account().id();
-        let (proposal, review) = propose_fixed_production_route(
+        let (sapling_proposal, sapling_review) = propose_fixed_production_route(
             state.wallet_mut(),
             &network,
             account_id,
@@ -3277,12 +3277,12 @@ mod tests {
             "zip219-test-network",
         )
         .expect("a Sapling-funded Sapling payment satisfies ZIP 219");
-        let step = &proposal.steps().head;
+        let step = &sapling_proposal.steps().head;
         assert!(step.output_in_pool(PoolType::SAPLING));
         assert!(step.input_in_pool(PoolType::SAPLING));
         assert!(!step.input_in_pool(PoolType::ORCHARD));
         assert!(!step.input_in_pool(PoolType::IRONWOOD));
-        assert_eq!(review.payments[0].amount, 10_000);
+        assert_eq!(sapling_review.payments[0].amount, 10_000);
     }
 
     #[test]
