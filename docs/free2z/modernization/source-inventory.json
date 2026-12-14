@@ -4730,7 +4730,7 @@
       "path": "py/free2z/dj/apps/g12f/account_deletion.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "50863af67eef1e7481df56424483906a0c1d81f732519b9ec1485b1564f6b979",
+      "sha256": "ec1334ade3d9115c787c70abf28501826a11f2301700ed6e793bfd185b27f192",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -5935,7 +5935,7 @@
       "path": "py/free2z/dj/apps/g12f/test_account_deletion_grace.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "31f40b7958da6efc9ecfd81d79c332d11f2df362840b6bb79685865cad31b61c",
+      "sha256": "9b01ec775a66e14af18e9a7f0f6f08108947215d966f70741bb71183a67dc720",
       "facts": [],
       "triage": {
         "owner": "free2z",
