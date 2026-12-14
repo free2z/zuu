@@ -12,6 +12,18 @@ from dj.apps.pricing.service import refresh_snapshot, PricingUnavailable
 class Command(BaseCommand):
     help = "Fetch ZEC/USD from exchanges and store a ZecPriceSnapshot."
 
+    # Skip Django's system checks (tuzi#3008). They are not free here: the
+    # URL checks import the whole urlconf -- every view in the project -- and
+    # in prod that roughly doubles this command's boot. The CronJob runs at a
+    # 250m CPU limit with a 45s activeDeadlineSeconds, and a run spends about
+    # 8 CPU-seconds booting against about 3 seconds of exchange polling; the
+    # checks alone took a median ~20s of wall time, pushing p90 completion to
+    # ~43s and failing a few percent of ticks with DeadlineExceeded (some
+    # after the price was already saved). Nothing they verify (web/security
+    # configuration) is something this job depends on, and the web
+    # deployment still runs them.
+    requires_system_checks = []
+
     def handle(self, *args, **options):
         try:
             snapshot = refresh_snapshot()
