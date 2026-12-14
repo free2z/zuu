@@ -1082,6 +1082,10 @@ ANON_SCOPE_INVENTORY = {
     # -- brute: its own per-second pacer, predates the split --------------
     # UserRateThrottle subclass, so it IS IP-keyed for anonymous callers.
     "dj.apps.otp.views.LoginWithOTPView": {"brute"},
+    # The native password-to-Knox login (#369): somebody signing in, so the
+    # shared sign-in bucket, plus the same per-second brake as the other
+    # captcha-free password route above.
+    "dj.apps.otp.views.PasswordTokenLoginView": {"anon-login", "brute"},
 
     # -- anon-default: the SSR pod fetches them, so ONLY the global default --
     # Every signed-out page view of free2z.cash reaches these from one pod IP,
