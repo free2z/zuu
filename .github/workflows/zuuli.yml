@@ -1756,25 +1756,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21.0.12'
-          # Restores ~/.gradle caches and wrapper so the synthetic plugin builds
-          # do not re-download AGP and Kotlin from Maven Central on every run.
-          # Keyed on exactly the inputs that choose those dependencies.
+          # Restore (never write) the Gradle user home that main's ZUULI
+          # packaging smoke saves under the same default key: it already holds
+          # AGP, Kotlin and AndroidX, so the synthetic plugin builds below only
+          # reach Maven Central for the few artifacts it lacks. Read-only so
+          # this faster job can never claim that key with a smaller cache.
+          # check-actions-cache-footprint.mjs protects the entry from eviction.
           cache: gradle
-          cache-dependency-path: |
-            scripts/check-f2z-sdk-mobile.py
-            wallet/plugins/tauri-plugin-notify/tests/check-mobile.py
-            wallet/zuuli/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
-            wallet/plugins/tauri-plugin-f2z/android/build.gradle.kts
-            wallet/plugins/tauri-plugin-notify/android/build.gradle.kts
-            wallet/plugins/tauri-plugin-f2z/Cargo.lock
-            wallet/plugins/tauri-plugin-notify/Cargo.lock
+          cache-read-only: true
       - name: Remove distrusted Java CA roots
         if: matrix.platform == 'android'
         run: sudo "$JAVA_HOME/bin/java" "$GITHUB_WORKSPACE/.github/scripts/RemoveDistrustedRoots.java" "$JAVA_HOME/lib/security/cacerts"
       # Maven Central answers bursts from shared runner IPs with HTTP 429.
       # Gradle 8.14 already retries 429/5xx, but only 3 attempts 1s and 2s
-      # apart, then disables the repository for the rest of the build. These
-      # are Gradle's own retry knobs (8 attempts, ~2 min total backoff); they
+      # apart, then disables the repository for the rest of the build, and a
+      # throttled runner IP stays throttled for minutes. These are Gradle's
+      # own retry knobs (10 attempts, doubling from 1s, ~8.5 min total); they
       # change no resolved artifact and add no mirror. User-home properties
       # reach buildSrc and every nested build, unlike GRADLE_OPTS.
       - name: Retry throttled Gradle dependency downloads with backoff
@@ -1784,9 +1781,9 @@ jobs:
           set -euo pipefail
           mkdir -p "$HOME/.gradle"
           cat >> "$HOME/.gradle/gradle.properties" <<'EOF'
-          systemProp.org.gradle.internal.repository.max.tentatives=8
+          systemProp.org.gradle.internal.repository.max.tentatives=10
           systemProp.org.gradle.internal.repository.initial.backoff=1000
-          systemProp.org.gradle.internal.network.retry.max.attempts=8
+          systemProp.org.gradle.internal.network.retry.max.attempts=10
           systemProp.org.gradle.internal.network.retry.initial.backOff=1000
           EOF
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

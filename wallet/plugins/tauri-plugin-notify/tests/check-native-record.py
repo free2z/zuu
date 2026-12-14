@@ -6,15 +6,15 @@ def fetch(url,path):
     # transient failures instead of failing the gate. The digest check below
     # still decides whether the bytes are acceptable.
     part=path.with_name(path.name+'.part')
-    for attempt in range(8):
+    for attempt in range(14):
         try:
             urllib.request.urlretrieve(url,part);part.replace(path);return
         except urllib.error.HTTPError as error:
-            if error.code not in (408,429) and error.code<500 or attempt==7: raise
+            if error.code not in (408,429) and error.code<500 or attempt==13: raise
             delay=error.headers.get('Retry-After','')
             delay=int(delay) if delay.isdigit() else 2**attempt
         except (urllib.error.URLError,TimeoutError,ConnectionError):
-            if attempt==7: raise
+            if attempt==13: raise
             delay=2**attempt
         print(f'retrying {url} in {min(delay,60)}s',flush=True);time.sleep(min(delay,60))
 root=pathlib.Path(__file__).resolve().parents[1]
