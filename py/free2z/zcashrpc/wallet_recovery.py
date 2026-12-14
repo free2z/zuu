@@ -5,6 +5,12 @@ scan exhaustion raises ScanBudgetExceeded after committing its checkpoint for
 the next run. Only the once-per-cycle preflight invokes recovery; credit
 admission never does, so it cannot restart a traversal the preflight advanced.
 No sidecar inventory traversal and no wallet queue writes are performed.
+
+A provider NotFound or transport failure is transient, so it never ends
+recovery for a note: after FAST_ATTEMPTS short-cooldown tries, the note moves to
+an exponential slow lane capped at one lookup per MAX_COOLDOWN. Each invocation
+remains bounded (SCAN_ROWS, BATCH, COMMAND_SECONDS) and the note stays blocked
+and visible until its full transaction data is stored.
 """
 import fcntl
 import os
@@ -19,9 +25,12 @@ from pathlib import Path
 
 from zcashrpc.wallet_hydration import bounded_sql, received_pools
 
-MAX_ATTEMPTS = 3
+FAST_ATTEMPTS = 3
 BATCH = 5
 COOLDOWN = 300
+SLOW_COOLDOWN = 3600
+MAX_COOLDOWN = 86400
+ATTEMPT_LIMIT = 2 ** 31 - 1
 SCAN_ROWS = 256
 OUTPUT_BYTES = 1024
 COMMAND_SECONDS = 20
@@ -30,6 +39,13 @@ SCHEMA = (
     'CREATE TABLE recovery (txid BLOB PRIMARY KEY, attempts INTEGER NOT NULL, next_at INTEGER NOT NULL)',
     'CREATE TABLE checkpoint (id INTEGER PRIMARY KEY CHECK(id=1), cursor INTEGER NOT NULL, network TEXT NOT NULL, wallet_dev INTEGER NOT NULL, wallet_ino INTEGER NOT NULL)',
 )
+
+
+def retry_delay(attempts):
+    """Cooldown after the ``attempts``-th reservation (1-based) for a txid."""
+    if attempts < FAST_ATTEMPTS:
+        return COOLDOWN
+    return min(SLOW_COOLDOWN << min(attempts - FAST_ATTEMPTS, 8), MAX_COOLDOWN)
 
 
 class ScanBudgetExceeded(ValueError):
@@ -291,13 +307,17 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
                         raise ValueError('invalid recovery height')
                     retry = state.execute('SELECT attempts,next_at FROM recovery WHERE txid=?', (txid,)).fetchone()
                     attempts, next_at = retry if retry is not None else (0, 0)
-                    if type(attempts) is not int or not 0 <= attempts <= MAX_ATTEMPTS or type(next_at) is not int or next_at < 0:
+                    if type(attempts) is not int or not 0 <= attempts <= ATTEMPT_LIMIT or type(next_at) is not int or next_at < 0:
                         raise ValueError('invalid recovery attempt state')
-                    eligible = attempts < MAX_ATTEMPTS and next_at <= now
+                    # Never terminal: an unavailable note is retried on the
+                    # capped slow lane until hydrated (rate, not count, bound).
+                    eligible = next_at <= now
                     if eligible:
+                        attempts = min(attempts + 1, ATTEMPT_LIMIT)
                         with state:
                             state.execute('INSERT OR IGNORE INTO recovery VALUES(?,0,0)', (txid,))
-                            state.execute('UPDATE recovery SET attempts=attempts+1,next_at=? WHERE txid=?', (now + COOLDOWN, txid))
+                            state.execute('UPDATE recovery SET attempts=?,next_at=? WHERE txid=?',
+                                          (attempts, now + retry_delay(attempts), txid))
                 else:
                     eligible = False
                 # Commit cursor before invocation: death/failure retains both

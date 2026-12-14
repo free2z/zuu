@@ -49,6 +49,11 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertIn('--height', calls[0])
 
+    def _hydrate(self):
+        with sqlite3.connect(self.wallet) as db:
+            db.execute("UPDATE transactions SET raw=x'01'")
+            db.execute("UPDATE orchard_received_notes SET memo=x'f6'")
+
     def test_budget_survives_failure_and_restart(self):
         with patch('zcashrpc.wallet_recovery.run_recovery_command', side_effect=subprocess.TimeoutExpired('wallet-recover', 20)) as command:
             for now in (0, 300, 600):
@@ -56,6 +61,70 @@ class RecoveryTests(unittest.TestCase):
                     recover(self.wallet, **self.config, now=now)
             self.assertEqual(recover(self.wallet, **self.config, now=900), 0)
             self.assertEqual(command.call_count, 3)
+
+    def test_notfound_outlasting_fast_retries_still_recovers_later(self):
+        # Provider NotFound persists through every fast retry. The note must
+        # stay recoverable (slow lane), not become terminal, so a later full
+        # response hydrates it without operator action or queue SQL.
+        from zcashrpc.wallet_hydration import incomplete_received_transactions
+        calls = []
+
+        def provider(args, *unused):
+            calls.append(args)
+            if len(calls) <= 3:
+                return b'unavailable\n'
+            self._hydrate()
+            return b'hydrated\n'
+
+        with patch('zcashrpc.wallet_recovery.run_recovery_command', side_effect=provider):
+            for now in (0, 300, 600):
+                self.assertEqual(recover(self.wallet, **self.config, now=now), 1)
+            # Fast lane spent: nothing early, the slow lane retries later.
+            self.assertEqual(recover(self.wallet, **self.config, now=900), 0)
+            self.assertEqual(incomplete_received_transactions(self.wallet), 1)
+            self.assertEqual(recover(self.wallet, **self.config, now=600 + 3600), 1)
+            # Hydrated notes are never requested again.
+            self.assertEqual(recover(self.wallet, **self.config, now=10 ** 9), 0)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(incomplete_received_transactions(self.wallet), 0)
+
+    def test_transient_command_failures_do_not_end_recovery(self):
+        # Transport outage/timeouts fail each pass closed (no success
+        # heartbeat) but leave the note recoverable once the provider returns.
+        outcomes = [subprocess.TimeoutExpired('wallet-recover', 20),
+                    subprocess.CalledProcessError(1, 'wallet-recover'),
+                    subprocess.CalledProcessError(1, 'wallet-recover')]
+
+        def provider(args, *unused):
+            if outcomes:
+                raise outcomes.pop(0)
+            self._hydrate()
+            return b'hydrated\n'
+
+        with patch('zcashrpc.wallet_recovery.run_recovery_command', side_effect=provider) as command:
+            for now in (0, 300, 600):
+                with self.assertRaises(subprocess.SubprocessError):
+                    recover(self.wallet, **self.config, now=now)
+            self.assertEqual(recover(self.wallet, **self.config, now=600 + 3600), 1)
+            self.assertEqual(command.call_count, 4)
+
+    def test_persistent_notfound_is_rate_bounded_across_restarts(self):
+        from zcashrpc.wallet_recovery import FAST_ATTEMPTS, MAX_COOLDOWN
+        day = 86400
+        with patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n') as command:
+            # Every pass reopens the sidecar: a fresh process each cycle.
+            for now in range(0, 7 * day, 300):
+                recover(self.wallet, **self.config, now=now)
+            calls = command.call_count
+        # Fast lane, then 1h/2h/4h/8h slow-lane cooldowns, then at most one
+        # provider lookup per day: 3 + 4 + 6 lookups in a week, never ending.
+        self.assertEqual(MAX_COOLDOWN, day)
+        self.assertEqual(FAST_ATTEMPTS, 3)
+        self.assertEqual(calls, 13)
+        with sqlite3.connect(self.state) as state:
+            attempts, next_at = state.execute('SELECT attempts,next_at FROM recovery').fetchone()
+        self.assertEqual(attempts, calls)
+        self.assertLessEqual(next_at - 7 * day, day)
 
     def test_command_failure_prevents_successful_audit(self):
         env = dict(WALLET_DB=self.wallet, WALLET_RECOVERY_BINARY='wallet-recover',
@@ -180,8 +249,9 @@ class RecoveryTests(unittest.TestCase):
             wallet.executemany('INSERT INTO orchard_received_notes VALUES(?,1,NULL)',
                                ((i,) for i in range(2, 1030)))
         with sqlite3.connect(self.state) as state:
-            state.execute('UPDATE recovery SET attempts=3,next_at=0')
-            state.executemany('INSERT OR IGNORE INTO recovery VALUES(?,3,0)',
+            # Spent fast lanes waiting out a slow-lane cooldown.
+            state.execute('UPDATE recovery SET attempts=3,next_at=86400')
+            state.executemany('INSERT OR IGNORE INTO recovery VALUES(?,3,86400)',
                               ((i.to_bytes(32, 'little'),) for i in range(1, 1025)))
             # Large stale history is never enumerated by recovery.
             state.executemany('INSERT OR IGNORE INTO recovery VALUES(?,0,0)',
