@@ -1,0 +1,65 @@
+{
+  "feature": "reasoning",
+  "mutations": [
+    {
+      "name": "drop Anthropic thinking",
+      "target": "provider_request",
+      "op": "remove",
+      "path": "/thinking"
+    },
+    {
+      "name": "lower the thinking budget",
+      "target": "provider_request",
+      "op": "replace",
+      "path": "/thinking/budget_tokens",
+      "value": 1023,
+      "fixtures": [
+        "anthropic_budget_thinking",
+        "anthropic_effort_budget_table"
+      ]
+    },
+    {
+      "name": "drop the Responses summary",
+      "target": "provider_request",
+      "op": "remove",
+      "path": "/reasoning/summary",
+      "fixtures": [
+        "openai_responses_summary_auto"
+      ]
+    },
+    {
+      "name": "drop the first reasoning delta",
+      "target": "events",
+      "op": "remove",
+      "path": "/0"
+    },
+    {
+      "name": "drop the signature",
+      "target": "events",
+      "op": "remove",
+      "path": "/2/provider_state",
+      "fixtures": [
+        "anthropic_budget_thinking",
+        "anthropic_effort_budget_table"
+      ]
+    },
+    {
+      "name": "reorder reasoning after text",
+      "target": "events",
+      "op": "reverse",
+      "path": ""
+    },
+    {
+      "name": "bill reasoning as free",
+      "target": "usage",
+      "op": "replace",
+      "path": "/output_tokens",
+      "value": 8,
+      "fixtures": [
+        "anthropic_budget_thinking",
+        "openai_responses_summary_auto",
+        "xai_chat_reasoning_content"
+      ]
+    }
+  ]
+}

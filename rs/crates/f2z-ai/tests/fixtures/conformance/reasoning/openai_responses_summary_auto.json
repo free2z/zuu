@@ -1,0 +1,420 @@
+{
+  "name": "openai_responses_summary_auto",
+  "feature": "reasoning",
+  "source": "OpenAI Responses reasoning summaries (developers.openai.com/api/docs/guides/reasoning, 'Reasoning summaries'; openai-python 3.56.0 shared_params.Reasoning.summary and ResponseReasoningSummaryTextDeltaEvent), streamed as response.reasoning_summary_text.delta. Synthetic, documented shape.",
+  "api_style": "openai_responses",
+  "provider": "openai",
+  "catalog_model": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_effort": true,
+      "reasoning_summary": true
+    }
+  },
+  "request": {
+    "model": "m-openai-responses",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of a pie?"
+          }
+        ]
+      }
+    ],
+    "max_output_tokens": 256,
+    "reasoning": {
+      "effort": "medium",
+      "summary": "auto"
+    }
+  },
+  "expect": {
+    "refusal": null,
+    "provider_request": {
+      "model": "m-openai-responses-upstream",
+      "service_tier": "default",
+      "input": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Half of a pie?"
+            }
+          ]
+        }
+      ],
+      "max_output_tokens": 256,
+      "stream": true,
+      "store": false,
+      "reasoning": {
+        "effort": "medium",
+        "summary": "auto"
+      },
+      "reasoning_effort": null,
+      "include": null
+    },
+    "provider_stream": [
+      {
+        "type": "response.created",
+        "sequence_number": 0,
+        "response": {
+          "id": "resp_fx3",
+          "object": "response",
+          "created_at": 1759600000,
+          "status": "in_progress",
+          "model": "gpt-5",
+          "output": [],
+          "usage": null
+        }
+      },
+      {
+        "type": "response.output_item.added",
+        "sequence_number": 1,
+        "output_index": 0,
+        "item": {
+          "id": "rs_fx3",
+          "type": "reasoning",
+          "summary": []
+        }
+      },
+      {
+        "type": "response.reasoning_summary_part.added",
+        "sequence_number": 2,
+        "item_id": "rs_fx3",
+        "output_index": 0,
+        "summary_index": 0,
+        "part": {
+          "type": "summary_text",
+          "text": ""
+        }
+      },
+      {
+        "type": "response.reasoning_summary_text.delta",
+        "sequence_number": 3,
+        "item_id": "rs_fx3",
+        "output_index": 0,
+        "summary_index": 0,
+        "delta": "**Halving** one"
+      },
+      {
+        "type": "response.reasoning_summary_text.delta",
+        "sequence_number": 4,
+        "item_id": "rs_fx3",
+        "output_index": 0,
+        "summary_index": 0,
+        "delta": " whole."
+      },
+      {
+        "type": "response.reasoning_summary_text.done",
+        "sequence_number": 5,
+        "item_id": "rs_fx3",
+        "output_index": 0,
+        "summary_index": 0,
+        "text": "**Halving** one whole."
+      },
+      {
+        "type": "response.reasoning_summary_part.done",
+        "sequence_number": 6,
+        "item_id": "rs_fx3",
+        "output_index": 0,
+        "summary_index": 0,
+        "part": {
+          "type": "summary_text",
+          "text": "**Halving** one whole."
+        }
+      },
+      {
+        "type": "response.output_item.done",
+        "sequence_number": 7,
+        "output_index": 0,
+        "item": {
+          "id": "rs_fx3",
+          "type": "reasoning",
+          "summary": [
+            {
+              "type": "summary_text",
+              "text": "**Halving** one whole."
+            }
+          ]
+        }
+      },
+      {
+        "type": "response.output_item.added",
+        "sequence_number": 8,
+        "output_index": 1,
+        "item": {
+          "id": "msg_fx3",
+          "type": "message",
+          "status": "in_progress",
+          "role": "assistant",
+          "content": []
+        }
+      },
+      {
+        "type": "response.output_text.delta",
+        "sequence_number": 9,
+        "item_id": "msg_fx3",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "One half."
+      },
+      {
+        "type": "response.output_item.done",
+        "sequence_number": 10,
+        "output_index": 1,
+        "item": {
+          "id": "msg_fx3",
+          "type": "message",
+          "status": "completed",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "One half.",
+              "annotations": []
+            }
+          ]
+        }
+      },
+      {
+        "type": "response.completed",
+        "sequence_number": 11,
+        "response": {
+          "id": "resp_fx3",
+          "object": "response",
+          "created_at": 1759600000,
+          "status": "completed",
+          "model": "gpt-5",
+          "output": [
+            {
+              "type": "reasoning"
+            },
+            {
+              "type": "message"
+            }
+          ],
+          "usage": {
+            "input_tokens": 50,
+            "input_tokens_details": {
+              "cached_tokens": 0
+            },
+            "output_tokens": 90,
+            "output_tokens_details": {
+              "reasoning_tokens": 84
+            },
+            "total_tokens": 140
+          }
+        }
+      }
+    ],
+    "events": [
+      {
+        "type": "reasoning_delta",
+        "text": "**Halving** one"
+      },
+      {
+        "type": "reasoning_delta",
+        "text": " whole."
+      },
+      {
+        "type": "delta",
+        "text": "One half."
+      }
+    ],
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 50,
+      "cached_input_tokens": 0,
+      "output_tokens": 90,
+      "reasoning_tokens": 84,
+      "tool_calls": 0
+    },
+    "hold_extends": 0,
+    "encodings": {
+      "chat_completions": {
+        "chunks": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "hold_2z": 25,
+              "input_tokens_estimate": 138,
+              "max_output_tokens": 256,
+              "model": "m-openai-responses",
+              "provider": "openai",
+              "requested_model": "m-openai-responses"
+            },
+            "id": "$CALL_ID",
+            "model": "m-openai-responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "reasoning_content": "**Halving** one"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai-responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "reasoning_content": " whole."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai-responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "One half."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-openai-responses",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {},
+                "finish_reason": "stop",
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "cap_remaining_milli_2z": null,
+              "charged_2z": 1,
+              "collected_milli_2z": 1000,
+              "finish_reason": "stop",
+              "hold_2z": 25,
+              "input_tokens_estimate": 138,
+              "max_output_tokens": 256,
+              "model": "m-openai-responses",
+              "provider": "openai",
+              "receipt_id": "$RECEIPT_ID",
+              "released_2z": 24,
+              "requested_model": "m-openai-responses",
+              "settlement": "settled",
+              "shortfall_milli_2z": 0,
+              "usage_source": "provider"
+            },
+            "id": "$CALL_ID",
+            "model": "m-openai-responses",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 90,
+              "completion_tokens_details": {
+                "reasoning_tokens": 84
+              },
+              "prompt_tokens": 50,
+              "prompt_tokens_details": {
+                "cached_tokens": 0
+              },
+              "total_tokens": 140
+            }
+          }
+        ],
+        "response": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "One half.",
+                "reasoning_content": "**Halving** one whole.",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "$CREATED",
+          "f2z": {
+            "call_id": "$CALL_ID",
+            "cap_remaining_milli_2z": null,
+            "charged_2z": 1,
+            "collected_milli_2z": 1000,
+            "finish_reason": "stop",
+            "hold_2z": 25,
+            "message": {
+              "content": [
+                {
+                  "text": "**Halving** one whole.",
+                  "type": "reasoning"
+                },
+                {
+                  "text": "One half.",
+                  "type": "text"
+                }
+              ]
+            },
+            "model": "m-openai-responses",
+            "provider": "openai",
+            "receipt_id": "$RECEIPT_ID",
+            "released_2z": 24,
+            "requested_model": "m-openai-responses",
+            "settlement": "settled",
+            "shortfall_milli_2z": 0,
+            "usage": {
+              "cache_write_tokens": 0,
+              "cached_input_tokens": 0,
+              "images": 0,
+              "input_tokens": 50,
+              "output_tokens": 90,
+              "reasoning_tokens": 84,
+              "tool_calls": 0
+            },
+            "usage_source": "provider"
+          },
+          "id": "$CALL_ID",
+          "model": "m-openai-responses",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": 90,
+            "completion_tokens_details": {
+              "reasoning_tokens": 84
+            },
+            "prompt_tokens": 50,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 140
+          }
+        }
+      }
+    }
+  }
+}

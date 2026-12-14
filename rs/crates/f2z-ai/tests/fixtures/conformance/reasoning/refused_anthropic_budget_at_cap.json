@@ -1,0 +1,69 @@
+{
+  "name": "refused_anthropic_budget_at_cap",
+  "feature": "reasoning",
+  "source": "provider::check_reasoning (zuu#1151, ai-api-design §2.5/§3.5.4): refused before any hold, charge or provider request.",
+  "api_style": "anthropic_messages",
+  "provider": "anthropic",
+  "catalog_model": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_budget": true
+    }
+  },
+  "request": {
+    "model": "m-anthropic",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of a pie?"
+          }
+        ]
+      }
+    ],
+    "max_output_tokens": 2048,
+    "reasoning": {
+      "budget_tokens": 2048
+    }
+  },
+  "expect": {
+    "refusal": {
+      "status": 400,
+      "code": "invalid_request",
+      "details": {
+        "field": "reasoning.budget_tokens",
+        "reason": "reasoning_budget",
+        "budget_tokens": 2048,
+        "max_output_tokens": 2048
+      }
+    },
+    "encodings": {
+      "chat_completions": {
+        "refusal": {
+          "status": 400,
+          "code": "invalid_request",
+          "details": {
+            "reason": "reasoning_budget",
+            "field": "/f2z/reasoning/budget_tokens"
+          },
+          "body": {
+            "error": {
+              "code": "invalid_request",
+              "details": {
+                "budget_tokens": 2048,
+                "field": "/f2z/reasoning/budget_tokens",
+                "max_output_tokens": 2048,
+                "reason": "reasoning_budget"
+              },
+              "message": "the reasoning budget must be below max_output_tokens",
+              "param": "/f2z/reasoning/budget_tokens",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

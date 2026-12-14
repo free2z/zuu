@@ -89,7 +89,10 @@ pub mod report;
 pub mod settlement;
 
 pub use amount::{Milli2z, Nusd, Whole2z};
-pub use chat::{ChatRequest, ChatResponse, ReasoningEffort, ResponseFormat, ToolChoice, Usage};
+pub use chat::{
+    ChatRequest, ChatResponse, ProviderState, Reasoning, ReasoningEffort, ReasoningSummary,
+    ResponseFormat, ToolChoice, Usage,
+};
 pub use error::ErrorCode;
 pub use event::Event;
 pub use json::OrderedJson;
