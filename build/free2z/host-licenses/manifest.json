@@ -40,6 +40,35 @@
       ]
     },
     {
+      "name": "equihash",
+      "version": "0.3.1",
+      "checksum": "49eac9289a160ac92d99537b3434a1a3696df0177fe2c66818bdb9a33b6d5770",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/librustzcash",
+      "commit": "0ef23a95d0ddbf01b4345833ecb7a03e91019822",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "0ef23a95d0ddbf01b4345833ecb7a03e91019822"
+      },
+      "files": [
+        {
+          "path": "equihash-0.3.1/COPYING.md",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/0ef23a95d0ddbf01b4345833ecb7a03e91019822/COPYING.md",
+          "sha256": "761bc4818d5a954f1cc11b862b503092a4af0641731fe7362977f0b7a5fc8f6e"
+        },
+        {
+          "path": "equihash-0.3.1/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/0ef23a95d0ddbf01b4345833ecb7a03e91019822/LICENSE-APACHE",
+          "sha256": "3708458dee7f359ac6c9c5558023ed481be87e5372c43ebd7f2ca7ad23c12026"
+        },
+        {
+          "path": "equihash-0.3.1/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/0ef23a95d0ddbf01b4345833ecb7a03e91019822/LICENSE-MIT",
+          "sha256": "bf145b7a25b6cc65f07176f8b8a6e789ca1d1c762bfbd3c53450bf8031ef5291"
+        }
+      ]
+    },
+    {
       "name": "ff_derive",
       "version": "0.14.0",
       "checksum": "241afe8c15ffa21933eaefe8a563af36fd9fc98a3e8a044e8f7db52eb1fae3d8",
@@ -88,6 +117,35 @@
         {
           "path": "groth16-0.2.0/LICENSE-MIT",
           "upstream_url": "https://raw.githubusercontent.com/zkcrypto/bellman/276e738eca9bc834ad732b6169f7326a910c0469/LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        }
+      ]
+    },
+    {
+      "name": "groth16",
+      "version": "0.2.2",
+      "checksum": "851ec45dbdc0596107a882c30604daa15bff232e42e3fd0947793adcc6a677ea",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zkcrypto/bellman",
+      "commit": "a436316f2ad70019cf3de41d0b328ff6b8a78e2e",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "a436316f2ad70019cf3de41d0b328ff6b8a78e2e"
+      },
+      "files": [
+        {
+          "path": "groth16-0.2.2/COPYRIGHT",
+          "upstream_url": "https://raw.githubusercontent.com/zkcrypto/bellman/a436316f2ad70019cf3de41d0b328ff6b8a78e2e/COPYRIGHT",
+          "sha256": "52a9fb50d4f4e3040f04cae3e95a55d2714121f9c01fb1fc21596b595e9ed2b3"
+        },
+        {
+          "path": "groth16-0.2.2/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zkcrypto/bellman/a436316f2ad70019cf3de41d0b328ff6b8a78e2e/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "groth16-0.2.2/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zkcrypto/bellman/a436316f2ad70019cf3de41d0b328ff6b8a78e2e/LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
       ]
@@ -151,6 +209,35 @@
       ]
     },
     {
+      "name": "halo2_poseidon",
+      "version": "0.2.1",
+      "checksum": "5788200909f5f2eab561f72bdaf2f61d2315e9bf8690d73545b46bde17834b65",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/halo2",
+      "commit": "020bb1812b34888ea51f8f2fdd6d194d3c747dc9",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "020bb1812b34888ea51f8f2fdd6d194d3c747dc9"
+      },
+      "files": [
+        {
+          "path": "halo2_poseidon-0.2.1/COPYING.md",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/halo2/020bb1812b34888ea51f8f2fdd6d194d3c747dc9/COPYING.md",
+          "sha256": "d2b236f7dabdfad77b6a328b74bcfc6bf8eb124ab0c18fc61c6a3bbee3b61f39"
+        },
+        {
+          "path": "halo2_poseidon-0.2.1/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/halo2/020bb1812b34888ea51f8f2fdd6d194d3c747dc9/LICENSE-APACHE",
+          "sha256": "3708458dee7f359ac6c9c5558023ed481be87e5372c43ebd7f2ca7ad23c12026"
+        },
+        {
+          "path": "halo2_poseidon-0.2.1/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/halo2/020bb1812b34888ea51f8f2fdd6d194d3c747dc9/LICENSE-MIT",
+          "sha256": "cc6e3688129428de0b1f9e35d796955f0c826671700097b26a920b3112a7a697"
+        }
+      ]
+    },
+    {
       "name": "halo2_proofs",
       "version": "0.4.1",
       "checksum": "d886268046f1ceedd464c95382a64c7e86520b029b18e02ee92bf94f5120817d",
@@ -176,6 +263,64 @@
           "path": "halo2_proofs-0.4.1/LICENSE-MIT",
           "upstream_url": "https://raw.githubusercontent.com/zcash/halo2/8fa89d972dab7ee7314b5e1564e35edb5086f955/LICENSE-MIT",
           "sha256": "cc6e3688129428de0b1f9e35d796955f0c826671700097b26a920b3112a7a697"
+        }
+      ]
+    },
+    {
+      "name": "halo2_proofs",
+      "version": "0.4.2",
+      "checksum": "c4c92149f3c17fd0947ca02500915aed3918f81bb2c66dab83ff6ea5ffc09ac9",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/halo2",
+      "commit": "020bb1812b34888ea51f8f2fdd6d194d3c747dc9",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "020bb1812b34888ea51f8f2fdd6d194d3c747dc9"
+      },
+      "files": [
+        {
+          "path": "halo2_proofs-0.4.2/COPYING.md",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/halo2/020bb1812b34888ea51f8f2fdd6d194d3c747dc9/COPYING.md",
+          "sha256": "d2b236f7dabdfad77b6a328b74bcfc6bf8eb124ab0c18fc61c6a3bbee3b61f39"
+        },
+        {
+          "path": "halo2_proofs-0.4.2/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/halo2/020bb1812b34888ea51f8f2fdd6d194d3c747dc9/LICENSE-APACHE",
+          "sha256": "3708458dee7f359ac6c9c5558023ed481be87e5372c43ebd7f2ca7ad23c12026"
+        },
+        {
+          "path": "halo2_proofs-0.4.2/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/halo2/020bb1812b34888ea51f8f2fdd6d194d3c747dc9/LICENSE-MIT",
+          "sha256": "cc6e3688129428de0b1f9e35d796955f0c826671700097b26a920b3112a7a697"
+        }
+      ]
+    },
+    {
+      "name": "pczt",
+      "version": "0.10.0",
+      "checksum": "c6b48fdfdc5c6b58a00514f9b2504fae98f7cde9f741f3477264b411cd69134d",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/librustzcash",
+      "commit": "c8b579f0b75a90722162f42af790ae692a57a1ff",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "c8b579f0b75a90722162f42af790ae692a57a1ff"
+      },
+      "files": [
+        {
+          "path": "pczt-0.10.0/COPYING.md",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/COPYING.md",
+          "sha256": "1b0f8332e3f8b72835e1bf816a7471103c74e82b16c149e08f36136e175d9846"
+        },
+        {
+          "path": "pczt-0.10.0/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/LICENSE-APACHE",
+          "sha256": "3708458dee7f359ac6c9c5558023ed481be87e5372c43ebd7f2ca7ad23c12026"
+        },
+        {
+          "path": "pczt-0.10.0/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/LICENSE-MIT",
+          "sha256": "bf145b7a25b6cc65f07176f8b8a6e789ca1d1c762bfbd3c53450bf8031ef5291"
         }
       ]
     },
@@ -237,6 +382,73 @@
       ]
     },
     {
+      "name": "schemerz",
+      "version": "0.3.0",
+      "checksum": "85a66556ccb695e22d08620703a9526806e533de0094fe993896932592ba3a6c",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/schemerz",
+      "commit": "08a02d6f89b0e4d8eb1ff3fb978102dba7946130",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "08a02d6f89b0e4d8eb1ff3fb978102dba7946130"
+      },
+      "files": [
+        {
+          "path": "schemerz-0.3.0/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/schemerz/08a02d6f89b0e4d8eb1ff3fb978102dba7946130/LICENSE-APACHE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+        },
+        {
+          "path": "schemerz-0.3.0/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/schemerz/08a02d6f89b0e4d8eb1ff3fb978102dba7946130/LICENSE-MIT",
+          "sha256": "74db69f6f403d70f9ad9f1fc0112636bc522b5fa1e7a0220314597900b626f18"
+        }
+      ]
+    },
+    {
+      "name": "schemerz-rusqlite",
+      "version": "0.371.0",
+      "checksum": "c29c257d3233449db8224f7f0fcf51373b59755aec356d8648dc694804132d60",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/schemerz",
+      "commit": "7b5846a14eb8b7659f72fa72ca11f912882196b9",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "7b5846a14eb8b7659f72fa72ca11f912882196b9"
+      },
+      "files": [
+        {
+          "path": "schemerz-rusqlite-0.371.0/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/schemerz/7b5846a14eb8b7659f72fa72ca11f912882196b9/LICENSE-APACHE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+        },
+        {
+          "path": "schemerz-rusqlite-0.371.0/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/schemerz/7b5846a14eb8b7659f72fa72ca11f912882196b9/LICENSE-MIT",
+          "sha256": "74db69f6f403d70f9ad9f1fc0112636bc522b5fa1e7a0220314597900b626f18"
+        }
+      ]
+    },
+    {
+      "name": "tonic-prost",
+      "version": "0.14.9",
+      "checksum": "eba464054e2226f182a34489b8b079bf4c6e3e7ab5fd7fc30e024f24aa92a484",
+      "license": "MIT",
+      "repository": "https://github.com/grpc/grpc-rust",
+      "commit": "4c0f455c264fe2ec9f9ab5d0cc7fd2824d5daf70",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "4c0f455c264fe2ec9f9ab5d0cc7fd2824d5daf70"
+      },
+      "files": [
+        {
+          "path": "tonic-prost-0.14.9/LICENSE",
+          "upstream_url": "https://raw.githubusercontent.com/grpc/grpc-rust/4c0f455c264fe2ec9f9ab5d0cc7fd2824d5daf70/LICENSE",
+          "sha256": "5c686e0f7978412b49187ae0e9f77e9b52eea9d8d2e6c0de8694b35817d873b1"
+        }
+      ]
+    },
+    {
       "name": "tonic-prost-build",
       "version": "0.14.5",
       "checksum": "f3144df636917574672e93d0f56d7edec49f90305749c668df5101751bb8f95a",
@@ -252,6 +464,25 @@
           "path": "tonic-prost-build-0.14.5/LICENSE",
           "upstream_url": "https://raw.githubusercontent.com/hyperium/tonic/21d24942a5a4a1806344beb331d4157d510a210c/LICENSE",
           "sha256": "e24a56698aa6feaf3a02272b3624f9dc255d982970c5ed97ac4525a95056a5b3"
+        }
+      ]
+    },
+    {
+      "name": "tonic-prost-build",
+      "version": "0.14.9",
+      "checksum": "2ea216ddc448e08e7839ab09e20e60b06b6a1c32745ccb212c0ebd161c199f1b",
+      "license": "MIT",
+      "repository": "https://github.com/grpc/grpc-rust",
+      "commit": "4c0f455c264fe2ec9f9ab5d0cc7fd2824d5daf70",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "4c0f455c264fe2ec9f9ab5d0cc7fd2824d5daf70"
+      },
+      "files": [
+        {
+          "path": "tonic-prost-build-0.14.9/LICENSE",
+          "upstream_url": "https://raw.githubusercontent.com/grpc/grpc-rust/4c0f455c264fe2ec9f9ab5d0cc7fd2824d5daf70/LICENSE",
+          "sha256": "5c686e0f7978412b49187ae0e9f77e9b52eea9d8d2e6c0de8694b35817d873b1"
         }
       ]
     },
@@ -369,6 +600,64 @@
       ]
     },
     {
+      "name": "zcash_client_sqlite",
+      "version": "0.23.0",
+      "checksum": "d1d85c3c832c8554da6ed6114c81afef84f7dbb84c2279a3889277a8d2225019",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/librustzcash",
+      "commit": "c8b579f0b75a90722162f42af790ae692a57a1ff",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "c8b579f0b75a90722162f42af790ae692a57a1ff"
+      },
+      "files": [
+        {
+          "path": "zcash_client_sqlite-0.23.0/COPYING.md",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/COPYING.md",
+          "sha256": "1b0f8332e3f8b72835e1bf816a7471103c74e82b16c149e08f36136e175d9846"
+        },
+        {
+          "path": "zcash_client_sqlite-0.23.0/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/LICENSE-APACHE",
+          "sha256": "3708458dee7f359ac6c9c5558023ed481be87e5372c43ebd7f2ca7ad23c12026"
+        },
+        {
+          "path": "zcash_client_sqlite-0.23.0/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/LICENSE-MIT",
+          "sha256": "bf145b7a25b6cc65f07176f8b8a6e789ca1d1c762bfbd3c53450bf8031ef5291"
+        }
+      ]
+    },
+    {
+      "name": "zcash_pool_migration",
+      "version": "0.2.0",
+      "checksum": "5b5211aea88f920316150527eda23efe419b507d03c8dda9e655bfbf22bfa68d",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zcash/librustzcash",
+      "commit": "c8b579f0b75a90722162f42af790ae692a57a1ff",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "c8b579f0b75a90722162f42af790ae692a57a1ff"
+      },
+      "files": [
+        {
+          "path": "zcash_pool_migration-0.2.0/COPYING.md",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/COPYING.md",
+          "sha256": "1b0f8332e3f8b72835e1bf816a7471103c74e82b16c149e08f36136e175d9846"
+        },
+        {
+          "path": "zcash_pool_migration-0.2.0/LICENSE-APACHE",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/LICENSE-APACHE",
+          "sha256": "3708458dee7f359ac6c9c5558023ed481be87e5372c43ebd7f2ca7ad23c12026"
+        },
+        {
+          "path": "zcash_pool_migration-0.2.0/LICENSE-MIT",
+          "upstream_url": "https://raw.githubusercontent.com/zcash/librustzcash/c8b579f0b75a90722162f42af790ae692a57a1ff/LICENSE-MIT",
+          "sha256": "bf145b7a25b6cc65f07176f8b8a6e789ca1d1c762bfbd3c53450bf8031ef5291"
+        }
+      ]
+    },
+    {
       "name": "zcash_script",
       "version": "0.7.0-pre.0",
       "checksum": "cbb9c1b21c594ca1515cb3e52a8f41eea7f6da7e0b7709f2ed0a3bc0046d079e",
@@ -383,6 +672,25 @@
         {
           "path": "zcash_script-0.7.0-pre.0/LICENSE",
           "upstream_url": "https://raw.githubusercontent.com/ZcashFoundation/zcash_script/5a60934b994a87b24ff3b8511d9165fad48ab86c/LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        }
+      ]
+    },
+    {
+      "name": "zcash_script",
+      "version": "0.6.1",
+      "checksum": "6944ad759dda9a90e8f004cd9cc52987c563d176b9fd80d1c93cace3bf775eda",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/ZcashFoundation/zcash_script",
+      "commit": "d731ed57ebd74928d084912fb2e0f3ca5ee731b6",
+      "basis": {
+        "kind": "crate-vcs-info",
+        "commit": "d731ed57ebd74928d084912fb2e0f3ca5ee731b6"
+      },
+      "files": [
+        {
+          "path": "zcash_script-0.6.1/LICENSE",
+          "upstream_url": "https://raw.githubusercontent.com/ZcashFoundation/zcash_script/d731ed57ebd74928d084912fb2e0f3ca5ee731b6/LICENSE",
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
         }
       ]
