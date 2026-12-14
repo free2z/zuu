@@ -7031,8 +7031,10 @@ export type ZpageListParams = {
   created_at__gte?: string;
   /** Inclusive creation upper bound as an ISO 8601 date or datetime. */
   created_at__lte?: string;
-  /** Opaque continuation token returned in `next`; use only with `pagination=cursor`. */
+  /** Opaque continuation token returned in `next`; use only with `pagination=cursor` or `following=true`. */
   cursor?: string;
+  /** The caller's following feed: published zPages from creators the caller follows (`PUT /api/creator/{username}/follow/`) or holds an active paid membership with, newest publication first. Requires authentication (anonymous is rejected like `mine=true`) and cannot be combined with `mine`. Always keyset-paginated: the response is the `pagination=cursor` shape whether or not that parameter is sent, and `page` is refused; continue with the `cursor` in `next`. The usual public rules still apply -- unpublished and scheduled pages, deactivated or deletion-pending creators and creators the caller blocked are omitted, and subscriber-only pages appear with the same teaser excerpt every public list shows. */
+  following?: boolean;
   /** Homepage ordering; also requires a featured image. Explicit ordering and search retain native precedence. */
   homeSort?: ZpageListHomeSort;
   /** A public tag-hub slug. The server resolves the complete canonical component and filters by it, so the bounded `names` display list cannot strand pages from a hub with more than 50 spellings. This is the list counterpart to `GET /api/tagging/hub/{slug}`. */

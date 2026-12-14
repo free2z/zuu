@@ -129,6 +129,17 @@
     "unavailable": "As páginas em alta estão indisponíveis no momento. Tente novamente em instantes.",
     "backHome": "Voltar para a página inicial"
   },
+  "following": {
+    "title": "Seguindo",
+    "subtitle": "Novas páginas dos criadores que você segue e apoia.",
+    "pagination": "Paginação de Seguindo",
+    "newest": "← Mais recentes",
+    "older": "Mais antigas →",
+    "unavailable": "Seu feed está indisponível no momento. Tente novamente em instantes.",
+    "end": "Você está em dia.",
+    "empty": "Nada por aqui ainda. Siga criadores ou torne-se membro, e as novas páginas deles aparecerão aqui.",
+    "findCreators": "Encontrar criadores"
+  },
   "tag": {
     "pageCount": "{count} páginas",
     "alsoSpelled": "também escrito",

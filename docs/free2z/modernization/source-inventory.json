@@ -3,12 +3,12 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 992,
+    "django-python": 994,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
-    "svelte-route-source": 96,
-    "svelte-source": 549,
+    "svelte-route-source": 98,
+    "svelte-source": 550,
     "tests-or-migrations": 547
   },
   "rows": [
@@ -6834,7 +6834,7 @@
       "path": "py/free2z/dj/apps/g12f/test_reserved_names.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "218cf322fab8c68632a4e412d6ed8f62bb457207d2c586d2927fef4d5ab0c9a9",
+      "sha256": "057a047d5cf4eab499b3add9b69756242ce65a85c73a17d412af0cf44ee3bee0",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -7195,6 +7195,19 @@
       "subsystem": "g12f",
       "kind": "django-python",
       "sha256": "71bf21cb58030c08b1070399f89fe8ee6e6ee83be99f92a1a481c91c5c23c953",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/g12f/test_zpage_following_feed.py",
+      "subsystem": "g12f",
+      "kind": "django-python",
+      "sha256": "dccd0181116b7dd6cc5860d7caf31bdbc5f9836644a4e02247982fafeaceadb0",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -7649,7 +7662,7 @@
       "path": "py/free2z/dj/apps/g12f/usernames.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "9799ce55d8d8ec598ebfafaa92313abb8ad7664b2a47c361d743d4ddb8b5ddb8",
+      "sha256": "90a328f286b63f839e8d48790757bb7a43ad6ba5214e0dc37d587240ddff5ea3",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -7957,17 +7970,17 @@
       "path": "py/free2z/dj/apps/g12f/views/zpage.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "8a43996efa2bbc4f889a0ef599fba7e5235409ee0a4a969d847d7ef176b47bcc",
+      "sha256": "bfcd277c95f50ab3cfd1812aaf940a781c277b2ec2fdac86db600b55ec32478b",
       "facts": [
         {
           "type": "declaration",
           "name": "FundPageView",
-          "line": 752
+          "line": 753
         },
         {
           "type": "declaration",
           "name": "zPageView",
-          "line": 1472
+          "line": 1522
         }
       ],
       "triage": {
@@ -23509,7 +23522,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "4499916ea854a7e968c691fbfadfaf391551bd049739f6008ee5fc30a3ed76eb",
+      "sha256": "62aae42f45afbb243ffbd53ba9bb9f30cbb9d7e97f828e70a4fe31c5d20bf4c4",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -25000,7 +25013,7 @@
       "path": "ts/svelte/free2z/src/lib/components/auth/AuthUserDropdown.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "1bd65bd31c67ce1f6111cf44116fc24fa67148ea7f7b7cbd2d8d93e3995e160a",
+      "sha256": "6f7c30d9fd07660ff3524d256ccf7f58b5ed6756ee20c5633e14441b7bf28e1f",
       "facts": [
         {
           "type": "component-candidate",
@@ -25546,7 +25559,7 @@
       "path": "ts/svelte/free2z/src/lib/components/layout/MobileNavMenu.svelte",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "1c27adcbf7079d49868da05fe3d96a1babdb8b7b723ed36caaf7a3069d2f2a2f",
+      "sha256": "4f75cc75ab2a0e198c70b4dd2b5582a977ae1ef53378ce6b777a1b339c661010",
       "facts": [
         {
           "type": "component-candidate",
@@ -29897,6 +29910,19 @@
       }
     },
     {
+      "path": "ts/svelte/free2z/src/lib/following.js",
+      "subsystem": "svelte",
+      "kind": "svelte-source",
+      "sha256": "5b3377ffb1da17ac5f28412f5b9bcb9dfe869b7c2081feaaf918f624a7eea01e",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "ts/svelte/free2z/src/lib/i18n-message.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
@@ -30069,7 +30095,7 @@
       "path": "ts/svelte/free2z/src/lib/logout-destination.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "3318359e2a956db70b0e134860347a1cfe03be21a4f6bed3dbb9d61c851f3da5",
+      "sha256": "8a32fdd4debae8fd4556183f197a7785ea4bc217a5cbd45525fa218c7a7e724d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -31135,7 +31161,7 @@
       "path": "ts/svelte/free2z/src/lib/utils/classic-ui.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "da4cadf0ffa38fa9a8b9aca280ba0e9c863a9c2d6c472ca621bced31e02ba375",
+      "sha256": "53135fcdd13409544868455a73f146552f994ac4903c38aa9cbd716ad9dee780",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -31291,7 +31317,7 @@
       "path": "ts/svelte/free2z/src/lib/utils/first-party-embed.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "900477b63454aaf96ed94112a796afc46961bc1de7b38bec7b726f043cfbdda6",
+      "sha256": "46a7c09a7a23b3ef33c361a9a0fcc56efe12794aaf35c73fff3be5579139c71d",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -33177,6 +33203,44 @@
       }
     },
     {
+      "path": "ts/svelte/free2z/src/routes/following/+page.server.ts",
+      "subsystem": "svelte",
+      "kind": "svelte-route-source",
+      "sha256": "254f458cc4322d290217925566449d17f9a235b4a1bc9e6a65597d39d35ca8c7",
+      "facts": [
+        {
+          "type": "route-file",
+          "name": "+page.server.ts",
+          "line": 1
+        }
+      ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "ts/svelte/free2z/src/routes/following/+page.svelte",
+      "subsystem": "svelte",
+      "kind": "svelte-route-source",
+      "sha256": "5e4134b40c876f1edf05ea5c88660197e0ff1095c1becf5ebb2c9d57683dfab3",
+      "facts": [
+        {
+          "type": "route-file",
+          "name": "+page.svelte",
+          "line": 1
+        }
+      ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "ts/svelte/free2z/src/routes/healthz/+server.ts",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
@@ -33655,7 +33719,7 @@
       "path": "ts/svelte/free2z/src/routes/trending/+page.svelte",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "cfe3c8efa93efee3dc05eaeeebfe703cc36b62206a5cdd7d757f8cc1189f778b",
+      "sha256": "2fc74da3af8cc2fc2eb2eff47ef93f000f44ad248c3223b69b76bcff0e324e0e",
       "facts": [
         {
           "type": "route-file",
