@@ -29,8 +29,10 @@ def inspect(kind, image, commit):
     labels = metadata['Config'].get('Labels') or {}
     if labels.get('org.opencontainers.image.revision') != commit or labels.get('org.opencontainers.image.source') != 'https://github.com/free2z/zuu':
         raise ValueError('image source identity mismatch')
-    options = ['run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--tmpfs=/tmp:rw,noexec,nosuid,size=128m', '--user=1000:1000']
+    user = '65532:65532' if kind == 'backend' else '1000:1000'
+    options = ['run', '--rm', '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--tmpfs=/tmp:rw,noexec,nosuid,size=128m', '--user=' + user]
     if kind == 'backend':
+        print(run(*options, image, '/warm_tiktoken_cache.py', '--verify-only'))
         program = "import importlib.util,os; assert os.environ['BUILD_SHA']==" + repr(commit) + "; assert importlib.util.find_spec('pytest_settings') is None; assert importlib.util.find_spec('pytest') is None; import django; django.setup(); import dj.free2z.urls; import dj.apps.g12f.paymentd_runtime; import zcashrpc.nodewatch; from django.core.management import call_command; call_command('check')"
         print(run(*options, '-e', 'DJANGO_SETTINGS_MODULE=dj.free2z.settings', '-e', 'OPENAPI_GEN=1', '-e', 'SECRET_KEY=fixture-image-import-check-not-a-production-key', image, '-c', program))
         mcp_protocol_smoke(image, options)

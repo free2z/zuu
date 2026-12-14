@@ -559,7 +559,21 @@ fn review_from_native_proposal(network: &str, proposal: &WalletProposal) -> Resu
         ));
     }
     let fee_rule = proposal.fee_rule();
-    if fee_rule.marginal_fee() != zcash_primitives::transaction::fees::zip317::MARGINAL_FEE
+    let target_height = consensus::BlockHeight::from(proposal.min_target_height());
+    // The marginal fee is no longer a stored constant: ZIP 2009 selects it from
+    // the network and the height the proposal was built for. A standard rule
+    // matches that schedule on every network; a fixed non-standard rule cannot
+    // match both Mainnet and Testnet once their reduction heights differ.
+    let marginal_matches_standard = [
+        consensus::Network::MainNetwork,
+        consensus::Network::TestNetwork,
+    ]
+    .into_iter()
+    .all(|params| {
+        fee_rule.marginal_fee(&params, target_height)
+            == zcash_primitives::transaction::fees::zip317::marginal_fee(&params, target_height)
+    });
+    if !marginal_matches_standard
         || fee_rule.grace_actions() != zcash_primitives::transaction::fees::zip317::GRACE_ACTIONS
         || fee_rule.p2pkh_standard_input_size()
             != zcash_primitives::transaction::fees::zip317::P2PKH_STANDARD_INPUT_SIZE
@@ -1600,7 +1614,11 @@ where
         .first()
         .copied()
         .ok_or(Error::SendError("no accounts found".into()))?;
-    let minimum_fee = self::native::standard_minimum_fee()
+    let chain_tip = db
+        .chain_height()
+        .map_err(|error| Error::DatabaseError(format!("{error}")))?
+        .ok_or_else(|| Error::SendError("no chain height available".into()))?;
+    let minimum_fee = self::native::standard_minimum_fee(params, chain_tip + 1)
         .ok_or(Error::SendError("standard ZIP-317 fee overflow".into()))?;
     if spendable <= minimum_fee {
         return Err(Error::SendError("insufficient spendable balance".into()));
@@ -2509,7 +2527,7 @@ pub mod production_route_probe {
     };
     use zcash_client_backend::decrypt_transaction;
     use zcash_client_sqlite::testing::{BlockCache, db::TestDbFactory};
-    use zcash_primitives::transaction::builder::default_tx_expiry_delta;
+    use zcash_protocol::consensus::default_tx_expiry_delta;
     use zcash_protocol::memo::Memo;
 
     pub fn assert_ordinary_stateful_shipping_routes() {
@@ -2594,7 +2612,13 @@ pub mod production_route_probe {
         let spendable = send_all_spendable_balance(state.wallet())
             .expect("the shipping balance path must read mature value");
         assert_eq!(spendable, NOTE_VALUE);
-        let minimum_fee = self::native::standard_minimum_fee()
+        let fee_height = state
+            .wallet()
+            .chain_height()
+            .expect("the test wallet chain height is readable")
+            .expect("the test wallet has a chain tip")
+            + 1;
+        let minimum_fee = self::native::standard_minimum_fee(&network, fee_height)
             .expect("the standard ZIP-317 minimum fee must be representable");
 
         let (fixed_pending, fixed_public) = propose_fixed_stateful_production_caller(
@@ -2837,7 +2861,13 @@ mod tests {
         let spendable = send_all_spendable_balance(state.wallet())
             .expect("the production balance path must read mature value");
         assert_eq!(spendable, NOTE_VALUE);
-        let minimum_fee = self::native::standard_minimum_fee()
+        let fee_height = state
+            .wallet()
+            .chain_height()
+            .expect("the test wallet chain height is readable")
+            .expect("the test wallet has a chain tip")
+            + 1;
+        let minimum_fee = self::native::standard_minimum_fee(&network, fee_height)
             .expect("the standard ZIP-317 minimum fee must be representable");
 
         let (fixed_pending, fixed_public) = propose_fixed_stateful_production_caller(

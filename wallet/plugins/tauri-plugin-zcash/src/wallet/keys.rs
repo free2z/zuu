@@ -325,7 +325,7 @@ mod tests {
     /// sign as a different key.
     #[test]
     fn login_address_matches_librustzcash_transparent_derivation() {
-        use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
+        use zcash_keys::keys::transparent::{IncomingViewingKey, NonHardenedChildIndex};
 
         let seed = [0x42_u8; 64];
         for account in [0_u32, 1] {

@@ -55,6 +55,9 @@ def warm() -> None:
         raise Unwarmed("TIKTOKEN_VOCAB_DIR must point to the vendored vocabulary files")
     target = cache_dir()
     target.mkdir(parents=True, exist_ok=True)
+    # Vocabulary files are public build inputs; runtime containers only read
+    # this cache and run under a different UID from the image builder.
+    target.chmod(0o755)
     original = tiktoken.load.read_file_cached
     # Do not allow tiktoken to silently replace a corrupt cache entry by fetching.
     def seed(blobpath, expected_hash=None):
@@ -64,11 +67,13 @@ def warm() -> None:
         path = target / hashlib.sha1(url.encode()).hexdigest()
         if path.exists():
             _checked_bytes(path, digest)
+            path.chmod(0o644)
         else:
             with tempfile.NamedTemporaryFile(dir=target, delete=False) as handle:
                 temporary = handle.name
                 try:
                     handle.write(data)
+                    os.fchmod(handle.fileno(), 0o644)
                 except BaseException:
                     os.unlink(temporary)
                     raise

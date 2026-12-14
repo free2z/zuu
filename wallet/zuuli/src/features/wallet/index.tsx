@@ -72,7 +72,7 @@ function WalletNav() {
 
   return (
     <nav
-      className="mb-6 grid w-full grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 sm:inline-flex sm:w-auto sm:items-center"
+      className="mb-6 grid w-full min-w-0 max-w-full grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 sm:inline-flex sm:w-auto sm:max-w-full sm:flex-wrap sm:items-center"
       aria-label={uiT(MESSAGE_KEYS.featuresWalletIndexWalletSections)}
     >
       <NavLink to="/wallet/move" className="min-tap inline-flex items-center rounded-md px-3 py-1.5 text-sm">{uiT(MESSAGE_KEYS.phoneTitle)}</NavLink>

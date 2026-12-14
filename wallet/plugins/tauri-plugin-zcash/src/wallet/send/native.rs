@@ -50,12 +50,17 @@ where
     db.get_wallet_summary(confirmations_policy())
 }
 
-/// Derive the minimum standard ZIP-317 fee from the fee rule itself. Returning
-/// `None` keeps an impossible future arithmetic overflow on the ordinary error
-/// path instead of turning a send request into a process panic.
-pub(super) fn standard_minimum_fee() -> Option<u64> {
+/// Derive the minimum standard ZIP-317 fee from the fee rule at the height a
+/// transaction is expected to be mined. ZIP 2009 makes that marginal fee
+/// height-dependent, so a caller must pass the same target height the proposal
+/// uses. Returning `None` keeps an impossible future arithmetic overflow on the
+/// ordinary error path instead of turning a send request into a process panic.
+pub(super) fn standard_minimum_fee(
+    params: &impl consensus::Parameters,
+    target_height: consensus::BlockHeight,
+) -> Option<u64> {
     let rule = Zip317FeeRule::standard();
-    (rule.marginal_fee() * rule.grace_actions()).map(u64::from)
+    (rule.marginal_fee(params, target_height) * rule.grace_actions()).map(u64::from)
 }
 
 type NativeSendChangeStrategy<DbT> = SingleOutputChangeStrategy<Zip317FeeRule, DbT>;
@@ -206,10 +211,7 @@ where
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use transparent::{
-        bundle::{OutPoint, TxOut},
-        keys::TransparentKeyScope,
-    };
+    use transparent::bundle::{OutPoint, TxOut};
     use zcash_client_backend::data_api::Account;
     use zcash_client_backend::data_api::testing::{
         orchard::OrchardPoolTester,
@@ -219,8 +221,9 @@ mod tests {
     use zcash_client_backend::decrypt_transaction;
     use zcash_client_backend::wallet::WalletTransparentOutput;
     use zcash_client_sqlite::testing::{BlockCache, db::TestDbFactory};
-    use zcash_primitives::transaction::builder::default_tx_expiry_delta;
+    use zcash_keys::keys::transparent::TransparentKeyScope;
     use zcash_protocol::PoolType;
+    use zcash_protocol::consensus::default_tx_expiry_delta;
     use zcash_protocol::memo::Memo;
     use zcash_protocol::value::Zatoshis;
 
@@ -236,10 +239,13 @@ mod tests {
         .expect("the independently fixed test payment is valid")
     }
 
-    fn independently_derived_standard_minimum_fee() -> u64 {
+    fn independently_derived_standard_minimum_fee(
+        params: &impl consensus::Parameters,
+        target_height: consensus::BlockHeight,
+    ) -> u64 {
         let rule = Zip317FeeRule::standard();
         u64::from(
-            (rule.marginal_fee() * rule.grace_actions())
+            (rule.marginal_fee(params, target_height) * rule.grace_actions())
                 .expect("the standard ZIP-317 fee constants fit in the monetary range"),
         )
     }
@@ -249,8 +255,18 @@ mod tests {
         const NOTE_VALUE: u64 = 60_000;
         const FIXED_SEND_VALUE: u64 = 10_000;
         const SEND_ALL_VALUE: u64 = 50_000;
-        let expected_fee = independently_derived_standard_minimum_fee();
-        assert_eq!(standard_minimum_fee(), Some(expected_fee));
+        // NU7 never activates on the default test network, so the ZIP 317
+        // schedule is the pre-reduction fee at every height. Mainnet at height
+        // 1 is the same rate and does not depend on the test chain.
+        let fee_height = consensus::BlockHeight::from_u32(1);
+        let expected_fee = independently_derived_standard_minimum_fee(
+            &consensus::Network::MainNetwork,
+            fee_height,
+        );
+        assert_eq!(
+            standard_minimum_fee(&consensus::Network::MainNetwork, fee_height),
+            Some(expected_fee)
+        );
 
         let mut st =
             TestDsl::with_sapling_birthday_account(TestDbFactory::default(), BlockCache::new())

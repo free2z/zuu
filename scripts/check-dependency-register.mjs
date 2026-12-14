@@ -160,7 +160,7 @@ const TRACKED = [
     // Upstream `main` plus one security overlay: the parameter-download TLS
     // port. Upstream absorbed the former RustCrypto pin removal (#3010's
     // content) on its own, so there is no longer a separate upstream PR head.
-    forkRev: "a83a5bb45fbc624561ac81673289a019d2e955b5",
+    forkRev: "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e",
     exitInstructions: "Verify upstream carries a maintained parameter-download TLS client before dropping this fork. Re-run all incident-chain and native wallet checks.",
     upstreamRepo: "zcash/librustzcash",
     upstreamBranch: "main",
@@ -168,7 +168,7 @@ const TRACKED = [
     registerTokens: [
       "https://github.com/free2z/librustzcash",
       "f2z/parameter-download-tls-nu7",
-      "a83a5bb45fbc624561ac81673289a019d2e955b5",
+      "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e",
       "free2z/zuu#1235",
     ],
   },
@@ -315,7 +315,7 @@ const HOLDS = [
     evidence: [
       { kind: "copies", path: ZUULI_LOCK, versions: ["0.11.0"] },
       { kind: "edge", path: ZUULI_LOCK, from: { name: "zcash_client_backend" }, on: "0.11" },
-      { kind: "consumers", path: ZUULI_LOCK, on: "0.11", count: 9, rowClaim: true },
+      { kind: "consumers", path: ZUULI_LOCK, on: "0.11", count: 8, rowClaim: true },
     ],
   },
   {
@@ -1636,11 +1636,11 @@ function runSelfTest() {
       "the register forgets which commit the librustzcash bridge builds",
       withRegister(
         baseline.register.replaceAll(
-          "a83a5bb45fbc624561ac81673289a019d2e955b5",
+          "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e",
           "the reviewed commit",
         ),
       ),
-      "does not mention `a83a5bb45fbc624561ac81673289a019d2e955b5`",
+      "does not mention `60e8e5a4406e89e813e2ef8bfdbb41a877c4605e`",
     ],
     [
       "the register drops a deliberate hold from section 3",

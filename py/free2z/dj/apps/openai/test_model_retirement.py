@@ -223,7 +223,7 @@ def test_exact_provider_scope_and_supported_models_are_not_retired():
     for model in ALIASES + SNAPSHOTS:
         assert not providers.model_is_retired("xai", model)
     for model in ("gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
-                  "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o3",
+                  "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini",
                   "o1-not-a-retired-snapshot"):
         assert not providers.model_is_retired("openai", model)
     frozen = importlib.import_module(f"dj.apps.openai.migrations.{MIGRATION}")

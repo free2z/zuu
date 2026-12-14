@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 import { PNG } from 'pngjs';
-import { assertMetadata, validateMedia, pngText, readCanonicalJson, exactKeys, listPngs } from './store-contract.mjs';
+import { validateStoreContract, assertMetadata, validateMedia, pngText, readCanonicalJson, exactKeys, listPngs } from './store-contract.mjs';
 import { RUNTIME_EVIDENCE, validateSurfaceCaptureRecord } from './surface-store-capture-contract.mjs';
 
 const walletRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -95,6 +95,11 @@ export async function validateSurfaceCatalog({ app, root = resolve(walletRoot, a
 
 export async function main(argv = process.argv.slice(2)) {
   assert(argv.every((arg) => ['--generate', '--publish', '--current-source'].includes(arg)), 'unknown argument');
+  // npm forwards trailing arguments to this last command in store:validate.
+  // Apply the same local-only checks to ZUULI before the two surface catalogs.
+  // Neither flag loads credentials or performs store writes.
+  if (argv.includes('--publish')) await validateStoreContract({ publish: true });
+  if (argv.includes('--current-source')) await validateStoreContract({ enforceCurrentSource: true });
   assert(!argv.includes('--publish'), 'surface catalogs are not approved for publication');
   for (const app of apps) {
     const root = resolve(walletRoot, app);

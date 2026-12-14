@@ -42,7 +42,7 @@ const POW_POLICY_COMMAND = "node scripts/free2z/check-pow-policy.mjs";
 const REQUIRED_LIBRUSTZCASH_LOCKFILE_COUNT = 3;
 const REQUIRED_LIBRUSTZCASH_PACKAGE_COUNT = 11;
 const REQUIRED_LIBRUSTZCASH_SCOPE_DIGEST =
-  "4b0e2bba4757703c090e0e956a101ce99e8d1c2e50dcc98225f2a388f38b7df7";
+  "b7f3dfb1b3b35291b77c220f856964b53a361fc3fbafcffcdfb644035c563fd6";
 const GATE_VERDICT_COMMAND =
   "node scripts/check-github-actions-pins.mjs --verify-gate-results";
 const WASM_POLICY_SELF_TEST_COMMAND =
@@ -525,7 +525,7 @@ const REQUIRED_CRYPTO_PROBE_INPUTS = new Map([
   ],
   [
     "wallet/zuuli/crypto-target-spike/Cargo.lock",
-    "a72f1141ad6803d643c87c44f87ea20b82bd166193818db2919caca444cc1b94",
+    "86b08fb430ec521fcc4e8d0ad33f83e002dcc67c4efeba16d276f2fcea7872f3",
   ],
   [
     "wallet/zuuli/crypto-target-spike/src/lib.rs",
@@ -729,6 +729,15 @@ const REQUIRED_FRONTEND_JOB_LINES = [
   "          node scripts/verify-ci-cache-policy.mjs",
   "      - name: Verify generated app and store icons",
   "        run: npm run icons:check",
+  "      - name: Fetch the recorded vault capture source",
+  "        run: |",
+  "          set -euo pipefail",
+  "          sha=$(node --input-type=module -e 'import { readFile } from \"node:fs/promises\"; const config = JSON.parse(await readFile(\"store/capture.json\", \"utf8\")); if (!/^[0-9a-f]{40}$/.test(config.sourceSha)) throw new Error(\"capture sourceSha is not a commit\"); process.stdout.write(config.sourceSha);')",
+  "          if git cat-file -e \"${sha}^{commit}\" 2>/dev/null; then",
+  "            exit 0",
+  "          fi",
+  "          git fetch --no-tags origin \"$sha\"",
+  "          git cat-file -e \"${sha}^{commit}\"",
   "      - name: Test store listing contract and read-only audit",
   "        run: npm run test:store-listing",
   "      - name: Validate canonical store manifest and media",

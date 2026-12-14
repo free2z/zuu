@@ -11,9 +11,9 @@ const SUBMODULE_PATH = "z/zcash/librustzcash";
 // This is an independently reviewed identity decision. Never derive it from
 // the index or working tree: doing so would make a stale pin self-approving.
 //
-// TRANSIENT FORK. Upstream librustzcash `main` at b0e6e347eb (which carries
-// mainnet NU7 activation without any `zcash_unstable` cfg, and has itself
-// dropped the stale RustCrypto pins our earlier delta removed) plus one
+// TRANSIENT FORK. Upstream librustzcash `main` at 70310fe87b (which carries
+// mainnet NU7 and NU8 activation without any `zcash_unstable` cfg, and has
+// itself dropped the stale RustCrypto pins our earlier delta removed) plus one
 // security overlay: zcash_proofs parameter downloads move to minreq 3 on the
 // maintained rustls 0.23 line, with loopback tests for the lazy reader.
 //
@@ -21,7 +21,7 @@ const SUBMODULE_PATH = "z/zcash/librustzcash";
 // TLS path; verify all incident chains and shipping native builds before
 // dropping the bridge. See docs/DEPENDENCIES.md.
 const EXPECTED_LIBRUSTZCASH_SHA =
-  "a83a5bb45fbc624561ac81673289a019d2e955b5";
+  "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e";
 const SEND_SOURCE =
   "wallet/plugins/tauri-plugin-zcash/src/wallet/send.rs";
 const NATIVE_SEND_POLICY_SOURCE =
@@ -46,7 +46,7 @@ const EXPECTED_PACKAGES = new Map([
   ["zcash_primitives", "0.31.1"],
   ["zcash_proofs", "0.31.0"],
   ["zcash_protocol", "0.11.0"],
-  ["zcash_transparent", "0.11.1"],
+  ["zcash_transparent", "0.12.0"],
   ["zip321", "0.10.0"],
 ]);
 // These independent literals make the guarded inventory fail closed. The
@@ -56,7 +56,7 @@ const EXPECTED_PACKAGES = new Map([
 const REVIEWED_LOCKFILE_COUNT = 3;
 const REVIEWED_PACKAGE_COUNT = 11;
 const REVIEWED_SCOPE_DIGEST =
-  "4b0e2bba4757703c090e0e956a101ce99e8d1c2e50dcc98225f2a388f38b7df7";
+  "b7f3dfb1b3b35291b77c220f856964b53a361fc3fbafcffcdfb644035c563fd6";
 
 export function reviewedCompatibilityScope() {
   return {
@@ -467,7 +467,7 @@ function validate(snapshot, scope = reviewedCompatibilityScope()) {
   }
   if (
     minimumFeeBody !==
-    "let rule = Zip317FeeRule::standard(); (rule.marginal_fee() * rule.grace_actions()).map(u64::from)"
+    "let rule = Zip317FeeRule::standard(); (rule.marginal_fee(params, target_height) * rule.grace_actions()).map(u64::from)"
   ) {
     errors.push(
       "send-all minimum fee must remain derived from the standard ZIP-317 fee rule",
@@ -590,7 +590,7 @@ function validate(snapshot, scope = reviewedCompatibilityScope()) {
   if (
     occurrences(
       sendAllStatefulBody ?? "",
-      "let minimum_fee = self::native::standard_minimum_fee()",
+      "let minimum_fee = self::native::standard_minimum_fee(params, chain_tip + 1)",
     ) !== 1
   ) {
     errors.push(
@@ -1727,7 +1727,7 @@ function runSelfTest() {
       mutated(
         baseline,
         NATIVE_SEND_POLICY_SOURCE,
-        "    (rule.marginal_fee() * rule.grace_actions()).map(u64::from)\n",
+        "    (rule.marginal_fee(params, target_height) * rule.grace_actions()).map(u64::from)\n",
         "    Some(10_000)\n",
         "replace the fee-rule derivation with an independent literal",
       ),
@@ -1760,7 +1760,7 @@ function runSelfTest() {
       mutated(
         baseline,
         SEND_SOURCE,
-        "    let minimum_fee = self::native::standard_minimum_fee()\n        .ok_or(Error::SendError(\"standard ZIP-317 fee overflow\".into()))?;\n",
+        "    let minimum_fee = self::native::standard_minimum_fee(params, chain_tip + 1)\n        .ok_or(Error::SendError(\"standard ZIP-317 fee overflow\".into()))?;\n",
         "    let minimum_fee = 10_000;\n",
         "replace the send-all fee authority with a literal",
       ),

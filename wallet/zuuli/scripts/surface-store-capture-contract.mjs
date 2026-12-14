@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, realpath, readdir } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { captureInputFiles, assertNoLocalCaptureOverrides, readCanonicalJson } from './store-screenshot-contract.mjs';
+import { captureInputFiles, assertNoLocalCaptureOverrides, readCanonicalJson, validateEditorialFixture } from './store-screenshot-contract.mjs';
 
 export const walletRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const canonical = (value) => `${JSON.stringify(value, null, 2)}\n`;
@@ -39,6 +39,7 @@ export function contractInputs(app) {
     'zuuli/scripts/surface-store-capture.mjs', 'zuuli/scripts/surface-store-capture-contract.mjs',
     'zuuli/scripts/surface-store-catalogs.mjs', 'zuuli/scripts/store-contract.mjs',
     'zuuli/scripts/store-screenshot-contract.mjs', 'zuuli/scripts/store-screenshot-capture.mjs',
+    'zuuli/scripts/store-vault-fixture.mjs',
     'zuuli/store/fixtures/en-US/articles.json'];
 }
 export async function inputDigest(root, inputs) {
@@ -85,6 +86,8 @@ export async function validateSurfaceCaptureConfig(app, root = walletRoot) {
     const versions = [manifest.devDependencies['@playwright/test'], lock.packages[''].devDependencies['@playwright/test'], ...['@playwright/test', 'playwright', 'playwright-core'].map((p) => lock.packages[`node_modules/${p}`].version)];
     assert(versions.every((v) => v === BROWSER.playwrightVersion), 'Playwright lock/version mismatch');
   }
+  const editorial = await readCanonicalJson(resolve(root, 'zuuli/store/fixtures/en-US/articles.json'), 'editorial fixture');
+  validateEditorialFixture(editorial, { fixtureProfile: 'store-v1', locale: 'en-US' });
   return config;
 }
 
