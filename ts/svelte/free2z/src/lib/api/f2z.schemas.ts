@@ -3010,8 +3010,12 @@ export const HostUsageStatusEnum = {
  * Usage settled for the current provider session; never historical.
  */
 export interface HostUsage {
-  /** @nullable */
-  amount_2z: number | null;
+  /**
+     * 2Z settled so far for the current provider session, as a decimal string with milli-2Z precision; null when unavailable.
+     * @nullable
+     * @pattern ^-?\d{0,14}(?:\.\d{0,3})?$
+     */
+  amount_2z: string | null;
   complete: boolean;
   as_of: string;
   status: HostUsageStatusEnum;

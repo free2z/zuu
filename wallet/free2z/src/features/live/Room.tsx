@@ -43,7 +43,12 @@ import { preservePaidIntent } from "@/lib/auth/paid-intent";
 import { useAsync } from "@/hooks/useAsync";
 import { usePaidIntent } from "@/hooks/usePaidIntent";
 import { useSession } from "@/store/session";
-import { formatTuzis, timeAgo, initials } from "@/lib/format";
+import {
+  formatDecimalTuzis,
+  formatTuzis,
+  timeAgo,
+  initials,
+} from "@/lib/format";
 import type { DyteJoinTicket, Livestream, StreamKind } from "@/lib/api/types";
 import { coverTone } from "@/lib/cover";
 import { participantCountCopy } from "@/lib/participant-count";
@@ -1217,7 +1222,7 @@ function HostControls({
 }) {
   const { t } = useTranslation();
   const [usage, setUsage] = useState<{
-    amount2z: number | null;
+    amount2z: string | null;
     asOf: string;
   } | null>(null);
   const [usageFailed, setUsageFailed] = useState(false);
@@ -1319,9 +1324,8 @@ function HostControls({
           className="mt-1 text-sm font-semibold text-foreground"
           aria-live="polite"
         >
-          {usage?.amount2z == null
-            ? t(MESSAGE_KEYS.liveUsageUnavailable)
-            : `${usage.amount2z.toLocaleString()} 2Z`}
+          {(usage?.amount2z != null && formatDecimalTuzis(usage.amount2z)) ||
+            t(MESSAGE_KEYS.liveUsageUnavailable)}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {t(MESSAGE_KEYS.liveUsagePartial)}

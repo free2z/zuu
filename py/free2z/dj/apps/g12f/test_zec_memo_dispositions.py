@@ -581,9 +581,14 @@ def test_disposition_admin_is_read_only():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('decision', ['refunded', 'ignore'])
-def test_unknown_disposition_then_hydration_uses_normal_credit(
+@pytest.mark.parametrize('decision', ['ignore', 'not_purchase'])
+def test_acknowledged_unknown_note_then_hydration_uses_normal_credit(
         creator_factory, wallet, capsys, decision):
+    """`ignore`/`not_purchase` on an unavailable note only acknowledge it.
+
+    No ZEC went anywhere, so once the full transaction hydrates into a valid
+    purchase it follows normal, idempotent receipt issuance -- exactly once.
+    """
     buyer = creator_factory(username='recovered-buyer', tuzis=Decimal('5'))
     unknown = _note('bc' * 32, memo='')
     unknown.update(memo='', memo_available=False)
@@ -606,6 +611,170 @@ def test_unknown_disposition_then_hydration_uses_normal_credit(
     call_command('credit_creators', no_color=True)
     assert ZecCreditReceipt.objects.filter(txid=unknown['txid']).count() == 1
     assert ZecCreditReceipt.objects.count() == 2
+
+
+def _refunded_unknown_note(buyer, wallet, capsys, txid='be' * 32):
+    """Unknown observation -> recorded refund; returns the hydrated note."""
+    unknown = _note(txid, memo='')
+    unknown.update(memo='', memo_available=False)
+    wallet([unknown])
+    call_command('credit_creators', no_color=True)
+    assert 'CREDITING BLOCKED' in capsys.readouterr().out
+    _record(txid, decision='refunded', reason='ZEC returned to payer')
+    wallet([unknown])
+    call_command('credit_creators', no_color=True)
+    assert 'CREDITING BLOCKED' not in capsys.readouterr().out
+    return dict(unknown, memo_available=True,
+                memo=_memo_hex({'act': 'buy_2z', 'id': buyer.username}))
+
+
+@pytest.mark.django_db
+def test_refunded_unknown_note_is_never_issued_after_hydration(
+        creator_factory, wallet, capsys):
+    """Unknown -> refunded -> valid hydrated buy_2z -> repeated cycles: no 2Z.
+
+    The refund is terminal. A later valid purchase of the same buyer still
+    credits normally, and the original disposition evidence is unchanged.
+    """
+    buyer = creator_factory(username='refunded-buyer', tuzis=Decimal('5'))
+    hydrated = _refunded_unknown_note(buyer, wallet, capsys)
+    valid = _note('bf' * 32, memo=_memo_hex({'act': 'buy_2z', 'id': buyer.username}))
+    before = ZecMemoDisposition.objects.values().get(txid=hydrated['txid'])
+    for notes in ([hydrated, valid], [valid, hydrated], [hydrated]):
+        wallet(notes)
+        call_command('credit_creators', no_color=True)
+        out = capsys.readouterr().out
+        assert 'was refunded' in out
+        assert 'CREDITING BLOCKED' not in out
+    assert not ZecCreditReceipt.objects.filter(txid=hydrated['txid']).exists()
+    assert ZecCreditReceipt.objects.filter(txid=valid['txid']).count() == 1
+    assert _balance(buyer) == Decimal('5') + Decimal('45000.000')
+    assert Event.objects.filter(type='BOUGHT_TUZI').count() == 1
+    assert ZecMemoDisposition.objects.values().get(txid=hydrated['txid']) == before
+
+
+@pytest.mark.django_db
+def test_direct_legacy_helpers_refuse_refunded_note_and_write_nothing(
+        creator_factory, wallet, capsys, monkeypatch):
+    """credit_zec_purchase and its instant helper honour the refund too."""
+    from dj.apps.tuzis.zec import (
+        RefundedZecNote, credit_zec_purchase, credit_zec_purchase_instantly,
+        instant_credit_policy,
+    )
+    buyer = creator_factory(username='direct-refund', tuzis=Decimal('5'))
+    hydrated = _refunded_unknown_note(buyer, wallet, capsys)
+    kwargs = dict(creator=buyer, txid=hydrated['txid'], output_index=0,
+                  pool='sapling', amount_zec=Decimal('0.5'),
+                  tuzis_per_zec=RATE, memo=hydrated['memo'],
+                  memo_plain=json.dumps({'act': 'buy_2z', 'id': buyer.username}),
+                  confirmations=3)
+    with pytest.raises(RefundedZecNote):
+        credit_zec_purchase(**kwargs)
+    # Same note, wallet spelling of the identity differs only in case.
+    with pytest.raises(RefundedZecNote):
+        credit_zec_purchase(**dict(kwargs, txid=hydrated['txid'].upper(),
+                                   pool='SAPLING'))
+    monkeypatch.setenv('ZEC_INSTANT_CREDIT_MAX_ZATOSHI', '100000000')
+    monkeypatch.setenv('ZEC_INSTANT_CREDIT_DAILY_MAX_ZATOSHI', '100000000')
+    with pytest.raises(RefundedZecNote):
+        credit_zec_purchase_instantly(
+            amount_zat=50_000_000, policy=instant_credit_policy(),
+            **dict(kwargs, confirmations=0))
+    assert not ZecCreditReceipt.objects.exists()
+    assert _balance(buyer) == Decimal('5')
+    assert not Event.objects.filter(type='BOUGHT_TUZI').exists()
+    # A different output of the same transaction is a different note.
+    receipt = credit_zec_purchase(**dict(kwargs, output_index=1))
+    assert receipt.output_index == 1
+
+
+@pytest.mark.django_db
+def test_refund_cannot_be_recorded_after_same_note_issuance(creator_factory):
+    """The decision side of the boundary: issued first means never refunded."""
+    buyer = creator_factory(username='issued-first', tuzis=Decimal('5'))
+    txid = 'c0' * 32
+    record_zec_memo_observation(
+        txid=txid, pool='sapling', output_index=0,
+        amount_zec=Decimal('0.50000000'),
+        classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    ZecCreditReceipt.objects.create(
+        txid=txid, pool='sapling', output_index=0, creator=buyer,
+        amount_zec=Decimal('0.50000000'), tuzis_credited=Decimal('45000.000'),
+        tuzis_per_zec=RATE)
+    with pytest.raises(CommandError, match='already has a 2Z issuance'):
+        _record(txid, decision='refunded')
+    assert ZecMemoDisposition.objects.get(txid=txid).decision is None
+    _record(txid, decision='ignore', reason='refund ref; escalated')
+    assert ZecMemoDisposition.objects.get(txid=txid).decision == 'ignore'
+
+
+@pytest.mark.django_db(transaction=True)
+def test_refund_decision_and_issuance_serialize_on_one_note(creator_factory):
+    """An issuance in flight holds the per-note lock; a refund waits, then refuses."""
+    import threading
+
+    from django.db import close_old_connections, connection, transaction
+
+    from dj.apps.tuzis.zec import (
+        RefundedZecNote, credit_zec_purchase, take_note_disposition_lock,
+    )
+    buyer = creator_factory(username='serialized-buyer', tuzis=Decimal('5'))
+    txid = 'c1' * 32
+    identity = dict(txid=txid, pool='sapling', output_index=0,
+                    amount_zec=Decimal('0.50000000'))
+    record_zec_memo_observation(
+        **identity, classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    locked, release = threading.Event(), threading.Event()
+    outcome = {}
+
+    def issuer():
+        close_old_connections()
+        try:
+            with transaction.atomic():
+                take_note_disposition_lock(txid, 'sapling', 0)
+                locked.set()
+                release.wait(10)
+                outcome['receipt'] = credit_zec_purchase(
+                    creator=buyer, txid=txid, output_index=0, pool='sapling',
+                    amount_zec=Decimal('0.5'), tuzis_per_zec=RATE)
+        finally:
+            connection.close()
+
+    def refunder():
+        close_old_connections()
+        try:
+            outcome['refund'] = record_zec_memo_disposition(
+                **identity, decision='refunded', operator='ops', reason='r')
+        except Exception as exc:  # asserted below
+            outcome['refund'] = exc
+        finally:
+            connection.close()
+
+    first = threading.Thread(target=issuer)
+    first.start()
+    assert locked.wait(10)
+    second = threading.Thread(target=refunder)
+    second.start()
+    second.join(0.5)
+    assert second.is_alive(), 'refund decision must wait for the issuing transaction'
+    release.set()
+    first.join(10)
+    second.join(10)
+    assert outcome['receipt'].txid == txid
+    assert isinstance(outcome['refund'], ValueError)
+    assert ZecMemoDisposition.objects.get(txid=txid).decision is None
+
+    # And the other order: refunded first, the issuer is refused afterwards.
+    other = dict(identity, txid='c2' * 32)
+    record_zec_memo_observation(
+        **other, classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    record_zec_memo_disposition(**other, decision='refunded',
+                                operator='ops', reason='r')
+    with pytest.raises(RefundedZecNote):
+        credit_zec_purchase(creator=buyer, txid=other['txid'], output_index=0,
+                            pool='sapling', amount_zec=Decimal('0.5'),
+                            tuzis_per_zec=RATE)
+    assert ZecCreditReceipt.objects.filter(txid__in=[txid, other['txid']]).count() == 1
 
 
 @pytest.mark.django_db
