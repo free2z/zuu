@@ -1,6 +1,22 @@
 #!/usr/bin/env python3
 """Execute production native record transitions, without claiming SDK/device proof."""
-import argparse, hashlib, json, pathlib, shutil, subprocess, tempfile, urllib.request
+import argparse, hashlib, json, pathlib, shutil, subprocess, tempfile, time, urllib.error, urllib.request
+def fetch(url,path):
+    # Maven Central throttles shared CI runner IPs with 429; back off and retry
+    # transient failures instead of failing the gate. The digest check below
+    # still decides whether the bytes are acceptable.
+    part=path.with_name(path.name+'.part')
+    for attempt in range(8):
+        try:
+            urllib.request.urlretrieve(url,part);part.replace(path);return
+        except urllib.error.HTTPError as error:
+            if error.code not in (408,429) and error.code<500 or attempt==7: raise
+            delay=error.headers.get('Retry-After','')
+            delay=int(delay) if delay.isdigit() else 2**attempt
+        except (urllib.error.URLError,TimeoutError,ConnectionError):
+            if attempt==7: raise
+            delay=2**attempt
+        print(f'retrying {url} in {min(delay,60)}s',flush=True);time.sleep(min(delay,60))
 root=pathlib.Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser();parser.add_argument('platform',choices=['kotlin','swift']);parser.add_argument('--cache',type=pathlib.Path);args=parser.parse_args()
 # Guard the actual secure write callers as well as the pure transition corpus.
@@ -23,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='zuu384-native-record-') as tmp:
         for row in json.loads((root/'tests/jvm-artifacts.json').read_text()):
             path=cache/pathlib.PurePosixPath(row['path']).name
             if not path.exists():
-                urllib.request.urlretrieve('https://repo.maven.apache.org/maven2/'+row['path'],path)
+                fetch('https://repo.maven.apache.org/maven2/'+row['path'],path)
             assert hashlib.sha256(path.read_bytes()).hexdigest()==row['sha256'], 'artifact digest'
             jars.append(str(path))
         cp=':'.join(jars)
