@@ -411,7 +411,7 @@ def test_oversize_memo_refuses_before_reserving(creator_factory):
     assert not FundingReservation.objects.exists()
 
 
-@pytest.mark.parametrize("decision", [None, "refunded", "ignore"])
+@pytest.mark.parametrize("decision", [None, "ignore", "not_purchase"])
 def test_unknown_memo_then_exact_hydration_preserves_original_raw_clock(creator_factory, decision):
     from decimal import Decimal
     buyer=creator_factory(tuzis=0)
@@ -444,6 +444,42 @@ def test_unknown_memo_then_exact_hydration_preserves_original_raw_clock(creator_
     altered=dict(hydrated,memo=b'different'.hex())
     with pytest.raises(money.IdempotencyConflict,match='hydration_changed'):
         notes.capture_wallet_note(altered)
+
+
+def test_refunded_unknown_memo_is_terminal_after_exact_hydration(creator_factory):
+    """Unknown -> recorded refund -> valid hydrated buy_2z -> repeats: never issued."""
+    from decimal import Decimal
+    from dj.apps.economy.models import FundingReservation, ZecNoteDisposition
+    from dj.apps.ledger.models import Transfer
+    from dj.apps.tuzis.models import ZecCreditReceipt, ZecMemoDisposition
+    from dj.apps.tuzis.zec import record_zec_memo_observation, record_zec_memo_disposition
+    buyer=creator_factory(tuzis=0)
+    with transaction.atomic(): activate_for_test()
+    intent=original_zec_intent(buyer)
+    tx={'txid':'f'*64,'pool':'ironwood','output_index':0,'output_index_reliable':True,
+        'amount':float(Decimal(intent.quote['amount_zec'])),'amountZat':int(Decimal(intent.quote['amount_zec'])*100_000_000),
+        'memo':'','memo_available':False,'memo_format':'zcash_client_sqlite_content','confirmations':0}
+    assert not notes.capture_wallet_note(tx).credited
+    identity=dict(txid=tx['txid'],pool=tx['pool'],output_index=0,amount_zec=Decimal(tx['amountZat'])/100_000_000)
+    record_zec_memo_observation(**identity,classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    record_zec_memo_disposition(**identity,decision='refunded',operator='fixture',reason='ZEC returned')
+    decided=ZecMemoDisposition.objects.values().get(txid=tx['txid'])
+    transfers=Transfer.objects.count()
+    hydrated=dict(tx,memo=intent.rail_data['memo'].encode().hex(),memo_available=True,confirmations=3)
+    for _ in range(2):
+        for observed in (hydrated,tx,hydrated):
+            result=notes.capture_wallet_note(observed)
+            assert not result.credited and result.status=='resolved_observation'
+    raw=CapturedZecNote.objects.get(txid=tx['txid'])
+    assert raw.dispositions.filter(event_key=f'memo-hydration:{raw.pk}').exists()
+    assert not raw.dispositions.filter(kind__in=['issued','legacy_issued']).exists()
+    assert raw.dispositions.filter(kind='observed',evidence__decision='refunded').exists()
+    assert not ZecCreditReceipt.objects.filter(txid=tx['txid']).exists()
+    assert not FundingReservation.objects.filter(idempotency_key=f'live-zec:{raw.pk}').exists()
+    assert Transfer.objects.count()==transfers
+    buyer.refresh_from_db();assert buyer.tuzis==0
+    assert ZecMemoDisposition.objects.values().get(txid=tx['txid'])==decided
+    assert not ZecNoteDisposition.objects.filter(kind='issued').exists()
 
 
 @pytest.mark.parametrize('content',[b'', b'\xf6', '小'.encode(), b'\xf6'+b'opaque'])

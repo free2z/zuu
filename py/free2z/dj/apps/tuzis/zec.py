@@ -140,6 +140,81 @@ class ZecMemoDispositionNotObserved(ValueError):
     """An operator tried to resolve a note that was never observed."""
 
 
+class RefundedZecNote(Exception):
+    """An operator recorded that this exact note's ZEC was sent back.
+
+    ``refunded`` is terminal for issuance. Hydrating the note's memo later (a
+    recovered full transaction, a parser repair, a different wallet source)
+    never turns a refunded note into a purchase: the payer already has their
+    ZEC, so issuing 2Z as well would pay them twice. Nothing is written when
+    this is raised.
+    """
+
+    def __init__(self, disposition: ZecMemoDisposition):
+        self.disposition = disposition
+        super().__init__(f"note {disposition} was refunded; it is never issued")
+
+
+def take_note_disposition_lock(txid: str, pool: str, output_index: int) -> None:
+    """Serialize a refund decision with 2Z issuance for ONE note identity.
+
+    Both writers take this transaction-scoped advisory lock before they look at
+    the other's state: the disposition writer before checking for an issuance,
+    and every issuance path before checking for a refund and creating its
+    receipt in the same transaction. Whichever commits first is therefore
+    always visible to the second, so a note can end up refunded or issued but
+    never both. The key is the canonical (lower-case) disposition identity, the
+    same one ``ZecMemoDisposition`` rows are stored under. Must be called
+    inside ``transaction.atomic()``; released at commit/rollback.
+    """
+    if connection.vendor != "postgresql":
+        return
+    key = f"zec-note-disposition:{str(txid).lower()}:{str(pool).lower()}:{int(output_index)}"
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [key])
+
+
+def refunded_note_disposition(txid: str, pool: str, output_index: int):
+    """The ``refunded`` disposition for exactly this note, or ``None``.
+
+    Disposition rows are keyed on the canonical lower-case identity; issuance
+    paths may carry the wallet's spelling, so compare canonically.
+    """
+    return ZecMemoDisposition.objects.filter(
+        txid=str(txid).lower(), pool=str(pool).lower(),
+        output_index=output_index,
+        decision=ZecMemoDisposition.REFUNDED,
+    ).first()
+
+
+def _note_has_issuance(txid: str, pool: str, output_index: int) -> bool:
+    """Whether 2Z issuance (or a legacy claim of it) exists for this note.
+
+    Mirrors what the issuance paths themselves treat as "already handled":
+    an exact same-note receipt, a whole-transaction legacy receipt (backfilled
+    or pool-less, see ``legacy_claim``), an adoptable legacy ``buy_2z``
+    transaction row with no receipt yet, or an issued captured-note fact.
+    """
+    from django.db.models import Q
+
+    from dj.apps.economy.models import ZecNoteDisposition
+    from dj.apps.g12f.models.transaction import Transaction
+
+    receipts = ZecCreditReceipt.objects.filter(txid__iexact=txid)
+    if receipts.filter(
+            Q(pool__iexact=pool, output_index=output_index)
+            | Q(backfilled=True) | Q(pool="")).exists():
+        return True
+    if not receipts.exists() and Transaction.objects.filter(
+            txid__iexact=txid, action="buy_2z").exists():
+        return True
+    return ZecNoteDisposition.objects.filter(
+        note__txid__iexact=txid, note__pool__iexact=pool,
+        note__output_index=output_index,
+        kind__in=["issued", "legacy_issued"]).exists()
+
+
 def _strict_alias(tx, keys, label):
     values = [tx[key] for key in keys if key in tx and tx[key] is not None]
     if not values:
@@ -344,6 +419,10 @@ def record_zec_memo_disposition(
                 "recorded 2Z amount")
 
     with transaction.atomic():
+        if decision == ZecMemoDisposition.REFUNDED:
+            # Taken first, before the row lock, so the lock order is the same
+            # as issuance's (per-note advisory lock, then rows).
+            take_note_disposition_lock(txid, pool, output_index)
         disposition = ZecMemoDisposition.objects.select_for_update().filter(
             txid=txid, pool=pool, output_index=output_index).first()
         if disposition is None:
@@ -366,16 +445,31 @@ def record_zec_memo_disposition(
             not in (ZecMemoDisposition.PAGE_CLASSIFICATIONS |
                     {ZecMemoDisposition.TRANSACTION_UNAVAILABLE})
         ):
-            # credit_pages_unified refuses to record a refunded note on a
-            # page that later appears; credit_creators has no such guard, so
-            # a refunded buy_2z memo that a parser repair made readable would
-            # ALSO be credited in 2Z. Until that path honours it, a refund of
-            # a purchase is `ignore` plus escalation, as the runbook says.
+            # A refund is accepted only where every issuance path is known to
+            # honour it: credit_pages_unified for page observations, and the
+            # captured-note processor plus credit_zec_purchase (both refuse a
+            # refunded note at issuance, under take_note_disposition_lock) for
+            # an unavailable transaction that later hydrates. An unparseable
+            # buy_2z refund keeps the conservative runbook path below.
             # (Found by the codex adversarial review.)
             raise ValueError(
                 "refunded applies only to a page observation; for a buy_2z "
                 "observation use ignore with the refund reference and "
                 "escalate (see docs/zcash/malformed-memo-dispositions.md)")
+        if (
+            decision == ZecMemoDisposition.REFUNDED
+            and disposition.decision is None
+        ):
+            # The serialization boundary with issuance. Under the per-note
+            # lock taken above, which every issuance path also takes, a note that has already
+            # been issued (or claimed by legacy issuance) cannot also be
+            # recorded as refunded; one that is recorded as refunded first is
+            # refused by every issuance path afterwards.
+            if _note_has_issuance(txid, pool, output_index):
+                raise ValueError(
+                    "refunded cannot be recorded for a note that already has "
+                    "a 2Z issuance; record ignore with the refund reference "
+                    "and escalate")
         if disposition.decision is None:
             disposition.decision = decision
             disposition.operator = operator
@@ -855,7 +949,8 @@ def credit_zec_purchase(
     """Issue 2Z for one received ZEC note, exactly once, atomically.
 
     Raises:class:`AlreadyCredited` if a receipt for ``(txid, output_index)``
-    already exists — nothing is written in that case.
+    already exists, and:class:`RefundedZecNote` if an operator recorded this
+    exact note as refunded — nothing is written in either case.
 
     Everything else happens inside a single ``transaction.atomic()``:
 
@@ -902,6 +997,14 @@ def credit_zec_purchase(
             # Retry through the durable ingestion boundary outside this TX.
             from dj.apps.economy.services import EconomicRefusal
             raise EconomicRefusal('captured_note_boundary_retry')
+        # A refunded note is terminal for issuance, whatever its memo says
+        # now. Checked under the per-note lock the disposition writer takes,
+        # and in the same transaction that creates the receipt, so a refund
+        # and an issuance of one note serialize (see take_note_disposition_lock).
+        take_note_disposition_lock(txid, pool, output_index)
+        refunded = refunded_note_disposition(txid, pool, output_index)
+        if refunded is not None:
+            raise RefundedZecNote(refunded)
         try:
             # Savepoint: a losing race here must not poison the outer
             # transaction, it must just mean "somebody else credited it".

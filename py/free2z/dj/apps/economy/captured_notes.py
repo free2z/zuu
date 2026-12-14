@@ -439,8 +439,12 @@ def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False
         return CapturedFundingResult('ignored_zero', None, False, 'zero_value_note')
     creator = purchase_target(note)
     from dj.apps.tuzis.models import ZecCreditReceipt,ZecMemoDisposition
+    from dj.apps.tuzis.zec import take_note_disposition_lock
     from dj.apps.g12f.models.transaction import Transaction
-    disposition=ZecMemoDisposition.objects.filter(txid=note.txid,pool=note.pool,output_index=note.output_index,decision__isnull=False).first()
+    # Serialize with dispose_zec_memo for this note: a refund recorded before
+    # this point is seen below; one attempted after it sees our issuance.
+    take_note_disposition_lock(note.txid,note.pool,note.output_index)
+    disposition=ZecMemoDisposition.objects.filter(txid=note.txid.lower(),pool=note.pool.lower(),output_index=note.output_index,decision__isnull=False).first()
     from django.db.models import Q
     legacy=(ZecCreditReceipt.objects.filter(txid=note.txid).filter(Q(backfilled=True)|Q(pool='')).exists()
         or ZecCreditReceipt.objects.filter(txid=note.txid,pool=note.pool,output_index=note.output_index).exists()
@@ -453,8 +457,15 @@ def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False
             'evidence':dict(evidence,reason='retired_original_contract_requires_resolution')})
         return CapturedFundingResult('pending_resolution',f'captured-note:{note.pk}',False,'retired_original_contract_requires_resolution')
     reason = 'unattributed_purchase' if creator is None else None
+    # Operator decisions are terminal for the observation they describe. The
+    # one exception: an `ignore`/`not_purchase` decision on a note whose
+    # transaction details were unavailable acknowledges only that nothing
+    # could be read; once the memo hydrates it follows normal idempotent
+    # issuance. `refunded` is never that exception -- the payer already has
+    # their ZEC back, so a later hydrated purchase memo must not issue 2Z too.
     if disposition is not None and not (
             disposition.classification == ZecMemoDisposition.TRANSACTION_UNAVAILABLE
+            and disposition.decision != ZecMemoDisposition.REFUNDED
             and note.memo_hex is not None):
         ZecNoteDisposition.objects.get_or_create(event_key=f'operator-disposition:{note.pk}:{disposition.pk}',defaults={
             'note':note,'kind':'observed','evidence':{'source_reference':f'zec-memo-disposition:{disposition.pk}',
