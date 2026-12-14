@@ -12507,7 +12507,7 @@
       "path": "py/free2z/dj/apps/pricing/management/commands/refresh_zec_price.py",
       "subsystem": "pricing",
       "kind": "django-python",
-      "sha256": "5ca2613caa0fc94826cd33db750cc038953cece5dd231e69eb4d67ad9d009443",
+      "sha256": "48c274860dc02b0edd3fef588c3483193ded7fbe41f2223302f21eb74a3eb0b6",
       "facts": [],
       "triage": {
         "owner": "free2z",
