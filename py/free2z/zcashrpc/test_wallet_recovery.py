@@ -1,4 +1,6 @@
 """Exercise the production audit entry point and durable recovery scheduler."""
+import contextlib
+import io
 import os
 import sqlite3
 import subprocess
@@ -233,6 +235,66 @@ class RecoveryTests(unittest.TestCase):
                    WALLET_RECOVERY_STATE=self.state)
         with patch.dict(os.environ, env), patch('zcashrpc.wallet_recovery.time.monotonic', side_effect=now):
             self.assertEqual(main(), 1)
+
+    def _cursor(self):
+        with sqlite3.connect(self.state) as state:
+            return state.execute('SELECT cursor FROM checkpoint').fetchone()[0]
+
+    def test_long_hydrated_history_is_admitted_every_cycle(self):
+        """Preflight -> credit_creators gate -> credit_pages_unified gate, repeated.
+
+        257+ fully hydrated transactions used to make each command gate restart
+        the traversal the preflight had just finished and reset, so it hit the
+        row budget and refused credit admission on every cycle, forever.
+        """
+        from zcashrpc.wallet_hydration import verify_wallet
+        with sqlite3.connect(self.wallet) as wallet:
+            wallet.executemany('INSERT INTO transactions VALUES(?,?,x\'01\',100)',
+                               ((i, i.to_bytes(32, 'little')) for i in range(2, 302)))
+            wallet.executemany("INSERT INTO orchard_received_notes VALUES(?,1,x'f6')",
+                               ((i,) for i in range(2, 302)))
+        env = dict(WALLET_DB=self.wallet, WALLET_RECOVERY_BINARY='wallet-recover',
+                   WALLET_RECOVERY_SERVER=self.config['server'], WALLET_RECOVERY_NETWORK='main',
+                   WALLET_RECOVERY_STATE=self.state)
+        with patch.dict(os.environ, env), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n') as command:
+            for _cycle in range(4):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(), 0)
+                # The genuinely unknown note stays counted, not silently admitted.
+                self.assertIn('credit-loop: 1 positive', err.getvalue())
+                cursor = self._cursor()
+                # Both credit commands' admission gates: audit only, never a
+                # recovery restart, so the preflight's checkpoint is untouched.
+                self.assertEqual(verify_wallet(self.wallet), 1)
+                self.assertEqual(verify_wallet(self.wallet), 1)
+                self.assertEqual(self._cursor(), cursor)
+            # Recovery still made bounded progress and reached the unknown note.
+            self.assertGreaterEqual(command.call_count, 1)
+
+    def test_preflight_reports_page_progress_without_claiming_full_verification(self):
+        with sqlite3.connect(self.wallet) as db:
+            db.execute("UPDATE transactions SET raw=x'01'")
+            db.execute("UPDATE orchard_received_notes SET memo=x'f6'")
+            db.execute("INSERT INTO transactions VALUES(2,?,x'01',100)", (bytes([2]) * 32,))
+            db.execute("INSERT INTO orchard_received_notes VALUES(2,1,x'f6')")
+        env = dict(WALLET_DB=self.wallet, WALLET_RECOVERY_BINARY='wallet-recover',
+                   WALLET_RECOVERY_SERVER=self.config['server'], WALLET_RECOVERY_NETWORK='main',
+                   WALLET_RECOVERY_STATE=self.state)
+        with patch.dict(os.environ, env), patch('zcashrpc.wallet_recovery.SCAN_ROWS', 1), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command') as command:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(main(), 0)
+            self.assertIn('checkpoint retained', err.getvalue())
+            self.assertNotIn('full transaction hydration verified', out.getvalue())
+            self.assertEqual(self._cursor(), 1)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(), 0)
+            self.assertIn('full transaction hydration verified', out.getvalue())
+            command.assert_not_called()
 
     def test_small_row_cap_commits_checkpoint_before_refusal(self):
         from zcashrpc.wallet_recovery import ScanBudgetExceeded

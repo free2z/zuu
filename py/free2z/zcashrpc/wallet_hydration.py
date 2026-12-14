@@ -77,9 +77,34 @@ def received_pools(conn):
     return pools
 
 
+def advance_recovery(wallet_db) -> bool:
+    """Advance opt-in recovery by at most one bounded page.
+
+    Returns ``False`` when the traversal stopped at its row budget with its
+    checkpoint committed: that is progress, resumed by the next cycle, not a
+    failure. Every other recovery error (deadline, command failure, schema,
+    state) still propagates and fails the preflight closed.
+
+    Only the per-cycle preflight (``main``) may call this. Credit admission
+    (``verify_wallet``) never advances or restarts the traversal: when it did,
+    each command gate rescanned from the cursor the preflight had just reset,
+    so a history longer than one page could never be admitted.
+    """
+    from zcashrpc.wallet_recovery import ScanBudgetExceeded, recover_configured
+    try:
+        recover_configured(wallet_db)
+    except ScanBudgetExceeded:
+        return False
+    return True
+
+
 def verify_wallet(wallet_db):
-    from zcashrpc.wallet_recovery import recover_configured
-    recover_configured(wallet_db)
+    """Credit-admission check: the read-only hydration audit, nothing else.
+
+    Unknown notes are counted here and refused per note by the credit
+    commands (their instructions are masked by the adapter); recovery
+    progress is neither required nor changed by admission.
+    """
     return incomplete_received_transactions(wallet_db)
 
 
@@ -144,10 +169,14 @@ def main() -> int:
         print("!! wallet hydration failed: WALLET_DB is required", file=sys.stderr)
         return 1
     try:
+        traversal_complete = advance_recovery(wallet_db)
         incomplete = verify_wallet(wallet_db)
     except (OSError, sqlite3.Error, ValueError, subprocess.SubprocessError):
         print("!! wallet hydration failed: recovery or wallet audit unavailable", file=sys.stderr)
         return 1
+    if not traversal_complete:
+        print("credit-loop: wallet recovery advanced one bounded page; "
+              "checkpoint retained for the next cycle", file=sys.stderr)
     if incomplete:
         print(
             f"credit-loop: {incomplete} positive "
@@ -159,7 +188,12 @@ def main() -> int:
             file=sys.stderr,
         )
         return 0
-    print("credit-loop: full transaction hydration verified")
+    if traversal_complete:
+        print("credit-loop: full transaction hydration verified")
+    else:
+        # Zero unknown notes, so nothing is masked; recovery is merely
+        # mid-traversal. Never reported as a completed verification.
+        print("credit-loop: no unknown positive notes; recovery traversal in progress")
     return 0
 
 
