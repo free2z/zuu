@@ -620,11 +620,55 @@ class LicenseEvidenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     licenses.collect(root, metadata, root / 'cargo', root / 'out')
 
+    def git_fixture(self, root, source, checkout='abcdef1', crate_files=None, root_files=None):
+        rev = 'abcdef1' + '0' * 33
+        source = source.format(rev=rev)
+        checkout_dir = root / 'cargo/git/checkouts/librustzcash-0123456789abcdef' / checkout
+        crate_dir = checkout_dir / 'components/fixture'
+        crate_dir.mkdir(parents=True)
+        (crate_dir / 'Cargo.toml').write_text('[package]\nname="fixture"\nversion="1.0.0"\n')
+        for name, data in (crate_files or {}).items():
+            (crate_dir / name).write_bytes(data)
+        for name, data in (root_files or {}).items():
+            (checkout_dir / name).write_bytes(data)
+        project = root / 'rs/zcash-payment-hooks'
+        project.mkdir(parents=True)
+        (project / 'Cargo.lock').write_text(f'[[package]]\nname="fixture"\nversion="1.0.0"\nsource="{source}"\n')
+        supplements = root / 'build/free2z/host-licenses'
+        supplements.mkdir(parents=True)
+        (supplements / 'manifest.json').write_text(json.dumps(dict(schema_version=1, packages=[])))
+        return dict(packages=[dict(name='fixture', version='1.0.0', source=source, license='MIT',
+                                   manifest_path=str(crate_dir / 'Cargo.toml'))]), rev
+
+    def test_exact_upstream_librustzcash_git_crate_licenses_are_retained(self):
+        source = 'git+https://github.com/zcash/librustzcash?rev={rev}#abcdef10'
+        for crate_files, root_files, expected in (
+                ({'LICENSE-MIT': b'crate'}, {'LICENSE-MIT': b'repo'}, 'LICENSE-MIT'),
+                ({}, {'LICENSE-MIT': b'repo'}, 'repository/LICENSE-MIT')):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                metadata, rev = self.git_fixture(root, source, crate_files=crate_files, root_files=root_files)
+                licenses.collect(root, metadata, root / 'cargo', root / 'out')
+                target = root / ('out/fixture-1.0.0+git-' + rev[:12])
+                self.assertTrue((target / expected).is_file())
+
+    def test_other_git_sources_and_foreign_checkouts_fail(self):
+        for source, checkout, error in (
+                ('git+https://github.com/free2z/librustzcash?rev={rev}#abcdef10', 'abcdef1', 'unsupported crate source'),
+                ('git+https://github.com/zcash/librustzcash?branch=main#abcdef10', 'abcdef1', 'unsupported crate source'),
+                ('git+https://github.com/zcash/librustzcash?rev={rev}#abcdef10', 'fedcba9', 'outside its locked revision'),
+                ('git+https://github.com/zcash/librustzcash?rev={rev}#abcdef10', 'abcdef1', 'no reviewed license')):
+            with self.subTest(source=source, checkout=checkout), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                metadata, _ = self.git_fixture(root, source, checkout=checkout)
+                with self.assertRaisesRegex(ValueError, error):
+                    licenses.collect(root, metadata, root / 'cargo', root / 'out')
+
     def test_checked_in_supplements_match_locked_inputs(self):
         locked = {(p['name'], p['version'], p.get('source')): p.get('checksum')
                   for p in tomllib.loads((ROOT / 'rs/zcash-payment-hooks/Cargo.lock').read_text())['package']}
         rows = licenses.load_supplements(ROOT / 'build/free2z/host-licenses', locked)
-        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(rows), 15)
         self.assertIn('host_runtime/licenses.py', (ROOT / 'scripts/free2z/host-rust-build.sh').read_text())
         self.assertIn("'build/free2z/host-licenses'", (ROOT / 'scripts/free2z/host-runtime.py').read_text())
 
