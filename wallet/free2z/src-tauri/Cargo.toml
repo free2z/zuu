@@ -60,7 +60,7 @@ tauri-plugin-opener = "2"
 # `src/lib/api/http.ts`) and needs no jar, so this surface's HTTP client is
 # stateless: it carries only the credentials the caller put on the request.
 # The rest of the default set is kept verbatim.
-tauri-plugin-http = { version = "2.5.9", default-features = false, features = [
+tauri-plugin-http = { version = "2.10.0", default-features = false, features = [
     "rustls-tls",
     "http2",
     "charset",

@@ -35,7 +35,7 @@ fn policy_window(android: bool) -> WebviewWindow<MockRuntime> {
             tauri_plugin_http::init(),
             android,
         ))
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("the free2z app builds from its own tauri.conf.json");
     // "main" is the label both capability files scope themselves to.
     WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -71,16 +71,16 @@ fn fetch_request(
         // top-level (local) URL for a subframe's IPC. So the reach of this
         // command has to be decided by URL scope, not by caller.
         url: WEBVIEW_ORIGIN.parse().unwrap(),
-        body: InvokeBody::Json(serde_json::json!({
-            "clientConfig": {
-                "method": method,
-                "url": url,
-                "headers": [["accept", "application/json"]],
-                "data": null,
-                "maxRedirections": redirects,
-            }
+        // tauri-plugin-http >= 2.9 (the guest JS of the same version) sends
+        // the options as percent-encoded JSON in the `client-config` header
+        // and the request payload as the raw body.
+        body: InvokeBody::Raw(Vec::new()),
+        headers: client_config_header(serde_json::json!({
+            "method": method,
+            "url": url,
+            "headers": [["accept", "application/json"]],
+            "maxRedirections": redirects,
         })),
-        headers: Default::default(),
         invoke_key: INVOKE_KEY.to_string(),
     };
     tauri::test::get_ipc_response(window, request)
@@ -304,7 +304,7 @@ fn android_direct_opener_cannot_launch_checkout_or_web_billing() {
             tauri_plugin_opener::init(),
             true,
         ))
-        .build(tauri::generate_context!())
+        .build(app_context())
         .unwrap();
     let window = WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
@@ -359,4 +359,27 @@ fn android_remote_webview_navigation_cannot_replace_the_purchase_policy() {
         assert!(!plugin.on_navigation(&webview, &url.parse().unwrap()));
     }
     assert!(plugin.on_navigation(&webview, &WEBVIEW_ORIGIN.parse().unwrap()));
+}
+
+/// One `generate_context!()` expansion per test binary: on macOS each
+/// expansion embeds an Info.plist under a fixed linker symbol.
+fn app_context() -> tauri::Context<MockRuntime> {
+    tauri::generate_context!()
+}
+
+/// What `@tauri-apps/plugin-http`'s `fetch` sends:
+/// `{ "client-config": encodeURIComponent(JSON.stringify(config)) }`.
+fn client_config_header(config: serde_json::Value) -> tauri::http::HeaderMap {
+    let json = config.to_string();
+    let mut encoded = String::with_capacity(json.len() * 3);
+    for byte in json.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    let mut headers = tauri::http::HeaderMap::new();
+    headers.insert("client-config", encoded.parse().unwrap());
+    headers
 }
