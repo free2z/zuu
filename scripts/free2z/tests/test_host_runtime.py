@@ -622,9 +622,10 @@ class LicenseEvidenceTests(unittest.TestCase):
 
     def test_checked_in_supplements_match_locked_inputs(self):
         locked = {(p['name'], p['version'], p.get('source')): p.get('checksum')
-                  for p in tomllib.loads((ROOT / 'rs/zcash-payment-hooks/Cargo.lock').read_text())['package']}
+                  for lock in ('rs/zcash-payment-hooks/Cargo.lock', 'rs/zcash-wallet-recovery/Cargo.lock')
+                  for p in tomllib.loads((ROOT / lock).read_text())['package']}
         rows = licenses.load_supplements(ROOT / 'build/free2z/host-licenses', locked)
-        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(rows), 28)
         self.assertIn('host_runtime/licenses.py', (ROOT / 'scripts/free2z/host-rust-build.sh').read_text())
         self.assertIn("'build/free2z/host-licenses'", (ROOT / 'scripts/free2z/host-runtime.py').read_text())
 
