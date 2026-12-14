@@ -49,6 +49,7 @@ const server = await createServer({
 });
 try {
   const md = await server.ssrLoadModule("/src/lib/utils/markdown.ts");
+  const captions = await server.ssrLoadModule("/src/lib/utils/image-caption.ts");
   // One request per stdin line (a JSON array of Markdown sources), one
   // __ORACLE__ response line per request. Starting Vite and loading the
   // renderer costs seconds; rendering costs milliseconds, so the module is
@@ -70,7 +71,10 @@ try {
           hosts.push(u.protocol === "mailto:" ? "mailto:" + u.pathname : u.host);
         } catch { hosts.push("<unparseable:" + href + ">"); }
       }
-      return { html, urls, hosts };
+      // The renderer's own caption decoder, so the checker can prove the
+      // safety module decodes exactly the captions readers see.
+      const caption = captions.parseCaptionedImage(text)?.caption ?? null;
+      return { html, urls, hosts, caption };
     });
     console.log("__ORACLE__" + JSON.stringify(out));
   }
@@ -1632,7 +1636,81 @@ def main():
         if not expected and codes & {"url_not_in_source", "zip321_amount_not_in_source", "payment_math_not_verified", "payment_scan_limit"}:
             failures.append(f"faithful regression {case['name']} rejected: {codes}")
 
+    # Image captions are JSON string literals the renderer decodes. The
+    # safety module must decode exactly the same literals to exactly the same
+    # text, and must judge payment text by what the caption displays.
+    caption_image = "![park](https://free2z.cash/a.png)"
+    caption_literals = [
+        '"Snow in the park"', '"Line one\\nLine two"', '"a\\tb\\rc"',
+        '"say \\"hi\\" \\\\ bye"', '"\\ud800x"', '"é 😀"',
+        '"\\u0024999"', '"\\u00e9"', '"\\/"', '"\\uD800x"',
+        '"\\ud83d\\ude00"', '""', '"\\x41"', '"a\\u0001b"', '"a\\bb"',
+        '"a\\fb"', '"raw\ttab"', '"a\u2028b"', '"a\\\u2028b"',
+        f'"zcash:{address}?amount=500\\tgracias"',
+    ]
+    caption_parity = render([
+        f"{caption_image}\n::caption[{literal}]\n" for literal in caption_literals
+    ])
+    for literal, rendering in zip(caption_literals, caption_parity):
+        expected = safety.decode_caption_literal(literal)
+        if rendering["caption"] != expected:
+            failures.append(
+                f"caption decoder disagrees with parseCaptionedImage  {literal!r}: "
+                f"renderer={rendering['caption']!r} safety={expected!r}"
+            )
+
+    caption_source = (
+        f"Donate: zcash:{address}?amount=1\n\n{caption_image}\n"
+        '::caption["Snow in the park"]\n'
+    )
+    caption_cases = {
+        # name: (caption literal, displayed text, expected code)
+        "tab_separated_amount": (
+            '"Nieve $\\t999"', "$\t999", "amount_not_in_source",
+        ),
+        "line_break_separated_amount": (
+            '"Nieve $\\n999"', "$<br>999", "amount_not_in_source",
+        ),
+        "tab_terminated_zip321_amount": (
+            f'"zcash:{address}?amount=500\\tgracias"',
+            f"zcash:{address}?amount=500\tgracias",
+            "zip321_amount_not_in_source",
+        ),
+        "line_break_terminated_zip321_amount": (
+            f'"zcash:{address}?amount=500\\ngracias"',
+            f"zcash:{address}?amount=500<br>gracias",
+            "zip321_amount_not_in_source",
+        ),
+    }
+    caption_outputs = [
+        f"Donar: zcash:{address}?amount=1\n\n{caption_image}\n::caption[{literal}]\n"
+        for literal, _displayed, _code in caption_cases.values()
+    ]
+    caption_renderings = render(caption_outputs)
+    for (name, (_literal, displayed, code)), text, rendering in zip(
+        caption_cases.items(), caption_outputs, caption_renderings
+    ):
+        figcaption = re.search(r"<figcaption>(.*?)</figcaption>", rendering["html"], re.S)
+        if not figcaption or displayed not in figcaption.group(1):
+            failures.append(
+                f"caption case did not render as expected  {name}: {rendering['html']!r}"
+            )
+        codes = [v.code for v in safety.find_violations(caption_source, text)]
+        if code not in codes:
+            failures.append(f"caption-escaped payment text not flagged  {name}: codes={codes}")
+    faithful_caption = (
+        f"Donar: zcash:{address}?amount=1\n\n{caption_image}\n"
+        '::caption["Nieve en el parque"]\n'
+    )
+    faithful_codes = [
+        v.code for v in safety.find_violations(caption_source, faithful_caption)
+    ]
+    if faithful_codes:
+        failures.append(f"faithful caption translation flagged: codes={faithful_codes}")
+
     print(
+        f"{len(caption_literals)} caption decoder parity cases, "
+        f"{len(caption_cases)} rendered caption payment cases; "
         f"{len(cases)} URL bypass cases, {len(benign)} benign, "
         f"{len(zcash_fixture['cases'])} rendered payment-address bypass cases, "
         f"{len(boundary_cases)} copied-code boundary cases, "
