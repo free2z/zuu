@@ -647,7 +647,7 @@ expect(
 expect(
   "Fastlane lock",
   capture(/^    fastlane \(([^)]+)\)$/m, gemLock, "Fastlane lock"),
-  "2.237.0",
+  "2.243.0",
 );
 expect(
   "Bundler lock",
