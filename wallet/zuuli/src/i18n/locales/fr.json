@@ -680,7 +680,10 @@
           "noCardPurchasesYet": "Aucun achat par carte pour l'instant",
           "yourAvailableCardPurchaseHistoryWillShow": "L’historique de vos achats par carte disponible s’affichera ici.",
           "totalBought": "Achats affichés",
-          "added2Zs": "Ajout de 2Z"
+          "added2Zs": "Ajout de 2Z",
+          "latestOfTotal": "Affichage des {shown, number} achats par carte les plus récents sur {total, number}.",
+          "unprovenExcluded": "Exclut {count, plural, one {# achat} other {# achats}} dont le crédit n'a pas pu être confirmé.",
+          "issuanceUnavailable": "Crédit non confirmé"
         },
         "accountBilling": {
           "refreshed": "Solde du compte actualisé. Des paiements en attente peuvent encore être en cours de traitement.",

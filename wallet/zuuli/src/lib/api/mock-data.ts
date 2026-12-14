@@ -118,12 +118,28 @@ export const mockCreators: SimpleCreator[] = [
   ),
 ];
 
+// Same shape as GET /api/stripe/transactions/: card purchases only, with the
+// backend's issuance proof. The second row is a historical purchase whose
+// original issuance is unproven, so the UI must show it as unavailable.
 export const mockTransactions: TuziTransaction[] = [
   {
-    id: 1,
+    id: 2,
     amount: 2000,
     tuzis_credited: 2000,
     timestamp: new Date(Date.now() - 3 * 86400000).toISOString(),
+    status: "credited",
+    credited: true,
+    credited_m2z: "2000000",
+    kind: "buy",
+  },
+  {
+    id: 1,
+    amount: 500,
+    tuzis_credited: 500,
+    timestamp: new Date(Date.now() - 40 * 86400000).toISOString(),
+    status: "unavailable",
+    credited: false,
+    credited_m2z: null,
     kind: "buy",
   },
 ];
