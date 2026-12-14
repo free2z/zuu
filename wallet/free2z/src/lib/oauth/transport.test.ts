@@ -144,6 +144,38 @@ describe("OAuth session lifecycle", () => {
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
+  // #380: the backend completes a transaction only for the principal that
+  // started it. An association must therefore START with the same knox token
+  // that later completes it; a login starts (and completes) anonymously.
+  it.each([
+    [true, "account-a", "account-a"],
+    [false, null, undefined],
+  ] as const)(
+    "starts associate=%s (signed in as %s) with initiating token %s",
+    async (associate, signedIn, expectedToken) => {
+      installBrowser();
+      const [{ captureOAuthCode }, { setToken }] = await Promise.all([
+        import("./transport"),
+        import("../api/http"),
+      ]);
+      setToken(signedIn);
+      const buildStart = vi.fn(async (redirectUri: string) =>
+        startResponse(redirectUri),
+      );
+
+      // No popup is available, so the attempt stops right after starting.
+      await expect(
+        captureOAuthCode("google", associate, buildStart),
+      ).rejects.toThrow();
+      expect(buildStart).toHaveBeenCalledOnce();
+      expect(buildStart).toHaveBeenCalledWith(
+        "https://app.example",
+        undefined,
+        expectedToken,
+      );
+    },
+  );
+
   it("rejects a token change while completion is awaiting backend work", async () => {
     installBrowser();
     const [{ withOAuthSession }, { buildSessionBinding }, http] = await Promise.all([

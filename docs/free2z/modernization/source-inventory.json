@@ -29,7 +29,7 @@
       "path": "docs/about-free2z/README.md",
       "subsystem": "documentation",
       "kind": "public-documentation",
-      "sha256": "0507aa3c02f7a1d8133831566109adc16c23333b4930302cc3fcb817010dbf0f",
+      "sha256": "122e02b98125f05993f92b9f192cbc5153837bd98700a264e10712b392981af3",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -4730,7 +4730,7 @@
       "path": "py/free2z/dj/apps/g12f/account_deletion.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "50863af67eef1e7481df56424483906a0c1d81f732519b9ec1485b1564f6b979",
+      "sha256": "ec1334ade3d9115c787c70abf28501826a11f2301700ed6e793bfd185b27f192",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -5935,7 +5935,7 @@
       "path": "py/free2z/dj/apps/g12f/test_account_deletion_grace.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "31f40b7958da6efc9ecfd81d79c332d11f2df362840b6bb79685865cad31b61c",
+      "sha256": "9b01ec775a66e14af18e9a7f0f6f08108947215d966f70741bb71183a67dc720",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -6935,6 +6935,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/g12f/test_translation_captions.py",
+      "subsystem": "g12f",
+      "kind": "django-python",
+      "sha256": "e78217fcc2237f4d8e5fbb01fc9cbfd1ce9bed61f8e200f8b7705976b9d0a441",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/g12f/test_translation_delivery_timeouts.py",
       "subsystem": "g12f",
       "kind": "django-python",
@@ -7506,7 +7519,7 @@
       "path": "py/free2z/dj/apps/g12f/translation/safety.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "0a427bf99a507e8ae5eee2af388087f8861d8390fc6c7afe872aa1a52512ec55",
+      "sha256": "058b6677ebe114ff5ac9c30fec87db12f4268d227e848be1208770593c3666de",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -13163,6 +13176,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/social/test_initiator_binding.py",
+      "subsystem": "social",
+      "kind": "django-python",
+      "sha256": "effa8aabf7e61a2c069f349eb0cc27e8f1f2ed0730e6770bafb146e42c9d101c",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/social/test_social.py",
       "subsystem": "social",
       "kind": "django-python",
@@ -13233,47 +13259,47 @@
       "path": "py/free2z/dj/apps/social/views.py",
       "subsystem": "social",
       "kind": "django-python",
-      "sha256": "9b28e445e9497156c5a788eb02112f002a96e45196bf9dc2cbd44c04ae642d48",
+      "sha256": "af490d41ce528ad3e5bd4465be6bbf38edf1d4145e41ecf81a08645ddbd0d543",
       "facts": [
         {
           "type": "declaration",
           "name": "SocialStartView",
-          "line": 343
+          "line": 392
         },
         {
           "type": "declaration",
           "name": "ZuuliMobileOAuthRelayView",
-          "line": 521
+          "line": 570
         },
         {
           "type": "declaration",
           "name": "SocialLoginView",
-          "line": 621
+          "line": 675
         },
         {
           "type": "declaration",
           "name": "SocialIdentityListView",
-          "line": 1109
+          "line": 1175
         },
         {
           "type": "declaration",
           "name": "SocialUnlinkView",
-          "line": 1135
+          "line": 1201
         },
         {
           "type": "declaration",
           "name": "SocialAppleUnlinkView",
-          "line": 1242
+          "line": 1308
         },
         {
           "type": "declaration",
           "name": "SocialProvidersView",
-          "line": 1285
+          "line": 1351
         },
         {
           "type": "declaration",
           "name": "ZuuliMobileSocialProvidersView",
-          "line": 1313
+          "line": 1379
         }
       ],
       "triage": {
