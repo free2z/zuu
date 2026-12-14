@@ -8,6 +8,10 @@ import tarfile
 import tomllib
 
 REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
+# The only accepted git source: one exact upstream librustzcash revision (the NU8
+# bridge in rs/zcash-payment-hooks/Cargo.toml). Never a fork, never a branch.
+UPSTREAM_GIT = re.compile(
+    r'git\+https://github\.com/zcash/librustzcash\?rev=([0-9a-f]{40})#([0-9a-f]{7,40})')
 PREFIXES = ('license', 'licence', 'copying', 'copyright', 'notice')
 MAX_FILE = 4 * 1024 ** 2
 
@@ -142,6 +146,25 @@ def collect(repository, metadata, cargo_home, destination):
             files = {path.name: path.read_bytes() for path in source.iterdir()
                      if path.is_file() and not path.is_symlink() and path.name.lower().startswith(PREFIXES)}
             covered, vcs = bool(files), None
+        elif (match := UPSTREAM_GIT.fullmatch(package['source'] or '')) and match[1].startswith(match[2]):
+            # Cargo checks a git crate out at <cargo-home>/git/checkouts/<repo>-<hash>/<short-rev>/.
+            checkouts = (cargo_home / 'git/checkouts').resolve()
+            source = Path(package['manifest_path']).parent.resolve()
+            relative_source = source.relative_to(checkouts)
+            if (len(relative_source.parts) < 2 or len(relative_source.parts[1]) < 7
+                    or not match[1].startswith(relative_source.parts[1])):
+                raise ValueError('git crate is outside its locked revision checkout')
+            checkout = checkouts / relative_source.parts[0] / relative_source.parts[1]
+            files = {}
+            for root, label in ((source, ''), (checkout, 'repository/')):
+                if files:
+                    break
+                files = {label + path.name: path.read_bytes() for path in root.iterdir()
+                         if path.is_file() and not path.is_symlink()
+                         and path.stat().st_size <= MAX_FILE and path.name.lower().startswith(PREFIXES)}
+            covered, vcs = bool(files), None
+            # The same name and version may also come from crates.io in the other lock.
+            name = relative(name + '+git-' + match[1][:12])
         else:
             raise ValueError('unsupported crate source for license collection')
         target = destination / name

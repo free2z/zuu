@@ -9,7 +9,7 @@ import { assertDigitalPurchaseAvailable } from "../purchases/availability";
 import { useMock } from "../platform";
 import { mockBlockedNames } from "./moderation";
 import { MOCK_OTP } from "../env";
-import { usdToTuzis, MAX_PPV_PRICE_TUZIS } from "../format";
+import { usdToTuzis, MAX_PPV_PRICE_TUZIS, parseDecimalTuzis } from "../format";
 import { normalizeArticleTags, sanitizeArticleTags } from "../article-tags";
 import { normalizePrivateSecret } from "../private-live";
 import {
@@ -1121,10 +1121,17 @@ export const auth = {
     provider: SocialProvider,
     redirectUri: string,
     codeChallenge?: string,
+    initiatingToken?: string,
   ): Promise<OAuthStartResponse> {
+    // The backend binds the OAuth transaction to the principal that starts
+    // it and refuses a completion by any other (#380). A login starts and
+    // completes anonymously; an association starts and completes with the
+    // same initiating knox token.
     return request<OAuthStartResponse>(`/api/auth/social/${provider}/start`, {
       query: { redirect_uri: redirectUri, code_challenge: codeChallenge },
-      anonymous: true,
+      ...(initiatingToken
+        ? { authToken: initiatingToken }
+        : { anonymous: true }),
     });
   },
 
@@ -1163,7 +1170,8 @@ export const auth = {
     const capture = await captureOAuthCode(
       provider,
       associate,
-      (redirect, challenge) => auth.socialStart(provider, redirect, challenge),
+      (redirect, challenge, initiatingToken) =>
+        auth.socialStart(provider, redirect, challenge, initiatingToken),
     );
     return auth.completeSocialOAuth(capture);
   },
@@ -1906,7 +1914,8 @@ let listingInFlight: Promise<Livestream[]> | null = null;
 
 export const live = {
   async broadcastUsage(username: string): Promise<{
-    amount2z: number | null;
+    /** Exact decimal 2Z string (milli-2Z precision); never a rounded float. */
+    amount2z: string | null;
     complete: false;
     asOf: string;
     status: "available" | "unavailable";
@@ -1915,20 +1924,18 @@ export const live = {
       `/api/dyte/${encodeURIComponent(username)}/broadcast-usage`,
       { cache: "no-store" },
     );
+    const amount2z =
+      value.amount_2z === null ? null : parseDecimalTuzis(value.amount_2z);
     if (
       value.complete !== false ||
       typeof value.as_of !== "string" ||
       !["available", "unavailable"].includes(String(value.status)) ||
-      !(
-        value.amount_2z === null ||
-        (Number.isSafeInteger(value.amount_2z) &&
-          (value.amount_2z as number) >= 0)
-      )
+      (value.amount_2z !== null && amount2z === null)
     ) {
       throw new Error("Malformed broadcast usage response.");
     }
     return {
-      amount2z: value.amount_2z as number | null,
+      amount2z,
       complete: false,
       asOf: value.as_of,
       status: value.status as "available" | "unavailable",

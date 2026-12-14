@@ -2270,10 +2270,21 @@ test("concurrent notification metadata follows request order", async ({
     return route.continue();
   });
 
-  await page.goto("/fixtureowner/dashboard/billing?tab=zcash");
-  await expect(
-    page.getByRole("img", { name: "Zcash payment QR code" }),
-  ).toBeVisible();
+  // Drive the store alone, from an anonymous page. On the signed-in billing
+  // page the layout runs its own account recovery whenever the profile socket
+  // connects or the renewal summary dispatches account-balance-reconcile. Both
+  // end in a history read that the route above would hold as if this test had
+  // started it, which shifted every held index by one (CI: "Expected: 2,
+  // Received: 3"). Dispatching that event while these reads are held
+  // reproduces the failure on every run.
+  await page.context().clearCookies();
+  await page.route("**/api/auth/user/", (route) =>
+    route.fulfill({ status: 401, json: { detail: "Anonymous fixture" } }),
+  );
+  await page.goto("/search");
+  await expect
+    .poll(() => expiryActorState(page))
+    .toEqual({ status: "anonymous", username: null });
   const state = async () =>
     page.evaluate(async () => {
       const module = "/src/lib/stores/eventNotifications.ts";
@@ -2282,6 +2293,11 @@ test("concurrent notification metadata follows request order", async ({
       eventNotifications.subscribe((current: any) => (value = current))();
       return value.unreadCount;
     });
+  await page.evaluate(async () => {
+    const module = "/src/lib/stores/eventNotifications.ts";
+    const { eventNotifications } = await import(module);
+    await eventNotifications.reconcile("fixtureowner");
+  });
   await expect.poll(state).toBe(1);
 
   // The latest request completes first; its metadata must still win when the

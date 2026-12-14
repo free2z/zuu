@@ -23,7 +23,8 @@ test("private host creates, displays, refreshes, and ends the opaque invite room
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          amount_2z: 12,
+          // The backend's real Decimal(17, 3) wire form (#1743).
+          amount_2z: "12.750",
           complete: false,
           as_of: "2026-11-10T12:00:00Z",
           status: "available",
@@ -66,7 +67,7 @@ test("private host creates, displays, refreshes, and ends the opaque invite room
     page.getByText("You're hosting as @demo-creator."),
   ).toBeVisible();
   await expect(page.getByLabel("Current broadcast 2Z usage")).toContainText(
-    "12 2Z",
+    "12.75 2Z",
   );
   await expect(page.getByLabel("Current broadcast 2Z usage")).toContainText(
     "Recorded hosting fees so far. Settlements may be delayed; this is not a final total.",
