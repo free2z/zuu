@@ -158,6 +158,58 @@ class WalletHydrationTests(unittest.TestCase):
                 patch.dict("os.environ", {"WALLET_DB": self.path}), redirect_stderr(StringIO()):
             self.assertEqual(main(), 1)
 
+    def test_total_deadline_is_checked_between_pages_without_the_progress_callback(self):
+        # The whole-audit bound must not depend on the SQLite progress
+        # callback firing: cheap pages can finish under its opcode interval.
+        from zcashrpc import wallet_hydration
+        self.add_history("orchard", 50)
+        clock = itertools.count(0, 7)
+        with patch.object(wallet_hydration, "bounded_sql", lambda conn, deadline: (lambda d: None)), \
+                patch.object(wallet_hydration.time, "monotonic", lambda: next(clock)), \
+                patch.object(wallet_hydration, "AUDIT_PAGE_ROWS", 10), \
+                self.assertRaisesRegex(sqlite3.OperationalError, "AUDIT_SECONDS"):
+            incomplete_received_transactions(self.path)
+
+    def test_concurrent_writer_between_pages_does_not_change_the_snapshot(self):
+        # The wallet keeps scanning while the audit pages. Every page reads
+        # the snapshot the audit began with: a note committed mid-audit is
+        # neither half-counted nor double-counted, and the next audit sees it.
+        from zcashrpc import wallet_hydration
+        with self.database() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+        self.add_note("orchard", None, memo=b"m")       # unknown until raw arrives
+        self.add_history("orchard", 50)
+        real_bounded_sql = wallet_hydration.bounded_sql
+        pages = []
+
+        def bounded_sql_with_writer(conn, deadline):
+            renew = real_bounded_sql(conn, deadline)
+
+            def renew_then_write(page_deadline):
+                pages.append(page_deadline)
+                if len(pages) == 3:
+                    # A separate connection commits while the audit's read
+                    # transaction is open: a new unknown note in a page not
+                    # yet read, and the already-counted note hydrated.
+                    with closing(sqlite3.connect(self.path, timeout=1)) as writer:
+                        with writer:
+                            writer.execute("INSERT INTO transactions(id_tx, raw) VALUES (900001, NULL)")
+                            writer.execute("INSERT INTO orchard_received_notes VALUES (900001, 5, NULL)")
+                            writer.execute("UPDATE transactions SET raw=x'01' WHERE id_tx=1")
+                renew(page_deadline)
+            return renew_then_write
+
+        with patch.object(wallet_hydration, "bounded_sql", bounded_sql_with_writer), \
+                patch.object(wallet_hydration, "AUDIT_PAGE_ROWS", 10):
+            self.assertEqual(incomplete_received_transactions(self.path), 1)
+        self.assertGreater(len(pages), 3)
+        # A fresh audit sees the committed state: first note now hydrated,
+        # the newly written note unknown.
+        self.assertEqual(incomplete_received_transactions(self.path), 1)
+        with self.database() as conn:
+            self.assertIsNone(conn.execute(
+                "SELECT raw FROM transactions WHERE id_tx=900001").fetchone()[0])
+
 
 if __name__ == "__main__":
     unittest.main()

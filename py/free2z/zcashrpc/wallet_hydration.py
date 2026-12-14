@@ -135,6 +135,14 @@ def incomplete_received_transactions(wallet_db: str) -> int:
             for table in sorted(pools):
                 cursor = None
                 while True:
+                    # Explicit whole-audit bound between pages, independent
+                    # of the SQLite progress callback (which only fires after
+                    # N opcodes and so cannot see an already-expired audit
+                    # before a cheap page runs). Same exception type as an
+                    # interrupted statement, so callers fail closed alike.
+                    if time.monotonic() >= audit_deadline:
+                        raise sqlite3.OperationalError(
+                            "wallet hydration audit exceeded AUDIT_SECONDS")
                     renew(page_deadline())
                     # Table names are selected exclusively from the fixed
                     # allowlist. Include all wallet accounts and spent notes:

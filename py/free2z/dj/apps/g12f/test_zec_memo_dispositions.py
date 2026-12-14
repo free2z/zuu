@@ -778,6 +778,141 @@ def test_refund_decision_and_issuance_serialize_on_one_note(creator_factory):
 
 
 @pytest.mark.django_db
+def test_refunded_note_gets_no_pending_notice_when_its_memo_hydrates(
+        creator_factory, wallet, capsys, mocker):
+    """A young hydrated note that was refunded is never announced as coming."""
+    from dj.apps.tuzis.models import ZecPendingNotice
+    buyer = creator_factory(username='quiet-refund', tuzis=Decimal('5'))
+    hydrated = _refunded_unknown_note(buyer, wallet, capsys)
+    young = dict(hydrated, confirmations=0)
+    holding = FakeWallet([])
+    holding.pending_notes = [young]
+    mocker.patch(f"{_COMMAND}.Client", lambda: holding)
+    call_command('credit_creators', no_color=True)
+    capsys.readouterr()
+    assert not ZecPendingNotice.objects.exists()
+    assert not Event.objects.filter(type='ZEC_PENDING').exists()
+    assert not ZecCreditReceipt.objects.exists()
+
+
+@pytest.mark.django_db
+def test_refund_is_refused_once_page_funding_is_recorded(creator_factory):
+    """A funded page and a refund of the same payment would pay twice."""
+    from dj.apps.g12f.models import zPage
+    from dj.apps.g12f.models.transaction import Transaction
+    owner = creator_factory(username='page-owner')
+    page = zPage.objects.create(creator=owner, title='t', free2zaddr='pagefund1')
+    txid = 'c5' * 32
+    record_zec_memo_observation(
+        txid=txid, pool='sapling', output_index=0,
+        amount_zec=Decimal('0.50000000'),
+        classification=ZecMemoDisposition.PAGE_TARGET_NOT_FOUND)
+    Transaction.objects.create(txid=txid, zpage=page,
+                               amount=Decimal('0.50000000'), action='page_fund')
+    with pytest.raises(CommandError, match='already has a 2Z issuance'):
+        _record(txid, decision='refunded')
+    assert ZecMemoDisposition.objects.get(txid=txid).decision is None
+
+
+@pytest.mark.django_db
+def test_page_funding_rechecks_the_refund_under_the_note_lock(
+        creator_factory, mocker, capsys):
+    """A refund committed between the scan's check and the write wins."""
+    from dj.apps.g12f.models import zPage
+    from dj.apps.g12f.models.transaction import Transaction
+    owner = creator_factory(username='page-owner2')
+    page = zPage.objects.create(creator=owner, title='t', free2zaddr='pagefund2')
+    note = _note('c6' * 32, memo=_memo_hex({'act': 'page_fund', 'id': page.free2zaddr}))
+    pages = 'dj.apps.g12f.management.commands.credit_pages_unified'
+    mocker.patch(f'{pages}.Client', lambda: FakeWallet([note]))
+    # First answer: the scan's pre-check (no refund yet). Second: the
+    # re-check under the lock, after the refund committed.
+    mocker.patch(f'{pages}._refunded', side_effect=[False, True])
+    call_command('credit_pages_unified', no_color=True)
+    capsys.readouterr()
+    assert not Transaction.objects.filter(txid=note['txid']).exists()
+
+
+@pytest.mark.django_db
+def test_poolless_note_in_a_refunded_transaction_is_refused_and_pages(
+        creator_factory, wallet, capsys):
+    """A pool-less report cannot be matched to the refunded output, so it is
+    neither issued nor skipped silently, and never announced."""
+    from dj.apps.tuzis.models import ZecPendingNotice
+    from dj.apps.tuzis.zec import (
+        AmbiguousRefundedNote, credit_zec_purchase, notify_pending_note,
+    )
+    buyer = creator_factory(username='poolless-buyer', tuzis=Decimal('5'))
+    hydrated = _refunded_unknown_note(buyer, wallet, capsys)
+    with pytest.raises(AmbiguousRefundedNote):
+        credit_zec_purchase(creator=buyer, txid=hydrated['txid'],
+                            output_index=0, pool='', amount_zec=Decimal('0.5'),
+                            tuzis_per_zec=RATE)
+    assert notify_pending_note(creator=buyer, txid=hydrated['txid'],
+                               output_index=0, pool='',
+                               amount_zec=Decimal('0.5')) is None
+    poolless = {k: v for k, v in hydrated.items() if k != 'pool'}
+    wallet([poolless])
+    with pytest.raises(CommandError, match='could not be credited'):
+        call_command('credit_creators', no_color=True)
+    out = capsys.readouterr().out
+    assert 'CREDITING BLOCKED' in out and 'AmbiguousRefundedNote' in out
+    assert not ZecCreditReceipt.objects.exists()
+    assert not ZecPendingNotice.objects.exists()
+    assert _balance(buyer) == Decimal('5')
+    # A pool-less note of an unrelated transaction still credits.
+    receipt = credit_zec_purchase(creator=buyer, txid='c7' * 32,
+                                  output_index=0, pool='',
+                                  amount_zec=Decimal('0.5'),
+                                  tuzis_per_zec=RATE)
+    assert receipt.pool == ''
+
+
+@pytest.mark.django_db(transaction=True)
+def test_credit_zec_purchase_and_refund_serialize_on_their_own_locks(creator_factory):
+    """Neither side takes the lock in test code: each real writer pauses
+    while holding it, and the other real writer waits, then honours it."""
+    from dj.apps.g12f.test_paymentd_credit import _race
+    from dj.apps.tuzis.zec import RefundedZecNote, credit_zec_purchase
+    buyer = creator_factory(username='own-lock-buyer', tuzis=Decimal('5'))
+
+    def identity(txid):
+        ident = dict(txid=txid, pool='sapling', output_index=0,
+                     amount_zec=Decimal('0.50000000'))
+        record_zec_memo_observation(
+            **ident, classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+        return ident
+
+    def issue(txid):
+        return lambda: credit_zec_purchase(
+            creator=buyer, txid=txid, output_index=0, pool='sapling',
+            amount_zec=Decimal('0.5'), tuzis_per_zec=RATE)
+
+    def refund(ident):
+        return lambda: record_zec_memo_disposition(
+            **ident, decision='refunded', operator='ops', reason='r')
+
+    # Issuance first: credit_zec_purchase pauses holding its own lock.
+    first = identity('c8' * 32)
+    receipt, refused = _race(issue(first['txid']), refund(first),
+                             'dj.apps.tuzis.zec.refunded_note_disposition',
+                             lambda f: f)
+    assert isinstance(receipt, ZecCreditReceipt), receipt
+    assert isinstance(refused, ValueError)
+    assert ZecMemoDisposition.objects.get(txid=first['txid']).decision is None
+
+    # Refund first: the disposition writer pauses holding its own lock.
+    second = identity('c9' * 32)
+    recorded, issued = _race(refund(second), issue(second['txid']),
+                             'dj.apps.tuzis.zec._note_has_issuance',
+                             lambda f: f)
+    assert recorded[0].decision == 'refunded'
+    assert isinstance(issued, RefundedZecNote), issued
+    assert ZecCreditReceipt.objects.filter(txid=second['txid']).count() == 0
+    assert _balance(buyer) == Decimal('5') + Decimal('45000.000')
+
+
+@pytest.mark.django_db
 def test_zero_unknown_note_has_no_positive_observation(wallet, capsys):
     note = _note('cd' * 32, amount='0')
     note.update(memo='', memo_available=False)
