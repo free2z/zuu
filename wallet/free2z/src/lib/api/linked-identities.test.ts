@@ -94,22 +94,43 @@ it("Zcash association trusts the refreshed account response, not the submitted k
   expect(JSON.stringify(user)).not.toContain("t1submitted");
 });
 
-it("409 remediation is actionable and does not replace the caller session", async () => {
-  const { auth, setToken } = await api();
-  const fetch = vi.fn(async () => new Response("conflict", { status: 409 }));
-  vi.stubGlobal("fetch", fetch);
-  window.fetch = fetch as typeof window.fetch;
-  setToken("owner-token");
+it.each([
+  [
+    "This Zcash address is linked to another account.",
+    /already linked to a different free2z account.*sign in with that key.*different key/i,
+  ],
+  [
+    "This account already has a Zcash identity.",
+    /already has a different Zcash key linked.*keep signing in with the linked key/i,
+  ],
+  ["conflict", /linked to a different free2z account, or this account already has/i],
+])(
+  "409 %j names the actual conflict and keeps the caller session",
+  async (detail, message) => {
+    const { auth, setToken } = await api();
+    const fetch = vi.fn(
+      async () => new Response(JSON.stringify({ detail }), { status: 409 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    window.fetch = fetch as typeof window.fetch;
+    setToken("owner-token");
 
-  await expect(
-    auth.zcashAssociate({
-      address: "t1conflict",
-      challenge: "challenge",
-      signature: "signature",
-    }),
-  ).rejects.toThrow(
-    /already linked.*different free2z account.*this account.*unlink.*different key/i,
-  );
-  expect(window.localStorage.getItem("zuuli.knox.token")).toBe("owner-token");
-  expect(fetch).toHaveBeenCalledTimes(1);
-});
+    const error = await auth
+      .zcashAssociate({
+        address: "t1conflict",
+        challenge: "challenge",
+        signature: "signature",
+      })
+      .then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+    expect(error?.message).toMatch(message);
+    // No unlink route exists for a Zcash identity; never send people to one.
+    expect(error?.message).not.toMatch(/unlink/i);
+    expect(window.localStorage.getItem("zuuli.knox.token")).toBe(
+      "owner-token",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);

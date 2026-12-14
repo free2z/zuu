@@ -3,7 +3,7 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 991,
+    "django-python": 992,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
@@ -12225,6 +12225,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/otp/test_totp_attempt_namespace.py",
+      "subsystem": "otp",
+      "kind": "django-python",
+      "sha256": "369381d526d123c8c507ad8a8f7d8cd1f16650b92fb2b2d3d4c07a5c63d72e22",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/otp/test_totp_single_use.py",
       "subsystem": "otp",
       "kind": "django-python",
@@ -12280,7 +12293,7 @@
       "path": "py/free2z/dj/apps/otp/utils.py",
       "subsystem": "otp",
       "kind": "django-python",
-      "sha256": "42756a07a7408a16cbe218aa1bf72e88a8f4869cb9628d08a8db3aff29d1888e",
+      "sha256": "503fff24f6fbb7391610b0b176ab185a18301a9bde79ef6c1b4d7d51e170d337",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -17357,7 +17370,7 @@
       "path": "py/free2z/dj/free2z/settings.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "f3a8b647c96751e83a736a2bbeb3d48a6e322df9204512c07e4377355424ad7d",
+      "sha256": "1e547bea518418a1da58bc943f1fea13041f665f0bd944b050041584ac6e6d3f",
       "facts": [],
       "triage": {
         "owner": "free2z",
