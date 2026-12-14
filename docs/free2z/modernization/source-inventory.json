@@ -1526,7 +1526,7 @@
       "path": "py/free2z/dj/apps/dyte/serializers.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "6ecf7771da14f26c09b9fac3cad248f222484bf9b6f832b733717dec9f7ce378",
+      "sha256": "094716750e4fba8a5f85fcbf7606937b078f7dd4128d86b5753f526e698ece19",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -1721,7 +1721,7 @@
       "path": "py/free2z/dj/apps/dyte/test_platform_fee.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "38527194b6bab510f276ddb26b96f4e62524331e1e4624222dea6c187b238662",
+      "sha256": "b5f181e226c93dde1a649c066ecf9d1e35fb501233d0fec3fe03d6d41ee147a4",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -2287,7 +2287,7 @@
       "path": "py/free2z/dj/apps/dyte/views.py",
       "subsystem": "dyte",
       "kind": "django-python",
-      "sha256": "383c158a0557c93410602b948fcd8c8ee7fe715934d3b20e6d58f82f21e2fa8c",
+      "sha256": "de046001dae4fc0e4cb3885debc9584e1e08090325d56f5196d747b4a7f4e5e5",
       "facts": [
         {
           "type": "declaration",
@@ -2297,27 +2297,27 @@
         {
           "type": "declaration",
           "name": "PublicMeetingViewSet",
-          "line": 1909
+          "line": 1910
         },
         {
           "type": "declaration",
           "name": "PrivateMeetingManage",
-          "line": 2387
+          "line": 2388
         },
         {
           "type": "declaration",
           "name": "PrivateMeeting",
-          "line": 2533
+          "line": 2534
         },
         {
           "type": "declaration",
           "name": "DyteMeeting",
-          "line": 2666
+          "line": 2667
         },
         {
           "type": "declaration",
           "name": "HostSession",
-          "line": 3479
+          "line": 3480
         }
       ],
       "triage": {
@@ -23483,7 +23483,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "3b241d177e5e3a7cc8266ff833273795b7a10ca71130be9f55b9852e8cbdadec",
+      "sha256": "4499916ea854a7e968c691fbfadfaf391551bd049739f6008ee5fc30a3ed76eb",
       "facts": [],
       "triage": {
         "owner": "free2z",
