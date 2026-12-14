@@ -1627,7 +1627,8 @@ jobs:
       - name: Collect packages
         run: |
           mkdir release-artifacts
-          find src-tauri/target -path '*/release/bundle/*' -type f \
+          # tauri-bundler 2.11 copies its linuxdeploy AppImages into bundle/appimage/tools/.
+          find src-tauri/target -path '*/release/bundle/*' -not -path '*/bundle/appimage/tools/*' -type f \
             \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec cp {} release-artifacts/ \;
           for extension in AppImage deb rpm; do
             test -n "$(find release-artifacts -type f -name "*.$extension" -size +0c -print -quit)"
