@@ -3,7 +3,7 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 991,
+    "django-python": 992,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
@@ -6935,6 +6935,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/g12f/test_translation_captions.py",
+      "subsystem": "g12f",
+      "kind": "django-python",
+      "sha256": "e78217fcc2237f4d8e5fbb01fc9cbfd1ce9bed61f8e200f8b7705976b9d0a441",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/g12f/test_translation_delivery_timeouts.py",
       "subsystem": "g12f",
       "kind": "django-python",
@@ -7506,7 +7519,7 @@
       "path": "py/free2z/dj/apps/g12f/translation/safety.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "0a427bf99a507e8ae5eee2af388087f8861d8390fc6c7afe872aa1a52512ec55",
+      "sha256": "058b6677ebe114ff5ac9c30fec87db12f4268d227e848be1208770593c3666de",
       "facts": [],
       "triage": {
         "owner": "free2z",
