@@ -59,7 +59,16 @@ function xmlTags(source) {
   return tags;
 }
 
-function androidPermissionNames(manifest) {
+// A `tools:node="remove"` element is a manifest-merge instruction that strips a
+// library's declaration (#958), not a grant. Anything else, including another
+// `tools:node` value, still counts as a permission this manifest asks for.
+function isMergeRemoval(tag) {
+  const nodes = [...tag.matchAll(/(?:^|\s)tools:node\s*=\s*(?:"([^"]*)"|'([^']*)')/g)];
+  assert.ok(nodes.length <= 1, "an element carries more than one tools:node attribute");
+  return nodes.length === 1 && (nodes[0][1] ?? nodes[0][2]) === "remove";
+}
+
+function androidPermissionNames(manifest, { removals = false } = {}) {
   const permissions = [];
   for (const tag of xmlTags(manifest)) {
     if (tag.startsWith("/") || tag.startsWith("!") || tag.startsWith("?")) continue;
@@ -77,6 +86,7 @@ function androidPermissionNames(manifest) {
       1,
       `<${name}> must carry exactly one quoted android:name attribute`,
     );
+    if (isMergeRemoval(tag) !== removals) continue;
     permissions.push(attributes[0][1] ?? attributes[0][2]);
   }
   return permissions;
@@ -84,13 +94,15 @@ function androidPermissionNames(manifest) {
 
 const EXPECTED_ANDROID_PERMISSIONS = ["android.permission.INTERNET"];
 
+// Library-declared permissions this manifest strips at merge time (#958).
+const EXPECTED_ANDROID_REMOVALS = ["android.permission.USE_FINGERPRINT"];
+
 // Sorted exactly as the packaging job sorts the merged <uses-permission> names.
 const REVIEWED_MERGED_ALLOWLIST = [
   "android.permission.ACCESS_NETWORK_STATE",
   "android.permission.INTERNET",
   "android.permission.POST_NOTIFICATIONS",
   "android.permission.USE_BIOMETRIC",
-  "android.permission.USE_FINGERPRINT",
   "android.permission.WAKE_LOCK",
   "cash.free2z.zuuli.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
   "com.google.android.c2dm.permission.RECEIVE",
@@ -109,6 +121,45 @@ test("Android permissions are an exact, non-duplicated set with no capture grant
       `${permission} is for a surface ZUULI no longer has (#945)`,
     );
   }
+});
+
+test("Android strips only androidx.biometric's vestigial USE_FINGERPRINT (#958)", () => {
+  const manifest = read("../src-tauri/gen/android/app/src/main/AndroidManifest.xml");
+  assert.match(
+    manifest,
+    /<manifest\b[^>]*\sxmlns:tools="http:\/\/schemas\.android\.com\/tools"/,
+    "tools:node needs the tools namespace on <manifest>",
+  );
+  assert.deepEqual(androidPermissionNames(manifest, { removals: true }), EXPECTED_ANDROID_REMOVALS);
+  const allowed = REVIEWED_MERGED_ALLOWLIST.split(",");
+  for (const removed of EXPECTED_ANDROID_REMOVALS) {
+    assert.ok(!allowed.includes(removed), `${removed} is stripped, so the merged allowlist must not admit it`);
+  }
+  // The seed unlock authenticates a BiometricPrompt.CryptoObject; stripping
+  // USE_BIOMETRIC would lock users out of their own seed.
+  assert.ok(allowed.includes("android.permission.USE_BIOMETRIC"));
+  assert.ok(!androidPermissionNames(manifest, { removals: true }).includes("android.permission.USE_BIOMETRIC"));
+  const plugin = androidPermissionNames(read(
+    "../../plugins/tauri-plugin-zcash/android/src/main/AndroidManifest.xml",
+  ));
+  assert.deepEqual(plugin, ["android.permission.USE_BIOMETRIC"]);
+});
+
+test("Android permission audit counts only tools:node=\"remove\" as a non-grant", () => {
+  const manifest = read("../src-tauri/gen/android/app/src/main/AndroidManifest.xml");
+  const replaced = manifest.replace(
+    "</manifest>",
+    `  <uses-permission android:name="android.permission.CAMERA" tools:node="replace" />\n</manifest>`,
+  );
+  assert.deepEqual(androidPermissionNames(replaced), [
+    ...EXPECTED_ANDROID_PERMISSIONS,
+    "android.permission.CAMERA",
+  ]);
+  const doubled = manifest.replace(
+    "</manifest>",
+    `  <uses-permission android:name="android.permission.CAMERA" tools:node="remove" tools:node="merge" />\n</manifest>`,
+  );
+  assert.throws(() => androidPermissionNames(doubled), /more than one tools:node/);
 });
 
 test("packaging and release allow the same reviewed merged notification permissions", () => {
