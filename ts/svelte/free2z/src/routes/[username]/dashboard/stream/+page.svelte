@@ -58,6 +58,7 @@
   import * as Select from "$lib/components/ui/select/index.js";
   import AudioRecorder from "$lib/components/stream/AudioRecorder.svelte";
   import HostRecordingControls from "$lib/components/stream/HostRecordingControls.svelte";
+  import HostBroadcastUsage from "$lib/components/stream/HostBroadcastUsage.svelte";
   import MeetingRecordingNotice from "$lib/components/stream/MeetingRecordingNotice.svelte";
   import { withoutNativeRecording } from "$lib/utils/recording-controls";
   import RtkAudioHealth from "$lib/components/stream/RtkAudioHealth.svelte";
@@ -1926,6 +1927,13 @@
                   {/if}
                 </Button>
               </div>
+            {/if}
+
+            <!-- #1418: the broadcaster's own settled 2Z usage. Broadcast is the
+               only mode whose hosting fee the creator pays, and the endpoint
+               is owner-only, so this exists in the host view alone. -->
+            {#if seatState === "live" && streamType === "broadcast"}
+              <HostBroadcastUsage {username} viewers={count} />
             {/if}
 
             {#if streamType !== "private" && meeting.self.permissions.canRecord}
