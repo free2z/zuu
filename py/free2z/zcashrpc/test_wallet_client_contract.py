@@ -1487,23 +1487,19 @@ def test_spending_an_unknown_note_does_not_resolve_it(adapter, wallet_file):
     assert incomplete_received_transactions(wallet_file.path) == 1
 
 
-@pytest.mark.django_db
-@pytest.mark.parametrize('failure', ['exit', 'timeout', 'output', 'schema', 'corrupt', 'scan_rows', 'sql_work'])
-@pytest.mark.parametrize('credit_command', ['credit_creators', 'credit_pages_unified'])
-def test_real_wallet_gate_failure_never_credits_or_heartbeats(
-        adapter, wallet_file, creator_factory, mocker, capsys, tmp_path, monkeypatch, failure, credit_command):
-    from django.core.management.base import CommandError
-    from zcashrpc.wallet_hydration import main as audit
-    buyer = creator_factory(username='gatedbuyer', tuzis=Decimal('0'))
-    purchase = _memo_bytes({'act': 'buy_2z', 'id': buyer.username})
-    # The verified payment precedes the unknown note in wallet order. The
-    # gate must complete before any application effect, even for that buyer.
+def _gate_fixture(wallet_file, tmp_path, monkeypatch, mocker, adapter, credit_command, failure):
+    """A verified purchase before an unknown note, plus a controlled provider."""
+    purchase = _memo_bytes({'act': 'buy_2z', 'id': 'gatedbuyer'})
+    # The verified payment precedes the unknown note in wallet order.
     wallet_file.add_note(txid_display='da'*32, pool='sapling', index=0, zats=1000000, memo=purchase)
     wallet_file.add_note(txid_display='db'*32, pool='sapling', index=0, zats=1000000, memo=None, raw=None)
     child = tmp_path / 'controlled-provider'
+    calls = tmp_path / 'provider-calls'
     bodies = {'exit': 'raise SystemExit(7)', 'timeout': 'import time; time.sleep(30)',
               'output': 'import os; os.write(2,b"x"*1000000)'}
-    child.write_text('#!/usr/bin/python3\n' + bodies.get(failure, 'print("unavailable")') + '\n')
+    child.write_text('#!/usr/bin/python3\n'
+                     f'open({str(calls)!r}, "a").write("x")\n'
+                     + bodies.get(failure, 'print("unavailable")') + '\n')
     child.chmod(0o700)
     for name, value in {'WALLET_DB': wallet_file.path, 'WALLET_RECOVERY_BINARY': str(child),
                         'WALLET_RECOVERY_SERVER': 'https://provider.invalid', 'WALLET_RECOVERY_NETWORK': 'main',
@@ -1515,8 +1511,6 @@ def test_real_wallet_gate_failure_never_credits_or_heartbeats(
         wallet_file.execute('CREATE TABLE future_received_notes (id INTEGER PRIMARY KEY)')
     elif failure == 'corrupt':
         Path(wallet_file.path).write_bytes(b'not a SQLite wallet')
-    elif failure == 'scan_rows':
-        monkeypatch.setattr('zcashrpc.wallet_recovery.SCAN_ROWS', 1)
     elif failure == 'sql_work':
         monkeypatch.setattr('zcashrpc.wallet_hydration.SQL_STEPS', 0)
         # Force the VM progress callback during the real gate's schema query.
@@ -1524,12 +1518,67 @@ def test_real_wallet_gate_failure_never_credits_or_heartbeats(
             wallet_file.execute(f'CREATE TABLE extra_gate_{i}(value)')
     mocker.patch(f'dj.apps.g12f.management.commands.{credit_command}.Client', adapter.Client)
     mocker.patch(f'{_COMMAND}.current_tuzis_per_zec', return_value=RATE)
+    return calls
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('failure', ['schema', 'corrupt', 'sql_work'])
+@pytest.mark.parametrize('credit_command', ['credit_creators', 'credit_pages_unified'])
+def test_real_wallet_gate_failure_never_credits_or_heartbeats(
+        adapter, wallet_file, creator_factory, mocker, capsys, tmp_path, monkeypatch, failure, credit_command):
+    """An unavailable audit fails the preflight AND the command's own gate."""
+    from django.core.management.base import CommandError
+    from zcashrpc.wallet_hydration import main as audit
+    buyer = creator_factory(username='gatedbuyer', tuzis=Decimal('0'))
+    _gate_fixture(wallet_file, tmp_path, monkeypatch, mocker, adapter, credit_command, failure)
     # Exercise both public audit CLI entry and the actual application command.
     assert audit() == 1
-    monkeypatch.setenv('WALLET_RECOVERY_STATE', str(tmp_path / 'command-retry.sqlite'))
+    # The gate must complete before any application effect, even for the
+    # buyer whose verified payment precedes the unknown note.
     with pytest.raises(CommandError, match='no processing heartbeat'):
         call_command(credit_command, no_color=True)
     buyer.refresh_from_db()
     assert buyer.tuzis == 0
     assert not ZecCreditReceipt.objects.exists()
     assert 'cycle ok' not in capsys.readouterr().out
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('failure', ['exit', 'timeout', 'output'])
+def test_recovery_failure_fails_preflight_and_commands_never_rerun_recovery(
+        adapter, wallet_file, creator_factory, mocker, capsys, tmp_path, monkeypatch, failure):
+    """A failed recovery command fails the cycle preflight closed (the loop then
+    withholds crediting). Credit admission is the read-only audit only: the
+    command never re-runs or restarts recovery, and the unknown note's
+    instruction is still never issued against."""
+    from zcashrpc.wallet_hydration import main as audit
+    buyer = creator_factory(username='gatedbuyer', tuzis=Decimal('0'))
+    calls = _gate_fixture(wallet_file, tmp_path, monkeypatch, mocker, adapter, 'credit_creators', failure)
+    assert audit() == 1
+
+    def provider_calls():
+        # A timed-out child can be killed before it records its start.
+        return calls.read_text() if calls.exists() else ''
+
+    before = provider_calls()
+    call_command('credit_creators', no_color=True)
+    call_command('credit_pages_unified', no_color=True)
+    assert provider_calls() == before, 'credit admission must not invoke recovery'
+    assert list(ZecCreditReceipt.objects.values_list('txid', flat=True)) == ['da' * 32]
+    out = capsys.readouterr().out
+    assert 'CREDITING BLOCKED' in out and 'cycle ok' not in out
+    buyer.refresh_from_db()
+    assert buyer.tuzis == Decimal('900.000')
+
+
+@pytest.mark.django_db
+def test_recovery_row_budget_is_progress_not_an_admission_failure(
+        adapter, wallet_file, creator_factory, mocker, capsys, tmp_path, monkeypatch):
+    from zcashrpc.wallet_hydration import main as audit
+    creator_factory(username='gatedbuyer', tuzis=Decimal('0'))
+    _gate_fixture(wallet_file, tmp_path, monkeypatch, mocker, adapter, 'credit_creators', 'scan_rows')
+    monkeypatch.setattr('zcashrpc.wallet_recovery.SCAN_ROWS', 1)
+    assert audit() == 0
+    assert 'checkpoint retained' in capsys.readouterr().err
+    call_command('credit_creators', no_color=True)
+    assert list(ZecCreditReceipt.objects.values_list('txid', flat=True)) == ['da' * 32]
