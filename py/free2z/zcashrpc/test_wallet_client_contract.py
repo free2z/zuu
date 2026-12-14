@@ -717,6 +717,64 @@ def test_the_same_wallet_scanned_twice_credits_once(
 
 
 @pytest.mark.django_db
+def test_large_hydrated_history_does_not_block_either_credit_command(
+        adapter, wallet_file, creator_factory, mocker, capsys):
+    """110,000+ indexed, fully hydrated (mostly spent) notes, real schema.
+
+    The hydration audit used to run as one statement under a 2,000,000-opcode
+    budget; a history this size exhausted it, the preflight and both command
+    gates refused, and nothing was ever credited again. Mixed in: a verified
+    purchase (credits exactly once) and a genuinely unknown purchase note
+    (still refused and paged, never issued).
+    """
+    from zcashrpc.wallet_hydration import main
+
+    buyer = creator_factory(username="bighistory", tuzis=Decimal("0"))
+    purchase = _memo_bytes({"act": "buy_2z", "id": "bighistory"})
+    history = 110_000
+    conn = sqlite3.connect(wallet_file.path)
+    try:
+        conn.executemany(
+            "INSERT INTO transactions (id_tx, txid, mined_height,"
+            " min_observed_height, raw) VALUES (?, ?, 3450000, 3450000, X'01')",
+            ((i, i.to_bytes(32, "big")) for i in range(1, history + 1)))
+        conn.executemany(
+            "INSERT INTO orchard_received_notes (id, transaction_id,"
+            " action_index, account_id, diversifier, value, rho, rseed,"
+            " is_change, memo, address_id) VALUES (?, ?, 0, 1, X'00', 1000,"
+            " X'00', X'00', 0, ?, 1)",
+            ((i, i, b"\xf6" + bytes(511)) for i in range(1, history + 1)))
+        conn.executemany(
+            "INSERT INTO orchard_received_note_spends"
+            " (orchard_received_note_id, transaction_id) VALUES (?, ?)",
+            ((i, i) for i in range(1, history + 1) if i % 10))
+        conn.commit()
+    finally:
+        conn.close()
+    wallet_file._next_tx = history + 1
+    wallet_file.add_note(txid_display="c3" * 32, pool="orchard", index=0,
+                         zats=40_000_000, memo=purchase, raw=None)
+    wallet_file.add_note(txid_display="c4" * 32, pool="orchard", index=0,
+                         zats=50_000_000, memo=purchase)
+
+    mocker.patch(f"{_COMMAND}.Client", adapter.Client)
+    mocker.patch(f"{_COMMAND}.current_tuzis_per_zec", return_value=RATE)
+    mocker.patch("dj.apps.g12f.management.commands.credit_pages_unified.Client",
+                 adapter.Client)
+    for _cycle in range(2):
+        assert main() == 0
+        call_command("credit_creators", no_color=True)
+        call_command("credit_pages_unified", no_color=True)
+        output = capsys.readouterr()
+        assert "hydration unavailable" not in output.out + output.err
+        assert "credit-loop: 1 positive" in output.err
+        assert "CREDITING BLOCKED" in output.out
+    buyer.refresh_from_db(fields=["tuzis"])
+    assert buyer.tuzis == Decimal("45000.000")
+    assert list(ZecCreditReceipt.objects.values_list("txid", flat=True)) == ["c4" * 32]
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("pool", ["sapling", "orchard", "ironwood"])
 def test_unknown_note_isolated_while_verified_purchase_credits_once(
         adapter, wallet_file, creator_factory, mocker, capsys, pool):

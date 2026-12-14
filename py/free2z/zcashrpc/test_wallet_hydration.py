@@ -1,5 +1,6 @@
 """Unknown full-transaction data must not be confused with a genuine no-memo note."""
 
+import itertools
 import sqlite3
 from contextlib import closing, contextmanager, redirect_stderr
 from io import StringIO
@@ -106,6 +107,56 @@ class WalletHydrationTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 incomplete_received_transactions(self.path)
         self.assertEqual(incomplete_received_transactions(self.path), 0)
+
+    def add_history(self, pool, count, *, start=0):
+        """Bulk fully hydrated history with an indexed note->transaction join."""
+        with self.database() as conn:
+            conn.execute(f"CREATE INDEX IF NOT EXISTS {pool}_tx ON {pool}_received_notes(transaction_id)")
+            first = conn.execute("SELECT COALESCE(MAX(id_tx), 0) FROM transactions").fetchone()[0] + 1
+            conn.executemany("INSERT INTO transactions(id_tx, raw) VALUES (?, x'01')",
+                             ((first + i,) for i in range(count)))
+            conn.executemany(f"INSERT INTO {pool}_received_notes VALUES (?, ?, ?)",
+                             ((first + i, 1000 + i, b"\xf6" + bytes(511)) for i in range(count)))
+
+    def test_large_fully_hydrated_history_is_audited_within_each_page_budget(self):
+        # 110,000+ notes used to exhaust the single statement's 2,000,000-opcode
+        # budget, failing both credit commands on every cycle.
+        self.add_note("orchard", None)                    # unknown, first page
+        self.add_history("orchard", 110_000)
+        self.add_note("orchard", b"full", memo=None)      # unknown, last page
+        self.add_note("orchard", None, value=0)           # zero value: never counted
+        self.add_history("sapling", 5_000)
+        self.add_note("ironwood", b"full", memo=b'{"act":"buy_2z","id":"buyer"}')
+        self.assertEqual(incomplete_received_transactions(self.path), 2)
+        output = StringIO()
+        with patch.dict("os.environ", {"WALLET_DB": self.path}), redirect_stderr(output):
+            self.assertEqual(main(), 0)
+        self.assertIn("credit-loop: 2 positive", output.getvalue())
+
+    def test_page_boundaries_count_each_note_exactly_once(self):
+        from zcashrpc import wallet_hydration
+        for value in range(1, 11):
+            self.add_note("sapling", None if value % 3 == 0 else b"full",
+                          value=value, memo=b"m")
+        for page in (1, 2, 3, 9, 10, 11):
+            with self.subTest(page=page), patch.object(wallet_hydration, "AUDIT_PAGE_ROWS", page):
+                self.assertEqual(incomplete_received_transactions(self.path), 3)
+
+    def test_paged_audit_keeps_statement_and_total_bounds_fail_closed(self):
+        from zcashrpc import wallet_hydration
+        self.add_history("orchard", 20_000)
+        # Every page still has the per-statement opcode budget...
+        with patch.object(wallet_hydration, "SQL_STEPS", 1000), self.assertRaises(sqlite3.OperationalError):
+            incomplete_received_transactions(self.path)
+        # ...and the whole audit a wall-clock bound across pages.
+        clock = itertools.count(0, 7)
+        with patch.object(wallet_hydration.time, "monotonic", lambda: next(clock)), \
+                patch.object(wallet_hydration, "AUDIT_PAGE_ROWS", 100), \
+                self.assertRaises(sqlite3.OperationalError):
+            incomplete_received_transactions(self.path)
+        with patch.object(wallet_hydration, "AUDIT_SECONDS", 0), \
+                patch.dict("os.environ", {"WALLET_DB": self.path}), redirect_stderr(StringIO()):
+            self.assertEqual(main(), 1)
 
 
 if __name__ == "__main__":

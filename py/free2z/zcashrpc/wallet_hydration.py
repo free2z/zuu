@@ -28,20 +28,40 @@ RECEIVED_TABLES = frozenset((
 
 SQL_STEPS = 2_000_000
 
+# The audit reads received notes in keyset pages of this many rows. Each page
+# gets the full SQL_STEPS / PAGE_SECONDS budget, so the bound on any single
+# statement is unchanged while a long, fully hydrated history no longer has
+# to fit inside one statement's budget.
+AUDIT_PAGE_ROWS = 4096
+PAGE_SECONDS = 2
+# Wall-clock bound on one whole audit, across every page and pool. Exceeding it
+# fails closed exactly like an exhausted statement budget.
+AUDIT_SECONDS = 30
+
 
 def bounded_sql(conn, deadline):
-    """Bound SQLite value allocation, schema enumeration and VM work."""
+    """Bound SQLite value allocation, schema enumeration and VM work.
+
+    Returns ``renew(deadline)``: it starts a fresh SQL_STEPS opcode budget
+    under a new (never later than the caller's own) deadline, for callers that
+    split bounded work into pages. Callers that do not page ignore it.
+    """
     conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 4 * 1024 * 1024)
     conn.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 16384)
     conn.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 128)
-    steps = 0
+    budget = {'steps': 0, 'deadline': deadline}
 
     def expired():
-        nonlocal steps
-        steps += 1000
-        return int(steps > SQL_STEPS or time.monotonic() >= deadline)
+        budget['steps'] += 1000
+        return int(budget['steps'] > SQL_STEPS
+                   or time.monotonic() >= budget['deadline'])
+
+    def renew(page_deadline):
+        budget['steps'] = 0
+        budget['deadline'] = page_deadline
 
     conn.set_progress_handler(expired, 1000)
+    return renew
 
 
 def received_pools(conn):
@@ -64,24 +84,58 @@ def verify_wallet(wallet_db):
 
 
 def incomplete_received_transactions(wallet_db: str) -> int:
+    """Count positive received notes whose full transaction or memo is unknown.
+
+    Read-only, in one read transaction (one consistent snapshot), in keyset
+    pages over each note table's rowid. Every page is bounded exactly as the
+    single statement used to be (SQL_STEPS opcodes, PAGE_SECONDS), and the
+    whole audit by AUDIT_SECONDS; any exhausted bound raises and fails the
+    caller closed. Paging only removes the old coupling between history length
+    and the per-statement budget, which made a large fully hydrated wallet a
+    permanent audit failure.
+    """
     uri = Path(wallet_db).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=1)) as conn:
         conn.execute("PRAGMA query_only=ON")
-        bounded_sql(conn, time.monotonic() + 2)
-        pools = received_pools(conn)
-        total = 0
-        for table in sorted(pools):
-            # Table names are selected exclusively from the fixed allowlist.
-            # Include all wallet accounts and spent notes: without full data
-            # their account-attribution memos remain unknown, not absent.
-            total += conn.execute(
-                f"SELECT COUNT(*) FROM {table} n "
-                "LEFT JOIN transactions t ON t.id_tx = n.transaction_id "
-                "WHERE n.value > 0 AND "
-                "(t.raw IS NULL OR typeof(t.raw) != 'blob' OR length(t.raw) = 0 "
-                "OR n.memo IS NULL OR typeof(n.memo) != 'blob')"
-            ).fetchone()[0]
-        return total
+        audit_deadline = time.monotonic() + AUDIT_SECONDS
+
+        def page_deadline():
+            return min(audit_deadline, time.monotonic() + PAGE_SECONDS)
+
+        renew = bounded_sql(conn, page_deadline())
+        conn.execute("BEGIN")
+        try:
+            pools = received_pools(conn)
+            total = 0
+            for table in sorted(pools):
+                cursor = None
+                while True:
+                    renew(page_deadline())
+                    # Table names are selected exclusively from the fixed
+                    # allowlist. Include all wallet accounts and spent notes:
+                    # without full data their account-attribution memos remain
+                    # unknown, not absent. Every row (including zero-value
+                    # ones) advances the page, so a page is always bounded.
+                    # Keyset on rowid: an index range scan, so each page
+                    # costs O(page) regardless of how much history precedes it.
+                    after = "" if cursor is None else "WHERE n.rowid > :cursor "
+                    rows, last, unknown = conn.execute(
+                        "SELECT COUNT(*), MAX(r), TOTAL(u) FROM ("
+                        "SELECT n.rowid AS r, (n.value > 0 AND "
+                        "(t.raw IS NULL OR typeof(t.raw) != 'blob' OR length(t.raw) = 0 "
+                        "OR n.memo IS NULL OR typeof(n.memo) != 'blob')) AS u "
+                        f"FROM {table} n "
+                        "LEFT JOIN transactions t ON t.id_tx = n.transaction_id "
+                        f"{after}ORDER BY n.rowid LIMIT :page)",
+                        {"cursor": cursor, "page": AUDIT_PAGE_ROWS},
+                    ).fetchone()
+                    total += int(unknown)
+                    if rows < AUDIT_PAGE_ROWS:
+                        break
+                    cursor = last
+            return total
+        finally:
+            conn.rollback()
 
 
 def main() -> int:
