@@ -3,7 +3,7 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 991,
+    "django-python": 992,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
@@ -13145,6 +13145,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/social/test_initiator_binding.py",
+      "subsystem": "social",
+      "kind": "django-python",
+      "sha256": "effa8aabf7e61a2c069f349eb0cc27e8f1f2ed0730e6770bafb146e42c9d101c",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/social/test_social.py",
       "subsystem": "social",
       "kind": "django-python",
@@ -13215,47 +13228,47 @@
       "path": "py/free2z/dj/apps/social/views.py",
       "subsystem": "social",
       "kind": "django-python",
-      "sha256": "9b28e445e9497156c5a788eb02112f002a96e45196bf9dc2cbd44c04ae642d48",
+      "sha256": "af490d41ce528ad3e5bd4465be6bbf38edf1d4145e41ecf81a08645ddbd0d543",
       "facts": [
         {
           "type": "declaration",
           "name": "SocialStartView",
-          "line": 343
+          "line": 392
         },
         {
           "type": "declaration",
           "name": "ZuuliMobileOAuthRelayView",
-          "line": 521
+          "line": 570
         },
         {
           "type": "declaration",
           "name": "SocialLoginView",
-          "line": 621
+          "line": 675
         },
         {
           "type": "declaration",
           "name": "SocialIdentityListView",
-          "line": 1109
+          "line": 1175
         },
         {
           "type": "declaration",
           "name": "SocialUnlinkView",
-          "line": 1135
+          "line": 1201
         },
         {
           "type": "declaration",
           "name": "SocialAppleUnlinkView",
-          "line": 1242
+          "line": 1308
         },
         {
           "type": "declaration",
           "name": "SocialProvidersView",
-          "line": 1285
+          "line": 1351
         },
         {
           "type": "declaration",
           "name": "ZuuliMobileSocialProvidersView",
-          "line": 1313
+          "line": 1379
         }
       ],
       "triage": {
