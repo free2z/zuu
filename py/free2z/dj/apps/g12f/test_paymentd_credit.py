@@ -232,6 +232,34 @@ def test_legacy_wallet_rollback_cannot_release_native_receiver_quarantine(purcha
     assert not ZecCreditReceipt.objects.exists() and not Event.objects.filter(type='BOUGHT_TUZI').exists()
 
 
+def test_refunded_unknown_note_never_settles_after_paymentd_hydration(purchase):
+    """Wallet unknown -> recorded refund -> paymentd delivers the valid memo.
+
+    The refund is terminal across sources: settlement ACKs a resolved
+    observation and never issues, on the first delivery or any redelivery.
+    """
+    from dj.apps.economy.captured_notes import capture_wallet_note
+    from dj.apps.events.models import Event
+    from dj.apps.tuzis.models import ZecMemoDisposition
+    from dj.apps.tuzis.zec import record_zec_memo_disposition, record_zec_memo_observation
+    buyer,_,e=purchase;before=Transfer.objects.count()
+    unknown=dict(wallet_note(e),memo='',memo_available=False,confirmations=0)
+    assert not capture_wallet_note(unknown).credited
+    identity=dict(txid=e['payment']['txid'],pool=e['payment']['pool'],output_index=0,
+        amount_zec=Decimal(e['payment']['value_zatoshis'])/100_000_000)
+    record_zec_memo_observation(**identity,classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    record_zec_memo_disposition(**identity,decision='refunded',operator='fixture',reason='ZEC returned')
+    for _ in range(2):
+        outcome=adapter.handle_event(e,Verifier(),role='settle')
+        assert outcome.status=='resolved_observation' and not outcome.newly_issued
+    note=CapturedZecNote.objects.get()
+    assert note.dispositions.filter(event_key=f'memo-hydration:{note.pk}').exists()
+    assert not note.dispositions.filter(kind__in=['issued','legacy_issued']).exists()
+    assert not ZecCreditReceipt.objects.exists() and Transfer.objects.count()==before
+    assert not Event.objects.filter(type='BOUGHT_TUZI').exists()
+    buyer.refresh_from_db();assert buyer.tuzis==0
+
+
 def test_inactive_purchaser_is_manual_after_rollback_and_stays_held_when_reactivated(purchase):
     from dj.apps.economy.captured_notes import capture_wallet_note
     from dj.apps.events.models import Event
