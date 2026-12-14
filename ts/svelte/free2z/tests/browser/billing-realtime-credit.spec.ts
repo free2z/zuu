@@ -5,6 +5,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { pausePageClockNow } from "./page-clock";
 import { browserMockApiOrigin } from "./ports";
 import {
   AUTH_STORE_LOADER,
@@ -598,7 +599,7 @@ test("billing QR waits beyond its five-second assertion budget for authoritative
 
   await page.goto("/fixtureowner/dashboard/billing?tab=zcash");
   await expect.poll(() => heldAuthRoutes.length).toBeGreaterThan(0);
-  await page.clock.pauseAt(new Date());
+  await pausePageClockNow(page);
   const actorReadiness = billingInitialActorBarrier(page, "fixtureowner");
   const initialPrivateState = await page.evaluate(() =>
     Object.keys(localStorage)
@@ -1809,7 +1810,7 @@ test("unread metadata retries after a long mixed-version rollout", async ({
     });
   });
   await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  await pausePageClockNow(page);
   await page.evaluate(() => {
     const native = window.setTimeout.bind(window);
     (window as any).retryTimeouts = [];
