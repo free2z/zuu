@@ -1121,10 +1121,17 @@ export const auth = {
     provider: SocialProvider,
     redirectUri: string,
     codeChallenge?: string,
+    initiatingToken?: string,
   ): Promise<OAuthStartResponse> {
+    // The backend binds the OAuth transaction to the principal that starts
+    // it and refuses a completion by any other (#380). A login starts and
+    // completes anonymously; an association starts and completes with the
+    // same initiating knox token.
     return request<OAuthStartResponse>(`/api/auth/social/${provider}/start`, {
       query: { redirect_uri: redirectUri, code_challenge: codeChallenge },
-      anonymous: true,
+      ...(initiatingToken
+        ? { authToken: initiatingToken }
+        : { anonymous: true }),
     });
   },
 
@@ -1163,7 +1170,8 @@ export const auth = {
     const capture = await captureOAuthCode(
       provider,
       associate,
-      (redirect, challenge) => auth.socialStart(provider, redirect, challenge),
+      (redirect, challenge, initiatingToken) =>
+        auth.socialStart(provider, redirect, challenge, initiatingToken),
     );
     return auth.completeSocialOAuth(capture);
   },
