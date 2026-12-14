@@ -168,7 +168,7 @@ same badge as the ones that are checked.
 | `base64` | 0.22 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:109`. 0.22.1 is the **shared** copy — 10 packages, including `zcash_client_backend`, `zip321`, `reqwest`, `tonic` and ZUULI itself (ADR 0017's Contract C client). Bumping ours would not retire it; it would move our crate onto the 0.23 copy used by `ureq`, `ureq-proto`, `tauri-codegen` and `wry` while losing alignment with the Zcash graph | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`base64` entry) |
 | `bip0039` | 0.14 | **Upstream librustzcash** workspace, `z/zcash/librustzcash/Cargo.toml:187`. Weaker than the rows above, deliberately: upstream declares it only `optional`, behind `zcash_keys`'s `zcashd-compat` and a `zcash_client_sqlite` feature, and neither is on — so today exactly 1 package resolves `bip0039` in the wallet lock, and it is ours (`tauri-plugin-zcash`). Matching 0.14 is what keeps turning either feature on from adding a second BIP-39 | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` (`bip0039` entry) |
 | `chacha20poly1305` | 0.10 | **Our own choice**, no longer forced by Zcash: the shipping wallet now resolves `zcash_note_encryption 0.5.1`, which is on 0.11. Every wallet lock carries 0.10.1 and 0.11.0. In the shipping ZUULI lock, 0.10 is shared by 2 packages, `tauri-plugin-zcash` and `tauri-plugin-f2zmsg`; they move to 0.11 together or not at all, and the f2zmsg half is covered by the messaging KATs | `wallet/plugins/tauri-plugin-zcash/Cargo.toml` and `wallet/plugins/tauri-plugin-f2zmsg/Cargo.toml` (`chacha20poly1305` entries) |
-| `getrandom` | 0.3 | **A registry crate, not a vendored one.** `tauri 2.12.5` declares `getrandom = "0.3"` unconditionally in its own published manifest, so 0.3 is in the shipping graph whatever we choose; `wallet/zuuli/src-tauri/Cargo.lock` records the edge as `tauri 2.12.5 → getrandom 0.3.4`. Our single call site is `oauth.rs`'s PKCE randomness. Bumping to 0.4 would not retire tauri's copy — the lock already carries 0.2.17, 0.3.4 and 0.4.3 — it would only move us off the copy the framework links. This hold retires when **tauri** moves, not when we decide to | `wallet/zuuli/src-tauri/Cargo.toml` (`getrandom` entry); the edge in `wallet/zuuli/src-tauri/Cargo.lock` |
+| `getrandom` | 0.3 | **A registry crate, not a vendored one.** `tauri 2.13.1` declares `getrandom = "0.3"` unconditionally in its own published manifest, so 0.3 is in the shipping graph whatever we choose; `wallet/zuuli/src-tauri/Cargo.lock` records the edge as `tauri 2.13.1 → getrandom 0.3.4`. Our single call site is `oauth.rs`'s PKCE randomness. Bumping to 0.4 would not retire tauri's copy — the lock already carries 0.2.17, 0.3.4 and 0.4.3 — it would only move us off the copy the framework links. This hold retires when **tauri** moves, not when we decide to | `wallet/zuuli/src-tauri/Cargo.toml` (`getrandom` entry); the edge in `wallet/zuuli/src-tauri/Cargo.lock` |
 | `hkdf` | 0.12 | **Our own choice.** `hkdf` is absent from the registered upstream manifest. 0.12 is the line that pairs with `sha2` 0.10 (both on `digest` 0.10), so it moves only when `sha2` does | [`rs/Cargo.toml`](../rs/Cargo.toml) (`hkdf` entry) |
 
 ### How each row is re-read
@@ -185,7 +185,7 @@ is named:
 | Kind | Rows | What is re-read | Strength |
 |---|---|---|---|
 | Manifest | `rusqlite`, `secrecy`, `secp256k1`, `rand`, `sha2`, `ripemd`, `nonempty`, `base64`, `bip0039` | `z/zcash/librustzcash/Cargo.toml`'s `[workspace.dependencies]` | Strongest — it reads the *requirement* the upstream author wrote, so a bump is caught the moment the submodule moves |
-| Lockfile | `getrandom` | `wallet/zuuli/src-tauri/Cargo.lock`: `tauri` must still resolve to **2.12.5**, and that package must still pull `getrandom` on the 0.3 line | Weaker, and labelled so. A lockfile is a resolution, not a requirement |
+| Lockfile | `getrandom` | `wallet/zuuli/src-tauri/Cargo.lock`: `tauri` must still resolve to **2.13.1**, and that package must still pull `getrandom` on the 0.3 line | Weaker, and labelled so. A lockfile is a resolution, not a requirement |
 | Negative | `hkdf`, `chacha20poly1305` | The registered upstream manifest, asserting each is absent | "Our own choice" stops being true the moment an upstream takes a position |
 
 And separately from *who forces a hold*, every **number** this page states —
@@ -200,8 +200,8 @@ number now fails the pull request that carries it.
 The `getrandom` row is the honest edge case. `tauri` is a registry crate with
 no manifest in this tree, so there is nothing here to re-read for its
 *requirement* — only its resolution. The requirement (`[dependencies.getrandom]
-version = "0.3"` in tauri 2.12.5's published manifest) was verified on
-2026-11-06. Pinning the check to that exact version is what makes the
+version = "0.3"` in tauri 2.13.1's published manifest) was re-verified on
+2026-12-14 (first read for 2.12.5 on 2026-11-06). Pinning the check to that exact version is what makes the
 staleness visible: **the next tauri bump turns this row red**, which is not the
 check crying wolf but the check saying nobody has re-read tauri's requirement
 since. Re-read it, and move the version in the registry.
@@ -216,8 +216,7 @@ not. The real one, read off the shipping lock:
 
 `f2z-msg-identity` is linked into **`wallet/zuuli/src-tauri`**, and in that
 binary `sha2 0.10.9` is what `zcash_primitives`, `zcash_transparent`,
-`zcash_script`, `tauri-plugin-zcash`, `bs58`, `tauri-codegen` and
-`wry` all resolve to — because librustzcash's workspace declares `sha2 = "0.10"`.
+`zcash_script`, `tauri-plugin-zcash` and `bs58` all resolve to — because librustzcash's workspace declares `sha2 = "0.10"`.
 That is the constraint, and it is upstream's, not `akd_core`'s.
 
 The comment in `rs/Cargo.toml` has been corrected to say so.
@@ -228,7 +227,8 @@ SHA-256 to the shipped wallet." It would not. The wallet lock already carries
 **0.10.9 and 0.11.0**: the MLS half of the graph brought 0.11 in through
 `bip32`, `bip0039`, `ed25519-dalek`, `hpke-rs-rust-crypto` and
 `openmls_rust_crypto`, and nothing re-read the sentence that said otherwise.
-13 packages resolve `sha2` on 0.10 and 7 packages on 0.11. So the real cost of moving `f2z-msg-identity` is
+11 packages resolve `sha2` on 0.10 and 9 packages on 0.11 (tauri 2.13 moved `tauri-codegen` and
+`wry` to 0.11 on 2026-12-14). So the real cost of moving `f2z-msg-identity` is
 *defection* — it would leave the copy every Zcash crate in the binary shares —
 not a new copy. Both numbers, and both edges, are now `evidence` entries in
 `scripts/check-dependency-register.mjs`, so the next time this drifts the check
