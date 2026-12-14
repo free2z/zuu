@@ -1,0 +1,9 @@
+{
+  "name": "@free2z/classic-minimatch-compat",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "dependencies": {
+    "modern-minimatch": "npm:minimatch@11.0.10"
+  }
+}
