@@ -1,16 +1,20 @@
 """Bounded explicit enhancement, serialized with sync by the operational lease.
 
-Retry state is application-owned. Each invocation scans one durable keyset page;
-scan exhaustion raises ScanBudgetExceeded after committing its checkpoint for
-the next run. Only the once-per-cycle preflight invokes recovery; credit
-admission never does, so it cannot restart a traversal the preflight advanced.
-No sidecar inventory traversal and no wallet queue writes are performed.
+Retry state is application-owned. Each invocation walks the wallet's
+transactions from a durable keyset checkpoint in SQL pages that return only
+transactions with an unknown positive received note (the hydration audit's
+predicate), so hydrated history costs no per-row Python work. Exhausting the
+row (SCAN_ROWS) or candidate (CANDIDATE_ROWS) budget raises ScanBudgetExceeded
+after committing the checkpoint for the next run. Only the once-per-cycle
+preflight invokes recovery; credit admission never does, so it cannot restart
+a traversal the preflight advanced. No sidecar inventory traversal and no
+wallet queue writes are performed.
 
 A provider NotFound or transport failure is transient, so it never ends
 recovery for a note: after FAST_ATTEMPTS tries COOLDOWN apart, the note is
 retried once per SLOW_COOLDOWN until its full transaction data is stored. Each
-invocation remains bounded (SCAN_ROWS, BATCH, COMMAND_SECONDS); the note stays
-blocked and visible meanwhile.
+invocation remains bounded (SCAN_ROWS, CANDIDATE_ROWS, BATCH, COMMAND_SECONDS,
+SQL_STEPS per page); the note stays blocked and visible meanwhile.
 
 Circuit breaker: a failing command fails the pass closed only during a txid's
 fast lane, exactly as before the slow lane existed (at most FAST_ATTEMPTS
@@ -31,13 +35,20 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from zcashrpc.wallet_hydration import bounded_sql, received_pools
+from zcashrpc.wallet_hydration import PAGE_SECONDS, bounded_sql, received_pools
 
 FAST_ATTEMPTS = 3
 BATCH = 5
 COOLDOWN = 300
 SLOW_COOLDOWN = 3600
-SCAN_ROWS = 256
+# Wallet transactions examined per pass, inside SQLite, in keyset pages of
+# SCAN_PAGE_ROWS. Each page has its own SQL_STEPS/PAGE_SECONDS budget. Sized so
+# a pass covers a ~110k-transaction wallet with headroom (free2z/zuu#1777).
+SCAN_ROWS = 1 << 18
+SCAN_PAGE_ROWS = 4096
+# Transactions with an unknown positive note visited (sidecar read, maybe a
+# reservation) per pass; bounds the per-candidate work independently of BATCH.
+CANDIDATE_ROWS = 256
 OUTPUT_BYTES = 1024
 COMMAND_SECONDS = 20
 APPLICATION_ID = 0x5A524331
@@ -59,6 +70,24 @@ def _report_slow_failures(count):
         print(f'credit-loop: wallet recovery: {count} slow-lane lookup(s) failed; '
               'those notes stay blocked and retry later; verified payments continue',
               file=sys.stderr)
+
+
+def _candidate_sql(pools):
+    """Mined transactions holding an unknown positive received note, in a page.
+
+    The predicate is the hydration audit's (``incomplete_received_transactions``)
+    restricted to mined transactions, which recovery needs a height for. Each
+    pool is probed through the wallet's own index on ``transaction_id`` (the
+    schema's ``idx_<pool>_received_notes_tx``), so no wallet index is added.
+    Table names come only from the received_pools allowlist.
+    """
+    unknown = ' OR '.join(
+        f'EXISTS(SELECT 1 FROM {table} n WHERE n.transaction_id=t.id_tx AND n.value>0 AND '
+        "(t.raw IS NULL OR typeof(t.raw)!='blob' OR length(t.raw)=0 "
+        "OR n.memo IS NULL OR typeof(n.memo)!='blob'))" for table in sorted(pools))
+    return ('SELECT t.id_tx,t.txid,t.mined_height FROM transactions t '
+            f'WHERE t.id_tx>? AND t.id_tx<=? AND t.mined_height>0 AND ({unknown}) '
+            'ORDER BY t.id_tx')
 
 
 class ScanBudgetExceeded(ValueError):
@@ -281,7 +310,7 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
     uri = Path(wallet_db).resolve().as_uri() + '?mode=ro'
     with closing(sqlite3.connect(uri, uri=True, timeout=1)) as wallet:
         wallet.execute('PRAGMA query_only=ON')
-        bounded_sql(wallet, min(deadline, time.monotonic() + 2))
+        renew = bounded_sql(wallet, min(deadline, time.monotonic() + PAGE_SECONDS))
         pools = received_pools(wallet)
         columns = tuple(wallet.execute('PRAGMA table_info(transactions)'))
         if not any(row[1] == 'id_tx' and row[2].upper() == 'INTEGER' and row[5] == 1 for row in columns):
@@ -290,73 +319,96 @@ def recover(wallet_db, *, binary, server, network, state_path, now=None):
             cursor = state.execute('SELECT cursor FROM checkpoint WHERE id=1').fetchone()[0]
             if type(cursor) is not int or cursor < 0:
                 raise ValueError('invalid recovery checkpoint')
-            attempted = slow_failures = 0
-            for scanned in range(SCAN_ROWS + 1):
-                row = wallet.execute('SELECT id_tx,txid,mined_height FROM transactions '
-                                     'WHERE id_tx>? ORDER BY id_tx LIMIT 1', (cursor,)).fetchone()
-                if row is None and scanned == 0 and cursor != 0:
-                    cursor = 0  # Last invocation may have failed on the tail row.
-                    row = wallet.execute('SELECT id_tx,txid,mined_height FROM transactions '
-                                         'WHERE id_tx>0 ORDER BY id_tx LIMIT 1').fetchone()
-                if row is None:
-                    break
-                identity, txid, height = row
-                if scanned == SCAN_ROWS:
+            candidates_sql = _candidate_sql(pools)
+            attempted = slow_failures = examined = visited = 0
+            wrapped = cursor == 0
+            while True:
+                started = time.monotonic()
+                if started >= deadline:
+                    raise TimeoutError('recovery deadline exceeded')
+                # Each page gets a fresh SQL_STEPS opcode budget and at most
+                # PAGE_SECONDS, never past the pass deadline.
+                renew(min(deadline, started + PAGE_SECONDS))
+                limit = min(SCAN_PAGE_ROWS, SCAN_ROWS - examined)
+                if limit <= 0:
+                    if wallet.execute('SELECT 1 FROM transactions WHERE id_tx>? LIMIT 1',
+                                      (cursor,)).fetchone() is None:
+                        break
                     state.commit()
                     _report_slow_failures(slow_failures)
                     raise ScanBudgetExceeded('recovery row budget reached; checkpoint retained')
-                if time.monotonic() >= deadline:
-                    raise TimeoutError('recovery deadline exceeded')
-                if not isinstance(txid, bytes) or len(txid) != 32 or type(identity) is not int:
-                    raise ValueError('invalid wallet transaction coordinates')
-                unknown = False
-                for table in sorted(pools):
-                    if wallet.execute(f'SELECT 1 FROM {table} n JOIN transactions t ON t.id_tx=n.transaction_id '
-                                      'WHERE n.transaction_id=? AND n.value>0 AND t.mined_height>0 AND '
-                                      "(t.raw IS NULL OR typeof(t.raw)!='blob' OR length(t.raw)=0 "
-                                      "OR n.memo IS NULL OR typeof(n.memo)!='blob') LIMIT 1", (identity,)).fetchone():
-                        unknown = True
+                count, end = wallet.execute(
+                    'SELECT COUNT(*),MAX(id_tx) FROM (SELECT id_tx FROM transactions '
+                    'WHERE id_tx>? ORDER BY id_tx LIMIT ?)', (cursor, limit)).fetchone()
+                if count == 0:
+                    if wrapped:
+                        break
+                    # Last invocation may have failed on the tail row.
+                    cursor = 0
+                    wrapped = True
+                    continue
+                wrapped = True
+                if type(end) is not int or end <= cursor or count > limit:
+                    raise ValueError('invalid wallet transaction page')
+                # Only transactions with an unknown positive received note
+                # come back; fully hydrated history is skipped inside SQLite.
+                rows = wallet.execute(candidates_sql, (cursor, end)).fetchall()
                 validate_files()
-                if unknown and attempted < BATCH:
-                    if type(height) is not int or height <= 0:
-                        raise ValueError('invalid recovery height')
-                    retry = state.execute('SELECT attempts,next_at FROM recovery WHERE txid=?', (txid,)).fetchone()
-                    attempts, next_at = retry if retry is not None else (0, 0)
-                    if type(attempts) is not int or not 0 <= attempts <= FAST_ATTEMPTS or type(next_at) is not int or next_at < 0:
-                        raise ValueError('invalid recovery attempt state')
-                    # Never terminal: once the fast lane is spent the note is
-                    # retried every SLOW_COOLDOWN until hydrated.
-                    eligible = next_at <= now
+                for identity, txid, height in rows:
+                    if visited == CANDIDATE_ROWS:
+                        state.commit()
+                        _report_slow_failures(slow_failures)
+                        raise ScanBudgetExceeded('recovery row budget reached; checkpoint retained')
+                    visited += 1
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('recovery deadline exceeded')
+                    validate_files()
+                    if (not isinstance(txid, bytes) or len(txid) != 32 or type(identity) is not int
+                            or not cursor < identity <= end):
+                        raise ValueError('invalid wallet transaction coordinates')
+                    if attempted < BATCH:
+                        if type(height) is not int or height <= 0:
+                            raise ValueError('invalid recovery height')
+                        retry = state.execute('SELECT attempts,next_at FROM recovery WHERE txid=?', (txid,)).fetchone()
+                        attempts, next_at = retry if retry is not None else (0, 0)
+                        if type(attempts) is not int or not 0 <= attempts <= FAST_ATTEMPTS or type(next_at) is not int or next_at < 0:
+                            raise ValueError('invalid recovery attempt state')
+                        # Never terminal: once the fast lane is spent the note is
+                        # retried every SLOW_COOLDOWN until hydrated.
+                        eligible = next_at <= now
+                        if eligible:
+                            slow = attempts == FAST_ATTEMPTS
+                            attempts = min(attempts + 1, FAST_ATTEMPTS)
+                            with state:
+                                state.execute('INSERT OR IGNORE INTO recovery VALUES(?,0,0)', (txid,))
+                                state.execute('UPDATE recovery SET attempts=?,next_at=? WHERE txid=?',
+                                              (attempts, now + retry_delay(attempts), txid))
+                    else:
+                        eligible = False
+                    # Commit cursor before invocation: death/failure retains both
+                    # progress and attempt reservation. Later notes remain reachable.
+                    state.execute('UPDATE checkpoint SET cursor=? WHERE id=1', (identity,))
+                    cursor = identity
                     if eligible:
-                        slow = attempts == FAST_ATTEMPTS
-                        attempts = min(attempts + 1, FAST_ATTEMPTS)
-                        with state:
-                            state.execute('INSERT OR IGNORE INTO recovery VALUES(?,0,0)', (txid,))
-                            state.execute('UPDATE recovery SET attempts=?,next_at=? WHERE txid=?',
-                                          (attempts, now + retry_delay(attempts), txid))
-                else:
-                    eligible = False
-                # Commit cursor before invocation: death/failure retains both
-                # progress and attempt reservation. Later notes remain reachable.
-                state.execute('UPDATE checkpoint SET cursor=? WHERE id=1', (identity,))
-                cursor = identity
-                if eligible or scanned % 16 == 15:
-                    state.commit()
-                if eligible:
-                    attempted += 1
-                    try:
-                        run_recovery_command([binary, '--wallet-db', wallet_db, '--server', server,
-                                              '--network', network, '--txid', txid[::-1].hex(),
-                                              '--height', str(height)], max(0.001, deadline - time.monotonic()))
-                    except (OSError, ValueError, subprocess.SubprocessError):
-                        if not slow:
-                            raise  # Fast lane: fail the pass closed.
-                        slow_failures += 1
-                        if time.monotonic() >= deadline:
-                            # The timeout spent this pass; keep the progress.
-                            _report_slow_failures(slow_failures)
-                            raise ScanBudgetExceeded('recovery deadline reached after a slow-lane '
-                                                     'timeout; checkpoint retained') from None
+                        state.commit()
+                        attempted += 1
+                        try:
+                            run_recovery_command([binary, '--wallet-db', wallet_db, '--server', server,
+                                                  '--network', network, '--txid', txid[::-1].hex(),
+                                                  '--height', str(height)], max(0.001, deadline - time.monotonic()))
+                        except (OSError, ValueError, subprocess.SubprocessError):
+                            if not slow:
+                                raise  # Fast lane: fail the pass closed.
+                            slow_failures += 1
+                            if time.monotonic() >= deadline:
+                                # The timeout spent this pass; keep the progress.
+                                _report_slow_failures(slow_failures)
+                                raise ScanBudgetExceeded('recovery deadline reached after a slow-lane '
+                                                         'timeout; checkpoint retained') from None
+                examined += count
+                state.execute('UPDATE checkpoint SET cursor=? WHERE id=1', (end,))
+                cursor = end
+                state.commit()
             _report_slow_failures(slow_failures)
             if time.monotonic() >= deadline:
                 raise TimeoutError('recovery deadline exceeded')

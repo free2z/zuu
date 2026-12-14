@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -454,3 +455,114 @@ class RecoveryTests(unittest.TestCase):
                 self.assertEqual(state.execute('SELECT cursor FROM checkpoint').fetchone()[0], 1)
             self.assertEqual(recover(self.wallet, **self.config, now=0), 1)
             self.assertEqual(command.call_count, 2)
+
+
+class UnknownNoteCandidateTests(unittest.TestCase):
+    """free2z/zuu#1777: candidates come from the unknown-note predicate.
+
+    Recovery used to visit every wallet transaction in Python, 256 per cycle,
+    so on a ~110k-transaction wallet a newly unknown note waited ~430 cycles
+    (~36 h) for its first lookup. It now pages through the history inside
+    SQLite, through the wallet's own received-note transaction index, and only
+    transactions holding an unknown positive note reach the retry scheduler.
+    """
+    HISTORY = 110_000
+    SCHEMA = Path(__file__).with_name('testdata') / 'wallet-schema.sql'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.wallet = str(Path(self.tmp.name) / 'wallet.sqlite')
+        self.config = dict(binary='wallet-recover', server='https://provider.invalid', network='main',
+                           state_path=str(Path(self.tmp.name) / 'recovery'))
+        with contextlib.closing(sqlite3.connect(self.wallet)) as db, db:
+            # The real librustzcash wallet DDL, with its own indexes only.
+            db.executescript(self.SCHEMA.read_text())
+        Path(self.wallet).chmod(0o600)
+
+    def _add(self, first, count, *, raw=b'\x01', memo=b'\xf6' + bytes(511), pool='orchard'):
+        with contextlib.closing(sqlite3.connect(self.wallet)) as db, db:
+            db.executemany('INSERT INTO transactions(id_tx,txid,mined_height,min_observed_height,raw) '
+                           'VALUES(?,?,?,?,?)',
+                           ((i, i.to_bytes(32, 'little'), 100 + i, 100 + i, raw)
+                            for i in range(first, first + count)))
+            if pool == 'orchard':
+                db.executemany('INSERT INTO orchard_received_notes(transaction_id,action_index,account_id,'
+                               "diversifier,value,rho,rseed,is_change,memo) VALUES(?,0,1,x'00',?,x'00',x'00',0,?)",
+                               ((i, 1000 + i, memo) for i in range(first, first + count)))
+            else:
+                db.executemany('INSERT INTO sapling_received_notes(transaction_id,output_index,account_id,'
+                               "diversifier,value,rcm,is_change,memo) VALUES(?,0,1,x'00',?,x'00',0,?)",
+                               ((i, 1000 + i, memo) for i in range(first, first + count)))
+
+    def _looked_up(self, command):
+        return [int.from_bytes(bytes.fromhex(call.args[0][call.args[0].index('--txid') + 1])[::-1], 'little')
+                for call in command.call_args_list]
+
+    def test_new_unknown_note_in_large_wallet_is_looked_up_within_one_cycle(self):
+        self._add(1, self.HISTORY // 2)
+        self._add(self.HISTORY // 2 + 1, self.HISTORY // 2, pool='sapling')
+        with patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n') as command:
+            # Steady state: the whole hydrated history is covered in one pass.
+            self.assertEqual(recover(self.wallet, **self.config, now=0), 0)
+            command.assert_not_called()
+            # A memo becomes unknown deep in old history, and a new payment
+            # arrives with unknown full data at the tip.
+            with contextlib.closing(sqlite3.connect(self.wallet)) as db, db:
+                db.execute('UPDATE orchard_received_notes SET memo=NULL WHERE transaction_id=?', (40_000,))
+            self._add(self.HISTORY + 1, 1, raw=None, memo=None, pool='sapling')
+            self.assertEqual(recover(self.wallet, **self.config, now=1), 2)
+        self.assertEqual(self._looked_up(command), [40_000, self.HISTORY + 1])
+
+    def test_candidate_query_uses_existing_wallet_transaction_index(self):
+        from zcashrpc.wallet_hydration import received_pools
+        from zcashrpc.wallet_recovery import _candidate_sql
+        with contextlib.closing(sqlite3.connect(self.wallet)) as db:
+            pools = received_pools(db)
+            self.assertEqual(pools, {f'{pool}_received_notes' for pool in ('sapling', 'orchard', 'ironwood')})
+            plan = [row[-1] for row in db.execute('EXPLAIN QUERY PLAN ' + _candidate_sql(pools), (0, 1))]
+        # A rowid range over transactions, then one index probe per pool on
+        # transaction_id (idx_<pool>_received_notes_tx, or the equivalent
+        # UNIQUE(transaction_id, ...) autoindex); never a scan of a note table.
+        self.assertTrue(any(re.fullmatch(r'SEARCH (TABLE )?t USING INTEGER PRIMARY KEY .*', step)
+                            for step in plan), plan)
+        probes = [step for step in plan
+                  if re.fullmatch(r'SEARCH (TABLE )?n USING (COVERING )?INDEX \S+ \(transaction_id=\?\)', step)]
+        self.assertEqual(len(probes), 3, plan)
+        self.assertFalse([step for step in plan if step.startswith('SCAN')], plan)
+
+    def test_pages_and_row_budget_find_each_candidate_exactly_once(self):
+        from zcashrpc import wallet_recovery
+        from zcashrpc.wallet_recovery import ScanBudgetExceeded
+        unknown = (3, 4, 7, 10)
+        for i in range(1, 11):
+            self._add(i, 1, memo=None if i in unknown else b'\xf6')
+        for page in (1, 2, 3, 4, 9, 10, 11):
+            with self.subTest(page=page), patch.object(wallet_recovery, 'SCAN_PAGE_ROWS', page), \
+                    patch('zcashrpc.wallet_recovery.run_recovery_command',
+                          return_value=b'unavailable\n') as command:
+                Path(self.config['state_path']).unlink(missing_ok=True)
+                self.assertEqual(recover(self.wallet, **self.config, now=0), 4)
+                self.assertEqual(self._looked_up(command), list(unknown))
+        # The row budget stops a pass at a page boundary with its checkpoint;
+        # the next passes resume there and the traversal then restarts.
+        Path(self.config['state_path']).unlink()
+        with patch.object(wallet_recovery, 'SCAN_PAGE_ROWS', 3), patch.object(wallet_recovery, 'SCAN_ROWS', 4), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command', return_value=b'unavailable\n') as command:
+            for cursor in (4, 8):
+                with self.assertRaises(ScanBudgetExceeded):
+                    recover(self.wallet, **self.config, now=0)
+                with sqlite3.connect(self.config['state_path']) as state:
+                    self.assertEqual(state.execute('SELECT cursor FROM checkpoint').fetchone()[0], cursor)
+            self.assertEqual(recover(self.wallet, **self.config, now=0), 1)
+            self.assertEqual(self._looked_up(command), list(unknown))
+            with sqlite3.connect(self.config['state_path']) as state:
+                self.assertEqual(state.execute('SELECT cursor FROM checkpoint').fetchone()[0], 0)
+
+    def test_page_sql_budget_still_fails_closed(self):
+        self._add(1, 5000)
+        with patch('zcashrpc.wallet_hydration.SQL_STEPS', 1000), \
+                patch('zcashrpc.wallet_recovery.run_recovery_command') as command, \
+                self.assertRaises(sqlite3.OperationalError):
+            recover(self.wallet, **self.config, now=0)
+        command.assert_not_called()
