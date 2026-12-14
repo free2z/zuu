@@ -130,6 +130,11 @@ import type {
 } from "./types";
 import { SOCIAL_PROVIDERS } from "./types";
 import { validateStripeCheckoutUrl } from "./checkout";
+import {
+  isConflict,
+  socialLinkConflictMessage,
+  zcashLinkConflictMessage,
+} from "./link-conflicts";
 import { parseJoinTicketResponse } from "./live-ticket";
 import { parseSocialProvidersStatus } from "./social-providers";
 import {
@@ -1041,11 +1046,11 @@ export const auth = {
    * account instead of logging in/creating one (`ZcashLoginView` in
    * `tuzi/py/dj/apps/zauth/views.py`).
    *
-   * The backend returns 409 for either conflict case: the address is already
-   * linked to a DIFFERENT account, or this account already has a linked
-   * Zcash identity. We can't (and don't need to) distinguish the two for the
-   * user — both mean "pick a different key, or unlink the existing one
-   * first" — so we surface one clear message for any 409.
+   * The backend returns 409 for two different conflicts: the address is
+   * already linked to a DIFFERENT account, or this account already has a
+   * different Zcash identity. `zcashLinkConflictMessage` names which one
+   * happened, and offers only resolutions that exist (there is no
+   * self-service Zcash unlink).
    */
   async zcashAssociate(params: {
     address: string;
@@ -1065,11 +1070,7 @@ export const auth = {
         body: params,
       });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        throw new Error(
-          "That Zcash key is already linked — either to a different free2z account, or this account already has a linked Zcash identity. Unlink it there first, or sign with a different key.",
-        );
-      }
+      if (isConflict(e)) throw new Error(zcashLinkConflictMessage(e));
       throw e;
     }
     const me = await auth.me();
@@ -1142,8 +1143,7 @@ export const auth = {
    *   - `associate: true` — POSTs WITH the current session's knox token
    *     attached (not anonymous), so the backend links the identity to the
    *     signed-in account instead. A 409 means the identity is already
-   *     linked elsewhere, or this account already has one for this
-   *     provider — surfaced as one clear message, same as `zcashAssociate`.
+   *     linked to a different free2z account (`socialLinkConflictMessage`).
    *
    * Availability is discovered at runtime through the strictly validated
    * `socialProviders()` contract. A configured discovery result gates the
@@ -1198,10 +1198,8 @@ export const auth = {
           });
           lease.assertCurrent();
         } catch (e) {
-          if (e instanceof ApiError && e.status === 409) {
-            throw new Error(
-              "That account is already linked — either to a different free2z account, or this account already has a linked identity for this provider. Unlink it there first, or use a different account.",
-            );
+          if (isConflict(e)) {
+            throw new Error(socialLinkConflictMessage(provider));
           }
           throw e;
         }

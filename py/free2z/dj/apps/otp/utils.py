@@ -1,7 +1,9 @@
 import binascii
 import enum
+import hashlib
 import logging
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
@@ -211,8 +213,36 @@ def has_active_totp(user):
         return factor is not None and factor.is_active
 
 
+class TotpAttemptNamespaceUnavailable(Exception):
+    """``TOTP_ATTEMPT_NAMESPACE`` is missing or empty: refuse to count."""
+
+
+def _totp_attempt_namespace():
+    """The deployment's attempt-counter namespace, hashed to a fixed size.
+
+    Environments can share one cache database, and the cache has no effective
+    per-environment key prefix, so an un-namespaced key would let one
+    environment spend, or reset, another's budget for the same account id and
+    scope. The namespace is the operator-selected database environment
+    (``settings.TOTP_ATTEMPT_NAMESPACE``), hashed like the other admission
+    namespaces so an oversized value cannot create oversized keys. A missing
+    value is a configuration error, never "no namespace": every caller of
+    :func:`claim_totp_attempt` then fails closed.
+    """
+    namespace = getattr(settings, "TOTP_ATTEMPT_NAMESPACE", None)
+    if not isinstance(namespace, str) or not namespace:
+        raise TotpAttemptNamespaceUnavailable
+    return hashlib.sha256(
+        namespace.encode("utf-8", errors="surrogatepass")
+    ).hexdigest()
+
+
 def _totp_attempt_key(scope, identifier):
-    return f"totp-attempts:{scope}:{identifier}"
+    # ``totp-attempts:v2`` rather than the original ``totp-attempts`` prefix:
+    # the one-time transition is described beside TOTP_ATTEMPT_NAMESPACE in
+    # settings.py. Old-prefix keys are never read again and expire on their
+    # own TTL.
+    return f"totp-attempts:v2:{_totp_attempt_namespace()}:{scope}:{identifier}"
 
 
 def claim_totp_attempt(scope, identifier, timeout):
@@ -222,7 +252,11 @@ def claim_totp_attempt(scope, identifier, timeout):
     closed instead of silently turning an unavailable shared cache into an
     unlimited OTP guessing lane.
     """
-    key = _totp_attempt_key(scope, identifier)
+    try:
+        key = _totp_attempt_key(scope, identifier)
+    except TotpAttemptNamespaceUnavailable:
+        logger.error("TOTP attempt counter namespace is not configured")
+        return None
     try:
         if cache.add(key, 1, timeout=timeout):
             return 1
