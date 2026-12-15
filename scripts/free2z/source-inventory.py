@@ -185,7 +185,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--write', action='store_true', help='normalize the triage ledger and drop stale records (their files revert to unreviewed)')
     parser.add_argument('--emit', metavar='PATH', help="write the full derived inventory JSON to PATH ('-' for stdout)")
-    parser.add_argument('--set', metavar='SOURCE', help='record triage for one inventoried source file at its current sha256')
+    parser.add_argument('--set', metavar='SOURCE', help='record triage for one inventoried source file at its current sha256 (the default triage clears its record)')
     parser.add_argument('--owner')
     parser.add_argument('--disposition')
     parser.add_argument('--evidence')
@@ -194,6 +194,10 @@ def main():
     triage_args = (args.owner, args.disposition, args.evidence)
     if args.set and None in triage_args or not args.set and (any(x is not None for x in triage_args) or args.issue):
         parser.error('--set requires --owner, --disposition and --evidence (and optionally --issue); they are only valid with --set')
+    if args.emit and (args.set or args.write):
+        parser.error('--emit only reports; it cannot be combined with --set or --write')
+    if args.emit and args.emit != '-' and Path(args.emit).resolve() in (LEDGER.resolve(), LEGACY.resolve()):
+        parser.error(f'--emit must not overwrite {LEDGER.relative_to(ROOT)} or {LEGACY.relative_to(ROOT)}')
     try:
         if LEGACY.exists() or LEGACY.is_symlink():
             print(f'inventory error: {LEGACY.relative_to(ROOT)} is no longer committed; the census is derived at check time. '
@@ -203,7 +207,7 @@ def main():
         if LEDGER.exists():
             text = LEDGER.read_text()
             reviewed = load_ledger(json.loads(text))
-        elif args.write:
+        elif args.write or args.set:
             text, reviewed = None, {}
         else:
             print(f'inventory error: missing {LEDGER.relative_to(ROOT)}; run {FIX}', file=sys.stderr)
@@ -212,23 +216,32 @@ def main():
         paths = [p for p in paths if p and ((ROOT / p).exists() or (ROOT / p).is_symlink())]
         rows, census = scan(ROOT, paths, scope)
         rows, current, stale = reconcile(rows, reviewed)
+        report = sys.stdout
         if args.emit:
+            # Report only: the verdict below still decides the exit status.
             data = json.dumps({'version': 2, 'granularity': 'source-file', 'census': census, 'rows': rows}, indent=2, ensure_ascii=False) + '\n'
             if args.emit == '-':
                 sys.stdout.write(data)
-                return 0
-            Path(args.emit).write_text(data)
+                report = sys.stderr
+            else:
+                Path(args.emit).write_text(data)
         if args.set:
             row = next((r for r in rows if r['path'] == args.set), None)
             if row is None:
                 raise ValueError(f'not an inventoried source file: {args.set}')
             triage = {'owner': args.owner, 'disposition': args.disposition, 'evidence': args.evidence, 'issue': args.issue}
             validate_triage(triage)
-            current.pop(args.set, None)
-            stale = [s for s in stale if s[0] != args.set]
-            if triage != DEFAULT_TRIAGE:
-                current[args.set] = {'sha256': row['sha256'], 'kind': row['kind'], 'subsystem': row['subsystem'], 'triage': triage}
-        if args.write or args.set:
+            # Touch only this file's record. Other stale records stay and keep
+            # failing the check until each is re-recorded or reset by --write.
+            records = {k: v for k, v in reviewed.items() if k != args.set}
+            if triage != DEFAULT_TRIAGE:  # the default clears the record
+                records[args.set] = {'sha256': row['sha256'], 'kind': row['kind'], 'subsystem': row['subsystem'], 'triage': triage}
+            rendered = render_ledger(records)
+            if rendered != text:
+                LEDGER.write_text(rendered)
+                print(f'wrote {LEDGER.relative_to(ROOT)}')
+            return 0
+        if args.write:
             for path, reason in stale:
                 print(f'reset to unreviewed: {path} ({reason})')
             rendered = render_ledger(current)
@@ -246,8 +259,8 @@ def main():
             print(f'Re-review a changed file and re-record it with --set, or run `{FIX}` to reset stale records to unreviewed.', file=sys.stderr)
             return 1
         summary = ', '.join(f'{k}={v}' for k, v in census.items())
-        print(f'Free2Z source inventory: {len(rows)} source files ({summary}); {len(current)} triage records current')
-    except (ValueError, KeyError, SyntaxError, OSError, json.JSONDecodeError) as exc:
+        print(f'Free2Z source inventory: {len(rows)} source files ({summary}); {len(current)} triage records current', file=report)
+    except (ValueError, KeyError, SyntaxError, OSError, subprocess.CalledProcessError) as exc:
         print(f'inventory error: {exc}', file=sys.stderr)
         return 1
     return 0

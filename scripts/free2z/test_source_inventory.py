@@ -137,6 +137,22 @@ class InventoryTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(rel, result.stderr)
             self.assertIn('--write', result.stderr)
+            # Reporting never turns a stale ledger into success.
+            result = run('--emit', '-')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout)['rows'][1]['triage'], module.DEFAULT_TRIAGE)
+            self.assertNotEqual(run('--emit', '-', '--write').returncode, 0)
+            self.assertNotEqual(run('--emit', str(ledger)).returncode, 0)
+            self.assertNotEqual(run('--emit', str(output / 'source-inventory.json')).returncode, 0)
+            self.assertFalse((output / 'source-inventory.json').exists())
+            # Recording another file leaves the stale record (and the failure) alone.
+            other = 'ts/svelte/free2z/src/routes/+layout.svelte'
+            self.assertEqual(run('--set', other, '--owner', 'web', '--disposition', 'reviewed', '--evidence', 'runtime').returncode, 0)
+            self.assertEqual(sorted(json.loads(ledger.read_text())['reviewed']), [other, rel])
+            self.assertNotEqual(run().returncode, 0)
+            # The default triage clears a record.
+            self.assertEqual(run('--set', other, '--owner', 'free2z', '--disposition', 'work-remaining', '--evidence', 'unreviewed-source').returncode, 0)
+            self.assertEqual(list(json.loads(ledger.read_text())['reviewed']), [rel])
             result = run('--write')
             self.assertIn('reset to unreviewed: ' + rel, result.stdout)
             self.assertEqual(ledger.read_text(), empty)
