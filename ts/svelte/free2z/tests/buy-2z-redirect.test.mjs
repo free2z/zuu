@@ -26,6 +26,7 @@ const AUTH_USER_URL = `${API}/api/auth/user/`;
 let vite;
 let load;
 let billingActions;
+let billingLoad;
 const previousApiBase = process.env.PRIVATE_API_BASE_URL;
 const previousTrusted = process.env.PRIVATE_BACKEND_TRUSTED_ORIGINS;
 
@@ -37,7 +38,7 @@ before(async () => {
     server: { hmr: false, middlewareMode: true },
   });
   ({ load } = await vite.ssrLoadModule("/src/routes/buy-2z/+page.server.ts"));
-  ({ actions: billingActions } = await vite.ssrLoadModule(
+  ({ actions: billingActions, load: billingLoad } = await vite.ssrLoadModule(
     "/src/routes/[username]/dashboard/billing/+page.server.ts",
   ));
 });
@@ -232,5 +233,67 @@ test("a card checkout returns to the Card tab, with the app line when there is o
   for (const bad of ["x".repeat(256), "a\u0001b", "  "]) {
     const path = await checkoutReturnPath({ app: bad });
     assert.deepEqual(Object.fromEntries(path.searchParams), { tab: "stripe" });
+  }
+});
+
+// --- the billing page names a connected app ----------------------------------
+
+const GRANTS_URL = `${API}/api/oauth/grants/`;
+
+/** `returningAppName` for this billing URL, and the backend URLs it read. */
+async function appNameFor(search, grants) {
+  const seen = [];
+  const data = await billingLoad({
+    params: { username: "alice" },
+    cookies: signedIn,
+    fetch: async (input) => {
+      const url = String(input);
+      seen.push(url);
+      if (url === AUTH_USER_URL) return json({ id: 1, username: "alice" });
+      if (url === GRANTS_URL) return grants();
+      // Lists, summary and pricing: their content does not matter here.
+      return json({}, 503);
+    },
+    url: new URL(`https://free2z.test/alice/dashboard/billing${search}`),
+    setHeaders: () => {},
+    depends: () => {},
+  });
+  return { name: data.returningAppName, seen };
+}
+
+const AHA = {
+  client_id: "aha-ios",
+  application_id: "6f1c1a52-1b2c-4d3e-8f90-123456789abc",
+  name: "  Aha Tutor ",
+};
+
+test("a connected app is named from the user's grant, never from the URL", async () => {
+  const grants = () =>
+    json([{ ...AHA, client_id: "other", name: "Other" }, AHA]);
+  assert.equal((await appNameFor("?app=aha-ios", grants)).name, "Aha Tutor");
+  // An id the user never connected is not named, whatever the URL says.
+  assert.equal((await appNameFor("?app=Totally%20Free2Z", grants)).name, null);
+});
+
+test("no app, or an unusable one, never looks up grants", async () => {
+  const grants = () => assert.fail("grants must not be read");
+  for (const search of ["", "?app=", `?app=${"x".repeat(256)}`, "?app=a%01b"]) {
+    const { name, seen } = await appNameFor(search, grants);
+    assert.equal(name, null, search);
+    assert.ok(!seen.includes(GRANTS_URL), search);
+  }
+});
+
+test("a failed or malformed grants answer keeps the neutral line, never an error", async () => {
+  for (const grants of [
+    () => json({ detail: "unavailable" }, 503),
+    () => json({ results: [AHA] }),
+    () => json([{ ...AHA, name: 7 }]),
+    () => json([{ ...AHA, name: "   " }]),
+    () => json([{ ...AHA, name: "x".repeat(256) }]),
+    () => new Response("not json", { status: 200 }),
+    () => Promise.reject(new TypeError("network")),
+  ]) {
+    assert.equal((await appNameFor("?app=aha-ios", grants)).name, null);
   }
 });

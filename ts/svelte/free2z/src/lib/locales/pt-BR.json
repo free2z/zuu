@@ -1367,6 +1367,7 @@
         "cardTab": "Cartão",
         "description": "Compre 2Z para compartilhar créditos, assinar e impulsionar conteúdo.",
         "returnToApp": "Quando terminar, volte ao seu aplicativo. Ele mostrará seu novo saldo assim que o pagamento for creditado.",
+        "returnToNamedApp": "Quando terminar, volte para {app}. Ele mostrará seu novo saldo assim que o pagamento for creditado.",
         "title": "Adicionar saldo",
         "zcashTab": "Zcash"
       },

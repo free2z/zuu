@@ -686,8 +686,11 @@
     initializedPaymentTab = true;
   }
   // An app sent the visitor here through `/buy-2z?client_id=`. The
-  // id is never rendered: it only switches on one neutral line.
+  // id is never rendered: it only switches on one line, which names the app
+  // only when the server found the user's live grant for it (the registered
+  // name, never text from the URL; see `connectedAppName`).
   $: returningApp = usableClientId($page.url.searchParams.get("app"));
+  $: returningAppName = returningApp ? data.returningAppName || null : null;
   // The card form posts back to the Card tab: a submit that lands before
   // hydration (or without JS) is a full page load of this URL, and without
   // `tab=stripe` it would open on Zcash with the quote hidden behind it.
@@ -1216,10 +1219,18 @@
         </p>
         {#if returningApp}
           <p class="text-sm text-muted-foreground" data-testid="return-to-app">
-            {$t(
-              "dashboard.billing.topUp.returnToApp",
-              "When you're done, go back to your app. It will pick up your new balance once your payment is credited.",
-            )}
+            {#if returningAppName}
+              {$t(
+                "dashboard.billing.topUp.returnToNamedApp",
+                "When you're done, go back to {app}. It will pick up your new balance once your payment is credited.",
+                { app: returningAppName },
+              )}
+            {:else}
+              {$t(
+                "dashboard.billing.topUp.returnToApp",
+                "When you're done, go back to your app. It will pick up your new balance once your payment is credited.",
+              )}
+            {/if}
           </p>
         {/if}
       </div>

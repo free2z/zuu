@@ -1367,6 +1367,7 @@
         "cardTab": "Tarjeta",
         "description": "Compre 2Z para compartir créditos de uso, suscribirse y promover contenido.",
         "returnToApp": "Cuando termine, vuelva a su aplicación. Mostrará su nuevo saldo en cuanto se acredite el pago.",
+        "returnToNamedApp": "Cuando termine, vuelva a {app}. Mostrará su nuevo saldo en cuanto se acredite el pago.",
         "title": "Recargar saldo",
         "zcashTab": "Zcash"
       },

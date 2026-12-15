@@ -8,7 +8,8 @@ import { browserAppOrigin, browserMockApiOrigin } from "./ports";
 // tab order and the first test fails on the tab order; restore the
 // `"stripe"` default and it fails on the selected tab and the missing QR;
 // drop the Card fallback and "an unavailable Zcash opens Card" fails; drop the
-// `{#if returningApp}` line and the app test fails.
+// `{#if returningApp}` line and the app test fails; name the app from the URL
+// instead of the user's grant and the neutral-line test fails.
 
 const BILLING = "/fixtureowner/dashboard/billing";
 
@@ -178,7 +179,7 @@ test("an explicit ?tab=zcash keeps Zcash even when it is unavailable", async ({
   ).toBeVisible();
 });
 
-test("an app's visitor sees one neutral line, with no link and no app name", async ({
+test("an app the user never connected gets one neutral line, with no link and no name", async ({
   page,
 }) => {
   await zcashAvailable(page);
@@ -195,6 +196,24 @@ test("an app's visitor sees one neutral line, with no link and no app name", asy
   // The id rides along in same-page links (pagination) so the line
   // survives them; nothing on the page leads off-site to the caller's URL.
   await expect(page.locator('a[href*="evil.example"]')).toHaveCount(0);
+  await expect(
+    page.getByRole("img", { name: "Zcash payment QR code" }),
+  ).toBeVisible();
+});
+
+test("a connected app is named by its registered name", async ({ page }) => {
+  await zcashAvailable(page);
+  await page.goto("/buy-2z?client_id=aha-ios");
+  await expect(page).toHaveURL(`${BILLING}?app=aha-ios`);
+  const line = page.getByTestId("return-to-app");
+  await expect(line).toHaveText(
+    "When you're done, go back to Aha Tutor. It will pick up your new balance once your payment is credited.",
+  );
+  await expect(line.locator("a")).toHaveCount(0);
+  // Zcash still leads for an app's visitor.
+  await expect(
+    page.getByRole("tab", { name: "Zcash", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await expect(
     page.getByRole("img", { name: "Zcash payment QR code" }),
   ).toBeVisible();
