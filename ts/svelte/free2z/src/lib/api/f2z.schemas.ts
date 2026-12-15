@@ -3901,6 +3901,8 @@ export interface ZPageList {
   /** @nullable */
   readonly publish_at: string | null;
   featured_image: FeaturedImage;
+  /** The image to show for this page in a card, list or social preview: `featured_image` when the creator set one, otherwise the first image in the article body that is the creator's own PUBLIC upload, otherwise `null` (render the default card image). Never a third-party URL, and never derived from the body of a subscriber-only page. Read-only; editors must keep round-tripping `featured_image`, not this. */
+  readonly preview_image: FeaturedImage | null;
   /**
      * Description for meta tag, AI if blank
      * @maxLength 255
@@ -6366,6 +6368,8 @@ export interface ZPageDetail {
   is_subscriber_only?: boolean;
   readonly total_raised: number;
   featured_image: FeaturedImage;
+  /** The image to show for this page in a card, list or social preview: `featured_image` when the creator set one, otherwise the first image in the article body that is the creator's own PUBLIC upload, otherwise `null` (render the default card image). Never a third-party URL, and never derived from the body of a subscriber-only page. Read-only; editors must keep round-tripping `featured_image`, not this. */
+  readonly preview_image: FeaturedImage | null;
   /**
      * Description for meta tag, AI if blank
      * @maxLength 255
@@ -7086,8 +7090,10 @@ export type ZpageListParams = {
   created_at__gte?: string;
   /** Inclusive creation upper bound as an ISO 8601 date or datetime. */
   created_at__lte?: string;
-  /** Opaque continuation token returned in `next`; use only with `pagination=cursor`. */
+  /** Opaque continuation token returned in `next`; use only with `pagination=cursor` or `following=true`. */
   cursor?: string;
+  /** The caller's following feed: published zPages from creators the caller follows (`PUT /api/creator/{username}/follow/`) or holds an active paid membership with, newest publication first. Requires authentication (anonymous is rejected like `mine=true`) and cannot be combined with `mine`. Always keyset-paginated: the response is the `pagination=cursor` shape whether or not that parameter is sent, and `page` is refused; continue with the `cursor` in `next`. The usual public rules still apply -- unpublished and scheduled pages, deactivated or deletion-pending creators and creators the caller blocked are omitted, and subscriber-only pages appear with the same teaser excerpt every public list shows. */
+  following?: boolean;
   /** Homepage ordering; also requires a featured image. Explicit ordering and search retain native precedence. */
   homeSort?: ZpageListHomeSort;
   /** A public tag-hub slug. The server resolves the complete canonical component and filters by it, so the bounded `names` display list cannot strand pages from a hub with more than 50 spellings. This is the list counterpart to `GET /api/tagging/hub/{slug}`. */

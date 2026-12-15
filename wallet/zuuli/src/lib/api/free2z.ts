@@ -53,6 +53,7 @@ import type {
   SocialAuthResult,
   SocialProvidersStatus,
   TuziTransaction,
+  TuziTransactionPage,
 } from "./types";
 import { parseSocialProvidersStatus } from "./social-providers";
 import {
@@ -588,18 +589,33 @@ export const auth = {
 const mockCardOrders = new Map<string, CardPurchase>();
 
 export const tuzi = {
-  async transactions(): Promise<TuziTransaction[]> {
+  /**
+   * The newest page of the account's card purchases. This is not a complete
+   * 2Z activity history (Zcash purchases, sharing, memberships and usage are
+   * not in this ledger; see #1300), and `count` says how many purchases exist
+   * beyond the rows returned.
+   */
+  async transactions(): Promise<TuziTransactionPage> {
     if (useMock()) {
       await delay();
-      return mockTransactions;
+      return { results: mockTransactions, count: mockTransactions.length };
     }
-    // /api/stripe/transactions/ is the card-purchase ledger: every row credits
-    // 2Zs. Preserve a supplied kind (including unknown future kinds) and
-    // default missing kinds to "buy" for older purchase payloads.
+    // /api/stripe/transactions/ is the card-purchase ledger. Preserve a
+    // supplied kind (including unknown future kinds) and default missing kinds
+    // to "buy" for older purchase payloads. Issuance proof
+    // (status/credited/credited_m2z) passes through untouched.
     const page = await request<Paginated<TuziTransaction>>(
       "/api/stripe/transactions/",
     );
-    return (page.results ?? []).map((t) => ({ ...t, kind: t.kind ?? "buy" }));
+    const results = (page.results ?? []).map((t) => ({
+      ...t,
+      kind: t.kind ?? "buy",
+    }));
+    const count =
+      Number.isSafeInteger(page.count) && page.count >= results.length
+        ? page.count
+        : results.length;
+    return { results, count };
   },
 
   /**

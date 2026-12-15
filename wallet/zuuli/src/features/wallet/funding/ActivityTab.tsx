@@ -10,11 +10,13 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { SectionLoadError } from "@/components/common/SectionLoadError";
 import { useAsync } from "@/hooks/useAsync";
 import { tuzi } from "@/lib/api/free2z";
-import type { TuziTransaction } from "@/lib/api/types";
+import type { TuziTransactionPage } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { formatTuzis, timeAgo } from "@/lib/format";
 import { useSession } from "@/store/session";
-import { kindMeta, kindIconClass } from "./lib";
+import { kindMeta, kindIconClass, m2zToTuzis, provenIssuedM2z } from "./lib";
+
+const EMPTY_PAGE: TuziTransactionPage = { results: [], count: 0 };
 
 export function ActivityTab() {
   const { t: uiT } = useUiTranslation();
@@ -23,14 +25,15 @@ export function ActivityTab() {
   const user = useSession((state) => state.user);
   const sessionLoading = useSession((state) => state.loading);
   const {
-    data: txns,
+    data: page,
     loading,
     error,
     reload,
-  } = useAsync<TuziTransaction[]>(
-    () => (user ? tuzi.transactions() : Promise.resolve([])),
+  } = useAsync<TuziTransactionPage>(
+    () => (user ? tuzi.transactions() : Promise.resolve(EMPTY_PAGE)),
     [user?.username],
   );
+  const txns = page?.results ?? null;
 
   if (sessionLoading || (user && loading && txns === null && !error)) {
     return (
@@ -118,9 +121,12 @@ export function ActivityTab() {
     );
   }
 
-  const bought = txns
-    .filter((t) => t.tuzis_credited > 0)
-    .reduce((s, t) => s + t.tuzis_credited, 0);
+  // Only proven issuance counts toward the total; an unproven historical
+  // purchase is shown as unavailable and never added as if it were credited.
+  const proven = txns.map(provenIssuedM2z);
+  const boughtM2z = proven.reduce<bigint>((s, m2z) => s + (m2z ?? 0n), 0n);
+  const unprovenCount = proven.filter((m2z) => m2z === null).length;
+  const totalCount = Math.max(page?.count ?? 0, txns.length);
 
   return (
     <div className="space-y-4">
@@ -137,21 +143,37 @@ export function ActivityTab() {
           stale
         />
       ) : null}
-      <div>
+      <div className="space-y-1.5">
         <SummaryChip
           icon={TrendingUp}
           label={uiT(MESSAGE_KEYS.featuresWalletFundingActivityTabTotalBought)}
-          tuzis={bought}
+          tuzis={m2zToTuzis(boughtM2z)}
         />
+        {totalCount > txns.length ? (
+          <p className="text-xs text-muted-foreground">
+            {uiT(MESSAGE_KEYS.featuresWalletFundingActivityTabLatestOfTotal, {
+              shown: txns.length,
+              total: totalCount,
+            })}
+          </p>
+        ) : null}
+        {unprovenCount > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {uiT(
+              MESSAGE_KEYS.featuresWalletFundingActivityTabUnprovenExcluded,
+              { count: unprovenCount },
+            )}
+          </p>
+        ) : null}
       </div>
 
       {/* Rows */}
       <Card>
         <CardContent className="divide-y divide-border p-0">
-          {txns.map((t) => {
+          {txns.map((t, index) => {
             const meta = kindMeta(t.kind);
             const Icon = meta.icon;
-            const credit = t.tuzis_credited > 0;
+            const issuedM2z = proven[index];
             const label =
               t.counterparty ??
               (t.kind === "buy"
@@ -181,15 +203,17 @@ export function ActivityTab() {
                   </div>
                 </div>
                 <div className="text-end">
-                  <div
-                    className={cn(
-                      "font-semibold bidi-number tabular-nums",
-                      credit ? "text-success" : "text-muted-foreground",
-                    )}
-                  >
-                    {credit ? "+" : "−"}
-                    {formatTuzis(Math.abs(t.tuzis_credited))}
-                  </div>
+                  {issuedM2z !== null ? (
+                    <div className="font-semibold bidi-number tabular-nums text-success">
+                      +{formatTuzis(m2zToTuzis(issuedM2z))}
+                    </div>
+                  ) : (
+                    <div className="text-xs text-muted-foreground">
+                      {uiT(
+                        MESSAGE_KEYS.featuresWalletFundingActivityTabIssuanceUnavailable,
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );

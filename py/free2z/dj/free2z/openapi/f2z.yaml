@@ -9149,7 +9149,22 @@ paths:
         name: cursor
         schema:
           type: string
-        description: Opaque continuation token returned in `next`; use only with `pagination=cursor`.
+        description: Opaque continuation token returned in `next`; use only with `pagination=cursor`
+          or `following=true`.
+      - in: query
+        name: following
+        schema:
+          type: boolean
+        description: 'The caller''s following feed: published zPages from creators
+          the caller follows (`PUT /api/creator/{username}/follow/`) or holds an active
+          paid membership with, newest publication first. Requires authentication
+          (anonymous is rejected like `mine=true`) and cannot be combined with `mine`.
+          Always keyset-paginated: the response is the `pagination=cursor` shape whether
+          or not that parameter is sent, and `page` is refused; continue with the
+          `cursor` in `next`. The usual public rules still apply -- unpublished and
+          scheduled pages, deactivated or deletion-pending creators and creators the
+          caller blocked are omitted, and subscriber-only pages appear with the same
+          teaser excerpt every public list shows.'
       - in: query
         name: homeSort
         schema:
@@ -21208,6 +21223,17 @@ components:
           readOnly: true
         featured_image:
           $ref: '#/components/schemas/FeaturedImage'
+        preview_image:
+          allOf:
+          - $ref: '#/components/schemas/FeaturedImage'
+          nullable: true
+          readOnly: true
+          description: 'The image to show for this page in a card, list or social
+            preview: `featured_image` when the creator set one, otherwise the first
+            image in the article body that is the creator''s own PUBLIC upload, otherwise
+            `null` (render the default card image). Never a third-party URL, and never
+            derived from the body of a subscriber-only page. Read-only; editors must
+            keep round-tripping `featured_image`, not this.'
         description:
           type: string
           description: Description for meta tag, AI if blank
@@ -21359,6 +21385,7 @@ components:
       - origin
       - p2paddr
       - p2paddr_override
+      - preview_image
       - published_at
       - requested_language
       - tags
@@ -21404,6 +21431,17 @@ components:
           nullable: true
         featured_image:
           $ref: '#/components/schemas/FeaturedImage'
+        preview_image:
+          allOf:
+          - $ref: '#/components/schemas/FeaturedImage'
+          nullable: true
+          readOnly: true
+          description: 'The image to show for this page in a card, list or social
+            preview: `featured_image` when the creator set one, otherwise the first
+            image in the article body that is the creator''s own PUBLIC upload, otherwise
+            `null` (render the default card image). Never a third-party URL, and never
+            derived from the body of a subscriber-only page. Read-only; editors must
+            keep round-tripping `featured_image`, not this.'
         description:
           type: string
           description: Description for meta tag, AI if blank
@@ -21532,6 +21570,7 @@ components:
       - language_source
       - origin
       - p2paddr
+      - preview_image
       - publish_at
       - published_at
       - requested_language
