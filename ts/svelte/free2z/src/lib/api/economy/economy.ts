@@ -20,7 +20,9 @@ import type {
   AcceptedAgreement,
   Agreement,
   Capabilities,
+  CreditActivityPage,
   Earnings,
+  EconomyCreditActivityParams,
   EconomyEarningsParams,
   EconomyFundingResolutionsParams,
   EconomyPaymentsListParams,
@@ -206,6 +208,24 @@ export function createEconomyCapabilities<
 
   return query;
 }
+
+/**
+ * Posted 2Z usage-credit journal activity for the signed-in account (#1300).
+ *
+ * Read-only: GET, retry and error paths never resolve receipts, release
+ * holds or write any financial table. USD earnings and payouts stay in
+ * their own endpoints.
+ */
+export const economyCreditActivity = (
+  params?: EconomyCreditActivityParams,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<CreditActivityPage>(
+    { url: `/api/economy/credit-activity/`, method: "GET", params, signal },
+    options,
+  );
+};
 
 export const economyEarnings = (
   params?: EconomyEarningsParams,

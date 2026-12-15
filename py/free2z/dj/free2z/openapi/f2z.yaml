@@ -3828,6 +3828,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/Capabilities'
           description: ''
+  /api/economy/credit-activity/:
+    get:
+      operationId: economy_credit_activity
+      description: |-
+        Posted 2Z usage-credit journal activity for the signed-in account (#1300).
+
+        Read-only: GET, retry and error paths never resolve receipts, release
+        holds or write any financial table. USD earnings and payouts stay in
+        their own endpoints.
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+        description: Opaque next_cursor from the previous page.
+      - in: query
+        name: expected_actor_id
+        schema:
+          type: integer
+        description: Original displayed account ID. A mismatch refuses the private
+          read with actor_changed; successful responses identify the authenticated
+          actor.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: 1-50; default 25.
+      tags:
+      - economy
+      security:
+      - knoxApiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditActivityPage'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EconomyError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EconomyError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EconomyError'
+          description: ''
   /api/economy/earnings/:
     get:
       operationId: economy_earnings
@@ -13844,6 +13901,259 @@ components:
       required:
       - active
       - username
+    CreditActivityActionEnum:
+      enum:
+      - ai
+      - livestream
+      - translation
+      - comment
+      - page
+      - message
+      - donation
+      - subscription
+      - other
+      type: string
+      description: |-
+        * `ai` - ai
+        * `livestream` - livestream
+        * `translation` - translation
+        * `comment` - comment
+        * `page` - page
+        * `message` - message
+        * `donation` - donation
+        * `subscription` - subscription
+        * `other` - other
+    CreditActivityAmountUnitEnum:
+      enum:
+      - cent
+      - zatoshi
+      type: string
+      description: |-
+        * `cent` - cent
+        * `zatoshi` - zatoshi
+    CreditActivityCurrencyEnum:
+      enum:
+      - USD
+      - ZEC
+      type: string
+      description: |-
+        * `USD` - USD
+        * `ZEC` - ZEC
+    CreditActivityDirectionEnum:
+      enum:
+      - in
+      - out
+      type: string
+      description: |-
+        * `in` - in
+        * `out` - out
+    CreditActivityEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Opaque, viewer-scoped activity ID.
+        occurred_at:
+          type: string
+          format: date-time
+          description: When the journal entry was posted.
+        kind:
+          $ref: '#/components/schemas/CreditActivityKindEnum'
+        action:
+          nullable: true
+          description: |-
+            Coarse category for sharing, membership, usage and refund rows.
+
+            * `ai` - ai
+            * `livestream` - livestream
+            * `translation` - translation
+            * `comment` - comment
+            * `page` - page
+            * `message` - message
+            * `donation` - donation
+            * `subscription` - subscription
+            * `other` - other
+          oneOf:
+          - $ref: '#/components/schemas/CreditActivityActionEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        direction:
+          allOf:
+          - $ref: '#/components/schemas/CreditActivityDirectionEnum'
+          description: |-
+            in raises the usage-credit position; out lowers it.
+
+            * `in` - in
+            * `out` - out
+        amount_m2z:
+          type: string
+          description: Posted usage-credit amount in m2Z (1 2Z = 1000 m2Z), a digit
+            string. Usage credits have no cash value.
+        unit:
+          $ref: '#/components/schemas/CreditActivityUnitEnum'
+        owed_balance:
+          type: boolean
+          description: True when this entry moved an owed (negative) usage balance
+            rather than spendable credits.
+        rail:
+          nullable: true
+          description: |-
+            Purchase rail; null for non-purchases.
+
+            * `apple` - apple
+            * `card` - card
+            * `google` - google
+            * `zcash` - zcash
+          oneOf:
+          - $ref: '#/components/schemas/CreditActivityRailEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        issuance:
+          allOf:
+          - $ref: '#/components/schemas/CreditActivityIssuance'
+          nullable: true
+          description: Purchases only.
+        received:
+          allOf:
+          - $ref: '#/components/schemas/CreditActivityReceived'
+          nullable: true
+          description: What the payment provider received for this purchase; null
+            when the owner-checked receipt is unavailable.
+        counterparty:
+          type: string
+          nullable: true
+          description: Username of the other member, only for credits you sent and
+            for membership charges, and only while that account is active. Incoming
+            senders are never shown.
+      required:
+      - action
+      - amount_m2z
+      - counterparty
+      - direction
+      - id
+      - issuance
+      - kind
+      - occurred_at
+      - owed_balance
+      - rail
+      - received
+      - unit
+    CreditActivityIssuance:
+      type: object
+      properties:
+        status:
+          allOf:
+          - $ref: '#/components/schemas/CreditActivityIssuanceStatusEnum'
+          description: |-
+            credited only when the receipt cursor and its posted journal legs prove the split; otherwise unavailable, never zero.
+
+            * `credited` - credited
+            * `unavailable` - unavailable
+        credited_m2z:
+          type: string
+          nullable: true
+          description: Total fulfilled in m2Z (digit string); equals usage_credited_m2z
+            + usage_debt_repaid_m2z.
+        usage_credited_m2z:
+          type: string
+          nullable: true
+          description: m2Z added to the usage balance.
+        usage_debt_repaid_m2z:
+          type: string
+          nullable: true
+          description: m2Z applied to a previously owed usage balance.
+      required:
+      - credited_m2z
+      - status
+      - usage_credited_m2z
+      - usage_debt_repaid_m2z
+    CreditActivityIssuanceStatusEnum:
+      enum:
+      - credited
+      - unavailable
+      type: string
+      description: |-
+        * `credited` - credited
+        * `unavailable` - unavailable
+    CreditActivityKindEnum:
+      enum:
+      - purchase
+      - sharing
+      - membership
+      - usage
+      - grant
+      - refund
+      - reversal
+      - adjustment
+      - other
+      type: string
+      description: |-
+        * `purchase` - purchase
+        * `sharing` - sharing
+        * `membership` - membership
+        * `usage` - usage
+        * `grant` - grant
+        * `refund` - refund
+        * `reversal` - reversal
+        * `adjustment` - adjustment
+        * `other` - other
+    CreditActivityPage:
+      type: object
+      properties:
+        actor_id:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreditActivityEntry'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Opaque keyset cursor for the next (older) page; null on the
+            last page.
+        page_size:
+          type: integer
+        coverage_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: Journal coverage is reliable from this time; earlier history
+            may appear only as opening or adjustment entries.
+      required:
+      - actor_id
+      - coverage_since
+      - next_cursor
+      - page_size
+      - results
+    CreditActivityRailEnum:
+      enum:
+      - apple
+      - card
+      - google
+      - zcash
+      type: string
+      description: |-
+        * `apple` - apple
+        * `card` - card
+        * `google` - google
+        * `zcash` - zcash
+    CreditActivityReceived:
+      type: object
+      properties:
+        currency:
+          $ref: '#/components/schemas/CreditActivityCurrencyEnum'
+        amount_minor:
+          type: string
+          description: Digit string in the minor unit named by unit.
+        unit:
+          $ref: '#/components/schemas/CreditActivityAmountUnitEnum'
+      required:
+      - amount_minor
+      - currency
+      - unit
+    CreditActivityUnitEnum:
+      enum:
+      - m2Z
+      type: string
+      description: '* `m2Z` - m2Z'
     CreditError:
       type: object
       properties:

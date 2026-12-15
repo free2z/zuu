@@ -3,6 +3,8 @@ import re
 
 from rest_framework import serializers
 
+from . import activity
+
 
 class USDField(serializers.CharField):
     def to_internal_value(self, data):
@@ -205,6 +207,48 @@ class FundingResolutionListSerializer(serializers.Serializer):
     actor_id = ActorIDField()
     results = FundingResolutionSerializer(many=True)
     zec_funding_capacity = FundingCapacitySerializer(allow_null=True)
+
+
+class CreditActivityIssuanceSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=['credited', 'unavailable'],
+        help_text='credited only when the receipt cursor and its posted journal legs prove the split; otherwise unavailable, never zero.')
+    credited_m2z = serializers.CharField(allow_null=True, help_text='Total fulfilled in m2Z (digit string); equals usage_credited_m2z + usage_debt_repaid_m2z.')
+    usage_credited_m2z = serializers.CharField(allow_null=True, help_text='m2Z added to the usage balance.')
+    usage_debt_repaid_m2z = serializers.CharField(allow_null=True, help_text='m2Z applied to a previously owed usage balance.')
+
+
+class CreditActivityReceivedSerializer(serializers.Serializer):
+    currency = serializers.ChoiceField(choices=['USD', 'ZEC'])
+    amount_minor = serializers.CharField(help_text='Digit string in the minor unit named by unit.')
+    unit = serializers.ChoiceField(choices=['cent', 'zatoshi'])
+
+
+class CreditActivityEntrySerializer(serializers.Serializer):
+    id = serializers.CharField(help_text='Opaque, viewer-scoped activity ID.')
+    occurred_at = serializers.DateTimeField(help_text='When the journal entry was posted.')
+    kind = serializers.ChoiceField(choices=list(activity.KINDS))
+    action = serializers.ChoiceField(choices=list(activity.ACTIONS), allow_null=True,
+        help_text='Coarse category for sharing, membership, usage and refund rows.')
+    direction = serializers.ChoiceField(choices=['in', 'out'], help_text='in raises the usage-credit position; out lowers it.')
+    amount_m2z = serializers.CharField(help_text='Posted usage-credit amount in m2Z (1 2Z = 1000 m2Z), a digit string. Usage credits have no cash value.')
+    unit = serializers.ChoiceField(choices=['m2Z'])
+    owed_balance = serializers.BooleanField(help_text='True when this entry moved an owed (negative) usage balance rather than spendable credits.')
+    rail = serializers.ChoiceField(choices=sorted(set(activity.RAILS.values())), allow_null=True,
+        help_text='Purchase rail; null for non-purchases.')
+    issuance = CreditActivityIssuanceSerializer(allow_null=True, help_text='Purchases only.')
+    received = CreditActivityReceivedSerializer(allow_null=True,
+        help_text='What the payment provider received for this purchase; null when the owner-checked receipt is unavailable.')
+    counterparty = serializers.CharField(allow_null=True,
+        help_text='Username of the other member, only for credits you sent and for membership charges, and only while that account is active. Incoming senders are never shown.')
+
+
+class CreditActivityPageSerializer(serializers.Serializer):
+    actor_id = ActorIDField()
+    results = CreditActivityEntrySerializer(many=True)
+    next_cursor = serializers.CharField(allow_null=True, help_text='Opaque keyset cursor for the next (older) page; null on the last page.')
+    page_size = serializers.IntegerField()
+    coverage_since = serializers.DateTimeField(allow_null=True,
+        help_text='Journal coverage is reliable from this time; earlier history may appear only as opening or adjustment entries.')
 
 
 class EconomyErrorSerializer(serializers.Serializer):

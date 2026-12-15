@@ -1630,6 +1630,20 @@ SPECTACULAR_SETTINGS = {
     # Pinning the old names keeps the published names stable; new enums
     # namespace themselves as they should.
     'ENUM_NAME_OVERRIDES': {
+        # dj.apps.economy.activity (#1300): pinned so these new fields neither
+        # take generic names nor rename existing Currency/Direction/Kind enums.
+        'CreditActivityKindEnum': ('purchase', 'sharing', 'membership', 'usage', 'grant', 'refund', 'reversal', 'adjustment', 'other'),
+        'CreditActivityActionEnum': ('ai', 'livestream', 'translation', 'comment', 'page', 'message', 'donation', 'subscription', 'other'),
+        'CreditActivityDirectionEnum': ('in', 'out'),
+        'CreditActivityRailEnum': ('apple', 'card', 'google', 'zcash'),
+        'CreditActivityIssuanceStatusEnum': ('credited', 'unavailable'),
+        'CreditActivityCurrencyEnum': ('USD', 'ZEC'),
+        'CreditActivityAmountUnitEnum': ('cent', 'zatoshi'),
+        'CreditActivityUnitEnum': ('m2Z',),
+        # Existing client names that the activity fields above would otherwise rename.
+        'CurrencyEnum': ('USD',),
+        'DirectionEnum': ('ltr', 'rtl'),
+        'KindEnum': ('creators', 'zpages', 'tags'),
         # Keep the existing publication client enum stable when account exports reuse it.
         'PublicationExportJobStatusEnum': (('queued', 'Queued'), ('running', 'Running'), ('ready', 'Ready'), ('failed', 'Failed'), ('expired', 'Expired')),
         'AccessEnum': ['private', 'members', 'public'],
