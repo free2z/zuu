@@ -1456,7 +1456,11 @@ def test_the_seeded_lineup_passes_the_cost_floor_and_the_caps(db, monkeypatch):
     c = catalog.build_catalog(SAMPLE_NOW + 1)
     retired = {"gpt-4.1-nano", "o1", "o3-mini", "o4-mini"}
     assert retired <= set(card.model_rows.values_list("model_id", flat=True))
+    # gpt-5.6-sol is created switched off (staged by 0036) and stays off
+    # until an operator activates it; its price itself no longer expires.
+    staged_off = {"gpt-5.6-sol"}
     expected = sorted(m for p, m, *_ in seed_ai_models.LINEUP if p != "kimi" and m not in retired
+                      and m not in staged_off
                       and (p, m) not in catalog.GATEWAY_MODEL_EXCLUSIONS
                       and (m not in seed_ai_models.PRICE_VALID_UNTIL
                            or seed_ai_models.PRICE_VALID_UNTIL[m].timestamp() > SAMPLE_NOW + 1))
@@ -1501,7 +1505,7 @@ def test_the_seeded_lineup_passes_the_cost_floor_and_the_caps(db, monkeypatch):
     assert by_id["gpt-4o"]["context_window"] == 128_000
     assert by_id["gpt-4o"]["prices"]["input_nusd_per_mtok"] == 2_500_000_000
     assert by_id["gpt-5.6-luna"]["prices"]["input_nusd_per_mtok"] == 200_000_000
-    assert "gpt-5.6-sol" not in by_id  # promotional price expired at SAMPLE_NOW
+    assert "gpt-5.6-sol" not in by_id  # kill switch off until an operator activates it
 
 
 def rate_card_seeds_newest_version():
