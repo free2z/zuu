@@ -41,6 +41,7 @@ from knox.views import LogoutAllView as KnoxLogoutAllView
 from knox.views import LoginView as KnoxLoginView
 from knox.views import LogoutView as KnoxLogoutView
 
+from dj.apps.otp.views import PasswordTokenLoginView
 from dj.apps.ktauth.authentication import (
     AccountEpochTokenAuthentication,
 )
@@ -50,7 +51,6 @@ from dj.apps.g12f.views.account_deletion import (
 )
 from dj.apps.identity.auth_context import (
     INHERIT,
-    AMR_OTP,
     current_auth_context,
     forget_all_tokens,
     forget_request_credentials,
@@ -120,15 +120,12 @@ class LoginView(KnoxLoginView):
         # Hold the factor lock through issuance, just like OTP consumers.
         from django.db import transaction
         from rest_framework.exceptions import PermissionDenied
-        from dj.apps.otp.utils import lock_factor, factor_binding
+        from dj.apps.otp.utils import context_proves_factor, lock_factor
 
         with transaction.atomic():
             factor = lock_factor(request.user)
-            if factor is not None and factor.is_active:
-                context = current_auth_context(request)
-                if (context is None or AMR_OTP not in context.amr
-                        or context.otp_binding != factor_binding(factor)):
-                    raise PermissionDenied("Sign in again with your second factor.")
+            if not context_proves_factor(current_auth_context(request), factor):
+                raise PermissionDenied("Sign in again with your second factor.")
             purge_unusable_tokens(request.user)
             return super().post(request, format=format)
 
@@ -406,6 +403,10 @@ urlpatterns = urlpatterns + [
     # its historical `knox_logout` name; the one below is the include's own,
     # in the include's own order, so `reverse('knox_logout')` still resolves to
     # `/api/token/logout/` exactly as it did.
+    # The bearer-client password login (#369): password + TOTP in one
+    # request, verified server-side before any Knox token exists.
+    path('api/token/password/', PasswordTokenLoginView.as_view(),
+         name='token_password_login'),
     path('api/token/login/', LoginView.as_view(), name='knox_login'),
     path('api/token/logout/', LogoutView.as_view(), name='knox_logout'),
     path(

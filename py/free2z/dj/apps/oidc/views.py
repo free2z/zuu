@@ -474,6 +474,16 @@ class AuthorizeView(OAuthLibMixin, APIView):
             and hmac.compare_digest(str(payload.get("h", "")), expected)
         )
 
+    @staticmethod
+    def _proves_current_factor(request, context) -> bool:
+        from dj.apps.otp.models import OTPSecret
+        from dj.apps.otp.utils import context_proves_factor
+
+        factor = OTPSecret.objects.filter(
+            user_id=request.user.pk, is_active=True,
+        ).first()
+        return context_proves_factor(context, factor)
+
     def _authentication_gate(self, request, evaluated: _Evaluated, context):
         """Spec §10 / §9.2: ``prompt=login``, ``max_age`` and ``acr_values``.
 
@@ -482,10 +492,6 @@ class AuthorizeView(OAuthLibMixin, APIView):
         authentication context.
         """
         params, prompt = evaluated.params, evaluated.prompt
-        wants_recent = "login" in prompt or "max_age" in params
-        wants_acr = set(params.get("acr_values", "").split())
-        if not (wants_recent or wants_acr):
-            return None
         redirect_uri, state = evaluated.credentials["redirect_uri"], params.get("state")
 
         def needs_login(reason):
@@ -498,6 +504,20 @@ class AuthorizeView(OAuthLibMixin, APIView):
                 "action": "login", "reason": reason,
                 "login_ticket": _login_ticket(params),
             })
+
+        # An authorization code is a new bearer credential, exactly like the
+        # Knox exchange at /api/token/login/, and follows the same rule
+        # (#369): an account with two-factor authentication enabled must
+        # present a session or token that verified its CURRENT factor. A
+        # session from before enrolment (or with no recorded context) is
+        # sent through a fresh sign-in, which asks for the code.
+        if not self._proves_current_factor(request, context):
+            return needs_login("mfa_required")
+
+        wants_recent = "login" in prompt or "max_age" in params
+        wants_acr = set(params.get("acr_values", "").split())
+        if not (wants_recent or wants_acr):
+            return None
 
         if context is None:
             return needs_login("the session's authentication time is unknown")
