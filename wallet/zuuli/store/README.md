@@ -100,8 +100,23 @@ current source to reproduce it exactly. `--current-source` invokes the same
 `publicationReady: false`. It does not approve copy/media or access a store.
 `--publish` additionally requires owner approval and intentionally still fails.
 The contract tests also complete the full local publish check using a temporary
-synthetic approval manifest against the real current source and PNGs. That
-positive control never modifies the actual manifest or grants listing approval.
+synthetic approval manifest against a temporary copy of the current source and
+the real PNGs, whose capture provenance is rebound to a local commit of that
+copy. That positive control never modifies the actual manifest, record or
+config, and never grants listing approval. Negative tests prove that
+`--current-source` and `--publish` still refuse drifted render inputs.
+
+Every ZUULI pull request instead runs `node scripts/store-render-equivalence.mjs`
+(`zuuli / frontend`, #1782). It never accepts a changed capture contract. If
+the record's source digest and commit still match the tree it passes without a
+browser. Otherwise it renders the current tree in the pinned capture container
+(the worker side of `--verify-reproducible`: two clean passes) and requires
+every PNG and rendered-text digest to equal the committed record and files. So
+a product change that leaves the four store scenes byte-identical needs no
+recapture, while any change to what they render fails the gate until
+`ZUULI store capture once` is rerun. A pass proves the committed images match
+current code; it does not update `sourceSha`, so listing review and publication
+still require a recapture at a current commit.
 
 `capture.json` names source `c33f30ab3d45dba4189e68fd149c4e80af87edeb`.
 Renderer and build inputs match that commit. The committed screenshot bytes
@@ -127,6 +142,7 @@ Run the local contract checks with:
 npm run store:validate
 npm run test:store-listing
 npm run store:validate -- --current-source # all three catalogs; publish provenance, no approval
+node scripts/store-render-equivalence.mjs # PR gate: current provenance, else Docker render must match bytes
 node scripts/store-screenshot-capture.mjs --verify-reproducible # Docker; two passes
 npm run store:validate -- --publish  # intentionally fails during Phase B
 ```

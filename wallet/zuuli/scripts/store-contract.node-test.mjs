@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,7 +8,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { StoreContractError, validateStoreContract } from "./store-contract.mjs";
-import { CAPTURE_INPUTS } from "./store-screenshot-contract.mjs";
+import { renderInCaptureContainer, verifyStoreRender } from "./store-render-equivalence.mjs";
+import { CAPTURE_CONFIG_PATH, CAPTURE_IMAGE, CAPTURE_INPUTS, CAPTURE_RECORD_PATH, ScreenshotContractError, computeCaptureContractDigest, computeCaptureSourceDigest } from "./store-screenshot-contract.mjs";
 import "./store-screenshot-contract.node-test.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,6 +27,69 @@ async function fixture() {
     await mkdir(dirname(destination), { recursive: true });
     await cp(resolve(projectRoot, input), destination, { recursive: true });
   }
+  return root;
+}
+
+const GIT_FIXTURE_ENV = Object.freeze({
+  GIT_CONFIG_COUNT: "4",
+  GIT_CONFIG_KEY_0: "gc.auto",
+  GIT_CONFIG_VALUE_0: "0",
+  GIT_CONFIG_KEY_1: "maintenance.auto",
+  GIT_CONFIG_VALUE_1: "false",
+  GIT_CONFIG_KEY_2: "commit.gpgsign",
+  GIT_CONFIG_VALUE_2: "false",
+  GIT_CONFIG_KEY_3: "core.hooksPath",
+  GIT_CONFIG_VALUE_3: "/dev/null",
+  GIT_AUTHOR_NAME: "Store Contract",
+  GIT_AUTHOR_EMAIL: "store-contract@example.invalid",
+  GIT_COMMITTER_NAME: "Store Contract",
+  GIT_COMMITTER_EMAIL: "store-contract@example.invalid",
+});
+
+async function git(cwd, args) {
+  const output = [];
+  await new Promise((accept, reject) => {
+    const child = spawn("git", args, { cwd, env: { ...process.env, ...GIT_FIXTURE_ENV }, stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.on("data", (chunk) => output.push(chunk));
+    child.on("error", reject);
+    child.on("exit", (code) => code === 0 ? accept() : reject(new Error(`git ${args[0]} failed`)));
+  });
+  return Buffer.concat(output).toString("utf8").trim();
+}
+
+async function removeFixture(root) {
+  await rm(dirname(root), { recursive: true, force: true, maxRetries: 10 });
+}
+
+// Rebind a copied tree's capture provenance to a commit of its own render
+// inputs, exactly as a real recapture does (commit source, point sourceSha at
+// it, recompute digests). The PNGs, renderedText digests and every other
+// record field stay the repository's. Current-source and publish validation
+// then run end to end without depending on whether ordinary product work has
+// moved the live tree past the recorded capture source (#1782).
+async function rebindProvenance(root, sourceSha) {
+  const config = JSON.parse(await readFile(resolve(root, CAPTURE_CONFIG_PATH), "utf8"));
+  config.sourceSha = sourceSha;
+  await writeJson(resolve(root, CAPTURE_CONFIG_PATH), config);
+  const sourceDigest = await computeCaptureSourceDigest(root);
+  const contractDigest = await computeCaptureContractDigest(root);
+  const record = JSON.parse(await readFile(resolve(root, CAPTURE_RECORD_PATH), "utf8"));
+  Object.assign(record, { sourceSha, sourceDigest, contractDigest });
+  for (const entry of record.entries) Object.assign(entry, { sourceSha, sourceDigest });
+  await writeJson(resolve(root, CAPTURE_RECORD_PATH), record);
+  const value = await manifest(root);
+  Object.assign(value.capturePolicy, { sourceSha, sourceDigest, contractDigest });
+  for (const set of value.screenshotSets) for (const file of set.files) file.sourceSha = sourceSha;
+  await writeJson(resolve(root, "store/manifest.json"), value);
+}
+
+async function currentSourceFixture() {
+  const root = await fixture();
+  const parent = dirname(root);
+  await git(parent, ["init", "-q"]);
+  await git(parent, ["add", "-A"]);
+  await git(parent, ["commit", "-qm", "capture source"]);
+  await rebindProvenance(root, await git(parent, ["rev-parse", "HEAD"]));
   return root;
 }
 
@@ -232,42 +297,154 @@ test("provider locale mappings must be one-to-one", async (t) => {
 // Current-source checking is independently usable for an unapproved draft.
 // It is the same provenance check publication requires, without inventing approval.
 test("current-source draft validation exercises publish provenance while approval stays blocked", async (t) => {
-  const valid = await validateStoreContract({ enforceCurrentSource: true });
-  assert.equal(valid.publicationReady, false);
   await rejectsCode(() => validateStoreContract({ publish: true }), "NOT_PUBLICATION_READY");
-  const root = await fixture();
-  t.after(() => rm(dirname(root), { recursive: true, force: true }));
+  const root = await currentSourceFixture();
+  t.after(() => removeFixture(root));
+  const valid = await validateStoreContract({ root, enforceCurrentSource: true });
+  assert.equal(valid.publicationReady, false);
+  await rejectsCode(() => validateStoreContract({ root, publish: true }), "NOT_PUBLICATION_READY");
   await writeFile(resolve(root, "src/unregistered.ts"), "export {};\n");
   await validateStoreContract({ root });
   await rejectsCode(() => validateStoreContract({ root, enforceCurrentSource: true }), "STALE_CAPTURE");
 });
 
+test("re-deriving digests cannot launder uncommitted render drift past the source commit", async (t) => {
+  const root = await currentSourceFixture();
+  t.after(() => removeFixture(root));
+  const config = JSON.parse(await readFile(resolve(root, CAPTURE_CONFIG_PATH), "utf8"));
+  await writeFile(resolve(root, "index.html"), "changed production renderer\n");
+  // Digests now agree with the drifted tree, but sourceSha still names a commit
+  // whose render inputs differ, so the git comparison must refuse it.
+  await rebindProvenance(root, config.sourceSha);
+  await validateStoreContract({ root });
+  await rejectsCode(() => validateStoreContract({ root, enforceCurrentSource: true }), "STALE_CAPTURE");
+});
+
 test("publish cannot opt out of current source validation", async (t) => {
-  const root = await fixture();
-  t.after(() => rm(dirname(root), { recursive: true, force: true }));
+  const root = await currentSourceFixture();
+  t.after(() => removeFixture(root));
   const value = await manifest(root);
   value.phase = "ready"; value.publicationReady = true;
   for (const locale of value.locales) locale.copyStatus = "approved";
   value.classification.reviewStatus = "approved";
   value.capturePolicy.status = "approved"; value.capturePolicy.blockedByIssues = [];
   await writeJson(resolve(root, "store/manifest.json"), value);
+  // Positive control: the approved fixture publishes while its source is current.
+  await validateStoreContract({ root, publish: true });
   await writeFile(resolve(root, "index.html"), "changed production renderer\n");
   await rejectsCode(() => validateStoreContract({ root, publish: true, enforceCurrentSource: false }), "STALE_CAPTURE");
 });
 
 test("synthetic approval control completes local publish validation without approving the actual catalog", async (t) => {
-  const temp = await mkdtemp(resolve(tmpdir(), "zuuli-publish-control-"));
-  t.after(() => rm(temp, { recursive: true, force: true }));
-  const value = await manifest(projectRoot);
+  const root = await currentSourceFixture();
+  t.after(() => removeFixture(root));
+  const actualManifest = await readFile(resolve(projectRoot, "store/manifest.json"));
+  const fixtureManifest = await readFile(resolve(root, "store/manifest.json"));
+  const value = await manifest(root);
   value.phase = "ready"; value.publicationReady = true;
   for (const locale of value.locales) locale.copyStatus = "approved";
   value.classification.reviewStatus = "approved";
   value.capturePolicy.status = "approved"; value.capturePolicy.blockedByIssues = [];
-  const manifestPath = resolve(temp, "synthetic-approval-control.json");
+  const manifestPath = resolve(dirname(root), "synthetic-approval-control.json");
   await writeJson(manifestPath, value);
-  // Only an in-memory/temporary manifest supplies synthetic approval. The
-  // production source, saved pixels and commit comparison are all real.
-  const result = await validateStoreContract({ manifestPath, publish: true });
+  // Only a temporary manifest supplies synthetic approval, and only a temporary
+  // copy supplies current provenance. The saved pixels, rendered-text digests,
+  // production source bytes and the git commit comparison are all real.
+  const result = await validateStoreContract({ root, manifestPath, publish: true });
   assert.equal(result.screenshotSets.reduce((sum, set) => sum + set.count, 0), 20);
-  assert.equal((await manifest(projectRoot)).publicationReady, false);
+  assert.deepEqual(await readFile(resolve(projectRoot, "store/manifest.json")), actualManifest);
+  assert.deepEqual(await readFile(resolve(root, "store/manifest.json")), fixtureManifest);
+  assert.equal(JSON.parse(actualManifest).publicationReady, false);
+});
+
+// The PR gate (#1782): exact provenance short-circuits; source drift requires a
+// render that reproduces the committed bytes; anything else fails before a render.
+test("render gate accepts current provenance without rendering", async (t) => {
+  const root = await currentSourceFixture();
+  t.after(() => removeFixture(root));
+  let renders = 0;
+  const result = await verifyStoreRender({ root, render: async () => { renders += 1; } });
+  assert.equal(result.verdict, "current-source");
+  assert.equal(renders, 0);
+});
+
+test("render gate requires a current render when render inputs drift from the capture", async (t) => {
+  const root = await currentSourceFixture();
+  t.after(() => removeFixture(root));
+  await writeFile(resolve(root, "src/unregistered.ts"), "export {};\n");
+  const calls = [];
+  const result = await verifyStoreRender({ root, render: async (call) => { calls.push(call); } });
+  assert.equal(result.verdict, "render-equivalent");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].root, root);
+  assert.equal(calls[0].expected.sourceDigest, await computeCaptureSourceDigest(root));
+  assert.equal(calls[0].expected.contractDigest, await computeCaptureContractDigest(root));
+  assert.equal(calls[0].config.sourceSha, JSON.parse(await readFile(resolve(root, CAPTURE_CONFIG_PATH), "utf8")).sourceSha);
+  // A render that does not reproduce the committed screenshots fails the gate.
+  const mismatch = new Error("committed screenshot differs from deterministic capture: apple-iphone-6.9-portrait/01-vault-home");
+  await assert.rejects(() => verifyStoreRender({ root, render: async () => { throw mismatch; } }), (error) => error === mismatch);
+});
+
+test("render gate also renders when the capture source commit is unavailable", async (t) => {
+  const root = await fixture();
+  t.after(() => removeFixture(root));
+  let renders = 0;
+  assert.equal((await verifyStoreRender({ root, render: async () => { renders += 1; } })).verdict, "render-equivalent");
+  assert.equal(renders, 1);
+});
+
+test("render gate refuses capture-contract drift and inputs that change during the render", async (t) => {
+  const root = await currentSourceFixture();
+  t.after(() => removeFixture(root));
+  let renders = 0;
+  const preflight = resolve(root, "scripts/store-screenshot-preflight.mjs");
+  const original = await readFile(preflight);
+  await writeFile(preflight, `${original}\n// changed capture contract\n`);
+  await assert.rejects(() => verifyStoreRender({ root, render: async () => { renders += 1; } }), (error) => error instanceof ScreenshotContractError && error.code === "STALE_CAPTURE");
+  assert.equal(renders, 0);
+  await writeFile(preflight, original);
+  await writeFile(resolve(root, "src/unregistered.ts"), "export {};\n");
+  await assert.rejects(
+    () => verifyStoreRender({ root, render: async () => { await writeFile(resolve(root, "src/unregistered.ts"), "export const late = 1;\n"); } }),
+    (error) => error instanceof ScreenshotContractError && error.code === "STALE_CAPTURE",
+  );
+});
+
+test("render gate pins the committed PNGs it compares against", async (t) => {
+  const root = await fixture();
+  t.after(() => removeFixture(root));
+  const record = JSON.parse(await readFile(resolve(root, CAPTURE_RECORD_PATH), "utf8"));
+  const png = resolve(root, record.entries[0].path);
+  const original = await readFile(png);
+  let renders = 0;
+  await writeFile(png, Buffer.concat([original, Buffer.from([0])]));
+  await assert.rejects(() => verifyStoreRender({ root, render: async () => { renders += 1; } }), (error) => error instanceof ScreenshotContractError && error.code === "INVALID_CAPTURE_RECORD");
+  assert.equal(renders, 0);
+  await writeFile(png, original);
+  await assert.rejects(
+    () => verifyStoreRender({ root, render: async () => { await writeFile(png, Buffer.concat([original, Buffer.from([0])])); } }),
+    (error) => error instanceof ScreenshotContractError && error.code === "INVALID_CAPTURE_RECORD",
+  );
+});
+
+test("render gate launches only the pinned capture worker in verify mode", async () => {
+  const calls = [];
+  const expected = { sourceDigest: "a".repeat(64), contractDigest: "b".repeat(64), manifestDigest: "c".repeat(64) };
+  const config = JSON.parse(await readFile(resolve(projectRoot, CAPTURE_CONFIG_PATH), "utf8"));
+  await renderInCaptureContainer({ root: projectRoot, config, expected }, async (executable, args, cwd) => { calls.push({ executable, args, cwd }); });
+  assert.equal(calls.length, 1);
+  const [{ executable, args, cwd }] = calls;
+  assert.equal(executable, "docker");
+  assert.equal(cwd, projectRoot);
+  assert.equal(args[0], "run");
+  assert(args.includes(CAPTURE_IMAGE));
+  assert.equal(config.browser.containerImage, CAPTURE_IMAGE);
+  for (const [name, value] of [["SOURCE", expected.sourceDigest], ["CONTRACT", expected.contractDigest], ["MANIFEST", expected.manifestDigest]]) {
+    assert(args.includes(`ZUULI_STORE_EXPECTED_${name}_DIGEST=${value}`));
+  }
+  assert(args.includes(`${resolve(projectRoot, "..")}:/work`));
+  const script = args.at(-1);
+  assert.match(script, /node scripts\/store-screenshot-capture\.mjs --verify-reproducible &&/);
+  assert.doesNotMatch(script, /--write/);
+  assert.match(script, /\/usr\/local\/bin\/verify-zuuli-store-capture-image/);
 });
