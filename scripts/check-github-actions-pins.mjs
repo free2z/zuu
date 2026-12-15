@@ -42,7 +42,7 @@ const POW_POLICY_COMMAND = "node scripts/free2z/check-pow-policy.mjs";
 const REQUIRED_LIBRUSTZCASH_LOCKFILE_COUNT = 3;
 const REQUIRED_LIBRUSTZCASH_PACKAGE_COUNT = 11;
 const REQUIRED_LIBRUSTZCASH_SCOPE_DIGEST =
-  "b7f3dfb1b3b35291b77c220f856964b53a361fc3fbafcffcdfb644035c563fd6";
+  "13c981f6266db17e68a925c54c230c6426f6b30274e985755482a02bb5a89330";
 const GATE_VERDICT_COMMAND =
   "node scripts/check-github-actions-pins.mjs --verify-gate-results";
 const WASM_POLICY_SELF_TEST_COMMAND =
