@@ -1458,9 +1458,11 @@ def test_the_seeded_lineup_passes_the_cost_floor_and_the_caps(db, monkeypatch):
     assert retired <= set(card.model_rows.values_list("model_id", flat=True))
     # gpt-5.6-sol is created switched off (staged by 0036) and stays off
     # until an operator activates it; its price itself no longer expires.
-    staged_off = {"gpt-5.6-sol"}
+    # grok-build-0.1 reached end of life 2026-11-19; openai 0038 switched it
+    # off (its cutoff is outside the 2026-11-10 inventory kept above).
+    switched_off = {"gpt-5.6-sol", "grok-build-0.1"}
     expected = sorted(m for p, m, *_ in seed_ai_models.LINEUP if p != "kimi" and m not in retired
-                      and m not in staged_off
+                      and m not in switched_off
                       and (p, m) not in catalog.GATEWAY_MODEL_EXCLUSIONS
                       and (m not in seed_ai_models.PRICE_VALID_UNTIL
                            or seed_ai_models.PRICE_VALID_UNTIL[m].timestamp() > SAMPLE_NOW + 1))
@@ -1711,10 +1713,11 @@ def test_new_grok_reasoning_is_signed_independently_of_effort_controls(db):
     call_command("seed_ai_models", stdout=io.StringIO())
     document = catalog.build_catalog(catalog.now_unix())
     rows = {row["id"]: row for row in document["models"]}
-    for name in ("grok-4.20-0309-reasoning", "grok-build-0.1"):
-        assert rows[name]["capabilities"]["reasoning"] is True
-        assert rows[name]["capabilities"]["reasoning_effort"] is False
+    assert rows["grok-4.20-0309-reasoning"]["capabilities"]["reasoning"] is True
+    assert rows["grok-4.20-0309-reasoning"]["capabilities"]["reasoning_effort"] is False
     assert rows["grok-4.20-0309-non-reasoning"]["capabilities"]["reasoning"] is False
+    # grok-build-0.1 reached end of life 2026-11-19 and is never signed.
+    assert "grok-build-0.1" not in rows
 
 
 def test_promotional_price_covers_catalog_expiry_even_with_accepted_clock_skew(sample_dataset):
