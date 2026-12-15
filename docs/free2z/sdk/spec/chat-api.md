@@ -398,7 +398,8 @@ requires it during a tool loop with thinking. The non-streamed reply carries
 the same parts in `message.content`, before the text. Reasoning is display
 and continuation only: it is billed as output whether shown or not, never
 twice. A client that does not know `reasoning_delta` skips it (§3.1) and
-loses nothing but the display.
+loses nothing but the display. The Chat Completions encoding carries the same
+parts and state (§9).
 
 ### 3.4 `tool_call`
 
@@ -966,6 +967,47 @@ request refused here created no call and no hold.
 The OpenAI Chat Completions encoding uses this same admission, hold, provider,
 and settlement path. Its field matrix and response grammar are specified in
 [the AI API design](../ai-api-design.md#31-layer-a--drop-in-compatibility-encodings).
+
+**Reasoning on Chat Completions (zuu#1151, zuu#1792).** The `reasoning` object
+(§2.1) is sent as `f2z.reasoning`. Reasoning text streams as
+`choices[0].delta.reasoning_content`, the member xAI uses; OpenAI clients
+ignore it. The `provider_state` that closes a reasoning part (§3.3.1) streams
+in its own chunk as `choices[0].delta.f2z.provider_state`:
+
+```
+data: {"id":"…","object":"chat.completion.chunk",…,"choices":[{"index":0,"delta":{"reasoning_content":"Halving means "},"finish_reason":null}]}
+data: {"id":"…","object":"chat.completion.chunk",…,"choices":[{"index":0,"delta":{"f2z":{"provider_state":{"provider":"anthropic","signature":"EqQB…"}}},"finish_reason":null}]}
+```
+
+The non-streamed response has the joined text as `message.reasoning_content`.
+It has each part, with its state, in `f2z.message.content` as
+`{"type":"reasoning","text":…,"provider_state":…}`.
+
+A request sends a part back in that same shape, as an element of an
+`assistant` message's `content` array, beside that message's `tool_calls`.
+A streamed client builds each part from the `reasoning_content` text since the
+last state, closed by `delta.f2z.provider_state`. A redacted block has state
+and no text. The part takes only `type`, `text` (a string) and
+`provider_state`. `provider_state` takes `provider` (required), `signature`
+and `redacted_data`, all strings. Any other member is refused with
+`400 invalid_request`, and `param` is the member's JSON pointer
+(`reason: "unknown"`, `"required"` or `"invalid_field"`). The rules of §2.1
+then apply as on `/v1/chat`:
+
+- reasoning is valid on `assistant` only;
+- the state goes only to the provider that produced it, as Anthropic's
+  `thinking` or `redacted_thinking` block, first in the turn;
+- state from another provider, and a part without state, are dropped and
+  never sent;
+- the part counts toward the input reservation.
+
+This is how an Anthropic tool loop with `f2z.reasoning.budget_tokens`
+continues on this endpoint: Anthropic refuses a tool result whose assistant
+turn lost its thinking block. A `reasoning_content` member on a request
+message is still refused (`param: "/messages/<i>/reasoning_content"`,
+`reason: "unsupported"`), because text without state cannot continue
+thinking. Billing does not change: reasoning is output when produced, and
+input when sent back.
 
 ## 10. What is deliberately not here
 

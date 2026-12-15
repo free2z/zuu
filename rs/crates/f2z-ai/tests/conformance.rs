@@ -781,7 +781,24 @@ async fn sampling_logprobs_are_additive_and_requested_only() {
     }
 }
 
-fn compat_request(fixture: &Fixture, stream: bool) -> Value {
+/// [`provider_request_mismatches`] for a request sent through
+/// `/v1/chat/completions`. The compat decoder still loses member order inside
+/// JSON Schemas (zuu#1793): until that is fixed, only that mismatch is
+/// tolerated here. The compat decoder also accepts `n: 1` (OpenAI's default)
+/// without forwarding it. Every other member and value must still match.
+fn compat_provider_request_mismatches(fixture: &Fixture, sent: &J) -> Vec<String> {
+    provider_request_mismatches(
+        fixture.expect.provider_request.as_ref().unwrap(),
+        sent,
+        &fixture.api_style,
+    )
+    .into_iter()
+    .filter(|m| !m.ends_with("(same members, different order inside a schema)"))
+    .filter(|m| m != "n: missing, expected 1")
+    .collect()
+}
+
+fn compat_request(fixture: &Fixture, stream: bool) -> J {
     let mut request = fixture.request.to_value();
     let object = request.as_object_mut().unwrap();
     if let Some(max) = object.remove("max_output_tokens") {
@@ -806,7 +823,30 @@ fn compat_request(fixture: &Fixture, stream: bool) -> Value {
         object.insert("f2z".into(), json!({"reasoning": reasoning}));
     }
     object.insert("stream".into(), stream.into());
-    request
+    // `Value` sorts object members; put each JSON Schema back in its
+    // submitted order, which the provider request pins (zuu#1132).
+    let mut wire = J::of(&request);
+    if let Some(J::Array(tools)) = fixture.request.get("tools") {
+        for (i, tool) in tools.iter().enumerate() {
+            if let (Some(schema), Some(slot)) = (
+                tool.get("parameters"),
+                wire.pointer_mut(&format!("/tools/{i}/function/parameters")),
+            ) {
+                *slot = schema.clone();
+            }
+        }
+    }
+    if let (Some(schema), Some(slot)) = (
+        fixture
+            .request
+            .get("response_format")
+            .and_then(|format| format.get("json_schema"))
+            .and_then(|format| format.get("schema")),
+        wire.pointer_mut("/response_format/json_schema/schema"),
+    ) {
+        *slot = schema.clone();
+    }
+    wire
 }
 
 // Only generated identities and wall-clock time are normalized. All model,
@@ -865,6 +905,22 @@ async fn chat_completions_corpus_renders_documented_fixtures() {
                 )
                 .await;
             assert_eq!(status, StatusCode::OK, "{}: {body}", fixture.name);
+            // The compat decoder produces the native request: the provider
+            // receives exactly what the fixture pins for `/v1/chat`
+            // (zuu#1792: an echoed reasoning part reaches Anthropic as its
+            // signed thinking block).
+            let recorded = harness.mock.recorded_requests();
+            assert_eq!(recorded.len(), 1, "{}: one provider request", fixture.name);
+            let mismatches = compat_provider_request_mismatches(
+                fixture,
+                &J::parse(recorded[0].body_text.as_deref().unwrap()),
+            );
+            assert!(
+                mismatches.is_empty(),
+                "{} stream={stream}: compat provider request\n  {}",
+                fixture.name,
+                mismatches.join("\n  ")
+            );
             let mut actual: Value = if stream {
                 let frames: Vec<&str> = body
                     .lines()
@@ -929,6 +985,151 @@ async fn chat_completions_corpus_renders_documented_fixtures() {
         }
     }
     assert!(ran >= 100, "only {ran} compatibility fixtures ran");
+}
+
+/// The assistant turn a Chat Completions client sends back after a tool
+/// call, built only from what the compat wire gave it (zuu#1792): streamed,
+/// each run of `delta.reasoning_content` closed by `delta.f2z.provider_state`
+/// is one reasoning part, and `delta.tool_calls` fragments are joined by
+/// index; not streamed, the reasoning parts of `f2z.message` and
+/// `message.tool_calls`.
+fn compat_assistant_turn(wire: &Value, stream: bool) -> Value {
+    let mut content = Vec::new();
+    let mut calls: Vec<Value> = Vec::new();
+    if stream {
+        let mut text = String::new();
+        for chunk in wire.as_array().unwrap() {
+            let Some(delta) = chunk.pointer("/choices/0/delta") else {
+                continue;
+            };
+            text.push_str(delta["reasoning_content"].as_str().unwrap_or_default());
+            if let Some(state) = delta.pointer("/f2z/provider_state") {
+                let mut part = json!({"type": "reasoning", "provider_state": state});
+                if !text.is_empty() {
+                    part["text"] = std::mem::take(&mut text).into();
+                }
+                content.push(part);
+            }
+            for fragment in delta["tool_calls"].as_array().into_iter().flatten() {
+                let index = usize::try_from(fragment["index"].as_u64().unwrap()).unwrap();
+                if calls.len() <= index {
+                    calls.resize(
+                        index + 1,
+                        json!({"type": "function", "function": {"arguments": ""}}),
+                    );
+                }
+                let call = &mut calls[index];
+                if let Some(id) = fragment.get("id") {
+                    call["id"] = id.clone();
+                }
+                if let Some(name) = fragment.pointer("/function/name") {
+                    call["function"]["name"] = name.clone();
+                }
+                let arguments = format!(
+                    "{}{}",
+                    call["function"]["arguments"].as_str().unwrap(),
+                    fragment["function"]["arguments"]
+                        .as_str()
+                        .unwrap_or_default()
+                );
+                call["function"]["arguments"] = arguments.into();
+            }
+        }
+        assert!(text.is_empty(), "reasoning text left without its state");
+    } else {
+        content.extend(
+            wire["f2z"]["message"]["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|part| part["type"] == "reasoning")
+                .cloned(),
+        );
+        calls = wire["choices"][0]["message"]["tool_calls"]
+            .as_array()
+            .unwrap()
+            .clone();
+    }
+    json!({"role": "assistant", "content": content, "tool_calls": calls})
+}
+
+/// zuu#1792: a two-round tool loop with Anthropic thinking, entirely on
+/// `/v1/chat/completions`, streamed and not. Round one (the
+/// `anthropic_compat_tool_loop_round1` fixture) returns thinking, its
+/// signature and a tool call; the client builds its assistant turn from the
+/// compat wire alone and sends it back with the tool result; round two's
+/// provider request carries the thinking block, signature intact and first,
+/// exactly as `anthropic_compat_tool_loop_round2` pins it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_compat_tool_loop_with_thinking_round_trips_the_signature() {
+    let corpus = load();
+    let fixture = |name: &str| {
+        corpus
+            .fixtures
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name} is in the corpus"))
+    };
+    let (first, second) = (
+        fixture("anthropic_compat_tool_loop_round1"),
+        fixture("anthropic_compat_tool_loop_round2"),
+    );
+    for stream in [false, true] {
+        let harness = Harness::start(first, &first.catalog_model.capabilities).await;
+        let request = compat_request(first, stream);
+        let (status, body) = harness
+            .post("/v1/chat/completions", &request.to_string())
+            .await;
+        assert_eq!(status, StatusCode::OK, "round one stream={stream}: {body}");
+        let wire: Value = if stream {
+            Value::Array(
+                body.lines()
+                    .filter_map(|line| line.strip_prefix("data: "))
+                    .filter(|data| *data != "[DONE]")
+                    .map(|data| serde_json::from_str(data).unwrap())
+                    .collect(),
+            )
+        } else {
+            serde_json::from_str(&body).unwrap()
+        };
+        assert_eq!(harness.settled().await, Some("settled"));
+        harness.stop().await;
+
+        let assistant = compat_assistant_turn(&wire, stream);
+        assert_eq!(
+            assistant["content"].as_array().unwrap().len(),
+            1,
+            "stream={stream}: one reasoning part: {assistant}"
+        );
+        let call_id = assistant["tool_calls"][0]["id"].clone();
+        let mut next = request.clone();
+        let Some(J::Array(messages)) = next.pointer_mut("/messages") else {
+            panic!("messages is an array");
+        };
+        messages.push(J::of(&assistant));
+        messages.push(J::of(
+            &json!({"role": "tool", "tool_call_id": call_id, "content": "3/8"}),
+        ));
+
+        let harness = Harness::start(second, &second.catalog_model.capabilities).await;
+        let (status, body) = harness
+            .post("/v1/chat/completions", &next.to_string())
+            .await;
+        assert_eq!(status, StatusCode::OK, "round two stream={stream}: {body}");
+        let recorded = harness.mock.recorded_requests();
+        assert_eq!(recorded.len(), 1);
+        let mismatches = compat_provider_request_mismatches(
+            second,
+            &J::parse(recorded[0].body_text.as_deref().unwrap()),
+        );
+        assert!(
+            mismatches.is_empty(),
+            "round two stream={stream}: provider request\n  {}",
+            mismatches.join("\n  ")
+        );
+        assert_eq!(harness.settled().await, Some("settled"));
+        harness.stop().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

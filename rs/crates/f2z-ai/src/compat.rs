@@ -319,6 +319,46 @@ pub fn decode_chat_completions(input: &[u8]) -> Result<ChatRequest, DecodeError>
                                 })?;
                             *part = serde_json::json!({"type":"image","media_type":media_type,"data":data});
                         }
+                        // zuu#1792: a reasoning part an earlier reply returned
+                        // (the non-streamed `f2z.message` part, or one rebuilt
+                        // from `delta.reasoning_content` and
+                        // `delta.f2z.provider_state`), sent back so a tool loop
+                        // with thinking can continue. The native shape, checked
+                        // member by member; the role rule and the trust rule
+                        // (state forwarded only to its producing provider) are
+                        // the native route's.
+                        Some("reasoning") => {
+                            let part_path = format!("{path}/content/{part_index}");
+                            checked_object(part, &part_path, &["type", "text", "provider_state"])?;
+                            if p.get("text").is_some_and(|v| !v.is_string()) {
+                                return Err(DecodeError::new(
+                                    &format!("{part_path}/text"),
+                                    "invalid_field",
+                                ));
+                            }
+                            if let Some(state) = p.get("provider_state") {
+                                let state_path = format!("{part_path}/provider_state");
+                                let members = checked_object(
+                                    state,
+                                    &state_path,
+                                    &["provider", "signature", "redacted_data"],
+                                )?;
+                                if !members.contains_key("provider") {
+                                    return Err(DecodeError::new(
+                                        &format!("{state_path}/provider"),
+                                        "required",
+                                    ));
+                                }
+                                for (key, value) in members {
+                                    if !value.is_string() {
+                                        return Err(DecodeError::new(
+                                            &format!("{state_path}/{}", pointer_segment(key)),
+                                            "invalid_field",
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                         _ => {
                             return Err(DecodeError::new(
                                 &format!("{path}/content/{part_index}/type"),
@@ -627,17 +667,24 @@ impl ChatStream {
                 chunk
             }
             // `delta.reasoning_content`, as xAI streams it; OpenAI clients
-            // ignore the member (design §3.1.2). A delta that only carries
-            // provider state has nothing a Chat Completions client can use.
+            // ignore the member (design §3.1.2). The provider state that
+            // closes a reasoning part (Anthropic's thinking `signature`, or a
+            // redacted block's `data`) rides in `delta.f2z.provider_state`:
+            // the client sends it back on the assistant turn's
+            // `{"type":"reasoning",…}` part (zuu#1792), which Anthropic needs
+            // to continue a tool loop with thinking.
             Event::ReasoningDelta(delta) if self.meta.is_some() => {
-                if delta.text.is_empty() {
+                let mut fields = Map::new();
+                if !delta.text.is_empty() {
+                    fields.insert("reasoning_content".into(), delta.text.into());
+                }
+                if let Some(state) = delta.provider_state {
+                    fields.insert("f2z".into(), serde_json::json!({"provider_state": state}));
+                }
+                if fields.is_empty() {
                     return None;
                 }
-                self.chunk(
-                    serde_json::json!({"reasoning_content":delta.text}),
-                    Value::Null,
-                    Value::Null,
-                )
+                self.chunk(Value::Object(fields), Value::Null, Value::Null)
             }
             Event::ToolCallDelta(delta) if self.meta.is_some() => {
                 let next = u32::try_from(self.fragment_indices.len()).unwrap_or(u32::MAX);
@@ -975,6 +1022,78 @@ mod tests {
         assert_eq!(request.max_output_tokens, Some(12));
         assert_eq!(request.tools[0].name, "f");
         assert_eq!(request.messages[0].tool_calls[0].name, "f");
+    }
+    #[test]
+    fn an_echoed_reasoning_part_decodes_to_the_native_part() {
+        // zuu#1792: the `f2z.message` reasoning part, sent back on the
+        // assistant turn that carried the tool call.
+        let request = decode_chat_completions(br#"{"model":"m","messages":[{"role":"user","content":"Go."},{"role":"assistant","content":[{"type":"reasoning","text":"Look it up.","provider_state":{"provider":"anthropic","signature":"c2ln"}},{"type":"reasoning","provider_state":{"provider":"anthropic","redacted_data":"ZW5j"}}],"tool_calls":[{"id":"toolu_1","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"toolu_1","content":"1/2"}]}"#).unwrap();
+        let state = |signature: Option<&str>, redacted: Option<&str>| {
+            Some(f2z_ai_proto::chat::ProviderState {
+                provider: "anthropic".into(),
+                signature: signature.map(Into::into),
+                redacted_data: redacted.map(Into::into),
+            })
+        };
+        assert_eq!(
+            request.messages[1].content,
+            vec![
+                f2z_ai_proto::chat::ContentPart::Reasoning {
+                    text: "Look it up.".into(),
+                    provider_state: state(Some("c2ln"), None),
+                },
+                f2z_ai_proto::chat::ContentPart::Reasoning {
+                    text: String::new(),
+                    provider_state: state(None, Some("ZW5j")),
+                },
+            ]
+        );
+        assert_eq!(request.messages[1].tool_calls[0].id, "toolu_1");
+    }
+    #[test]
+    fn malformed_reasoning_parts_name_the_submitted_member() {
+        for (part, param, reason) in [
+            (
+                serde_json::json!({"type":"reasoning","text":"x","extra":1}),
+                "/messages/0/content/0/extra",
+                "unknown",
+            ),
+            (
+                serde_json::json!({"type":"reasoning","text":7}),
+                "/messages/0/content/0/text",
+                "invalid_field",
+            ),
+            (
+                serde_json::json!({"type":"reasoning","provider_state":"sig"}),
+                "/messages/0/content/0/provider_state",
+                "object_required",
+            ),
+            (
+                serde_json::json!({"type":"reasoning","provider_state":null}),
+                "/messages/0/content/0/provider_state",
+                "object_required",
+            ),
+            (
+                serde_json::json!({"type":"reasoning","provider_state":{"signature":"s"}}),
+                "/messages/0/content/0/provider_state/provider",
+                "required",
+            ),
+            (
+                serde_json::json!({"type":"reasoning","provider_state":{"provider":"anthropic","signature":1}}),
+                "/messages/0/content/0/provider_state/signature",
+                "invalid_field",
+            ),
+            (
+                serde_json::json!({"type":"reasoning","provider_state":{"provider":"anthropic","encrypted_content":"x"}}),
+                "/messages/0/content/0/provider_state/encrypted_content",
+                "unknown",
+            ),
+        ] {
+            let request =
+                serde_json::json!({"model":"m","messages":[{"role":"assistant","content":[part]}]});
+            let error = decode_chat_completions(request.to_string().as_bytes()).unwrap_err();
+            assert_eq!((error.param.as_str(), error.reason), (param, reason));
+        }
     }
     #[test]
     fn nested_unknowns_and_remote_images_are_refused() {
