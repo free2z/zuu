@@ -35,7 +35,7 @@ const cacheKey = `zuuli-plugin-android-armv7-ndk${ndk}-api29`;
 // build inputs still select rust, and pushes to main no longer diff against
 // github.event.before, so main always fails open into the full suite.
 const changeDetectorDigest =
-  "c7574769f6362b5c07000251088a0e9620273a25a438e9b91414dc0761363f2b";
+  "57307017d9c5b7176d77c77d8838e46b2d898fee40632a24331d61557995a95e";
 const toolchainEnvDigest =
   "403f59c58bca0a37b98a3bb0ea0ae7f1c289b3531d6e1eec8496643866ee2013";
 const requiredMessagingSelector = "wallet/zuuli/*";
