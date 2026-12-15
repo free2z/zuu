@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Probe for #1789: a CI-policy-only change must skip every macOS/Windows/iOS job.
 import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
