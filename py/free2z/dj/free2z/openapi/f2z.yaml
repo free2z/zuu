@@ -8256,6 +8256,66 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/token/password/:
+    post:
+      operationId: token_password_login
+      description: |-
+        Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.
+
+        For native clients without a browser session. An account with
+        two-factor authentication answers 401 with `code: otp_required` until
+        the request also carries a valid `otp_token`; no token is issued before
+        then. Every error body has a machine-readable `code`.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordTokenLogin'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '409':
+          description: The account is in its deletion grace period; the body carries
+            a keep token instead of a credential.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
   /api/tuzis/donate-idempotent/{username}:
     post:
       operationId: tuzis_donate_idempotent_create
@@ -16525,6 +16585,68 @@ components:
         draft_count:
           type: integer
           example: 3
+    PasswordTokenError:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/PasswordTokenErrorCodeEnum'
+        detail:
+          type: string
+      required:
+      - code
+      - detail
+    PasswordTokenErrorCodeEnum:
+      enum:
+      - invalid_request
+      - invalid_credentials
+      - otp_required
+      - invalid_otp
+      - otp_attempts_exhausted
+      - account_inactive
+      - temporarily_unavailable
+      type: string
+      description: |-
+        * `invalid_request` - invalid_request
+        * `invalid_credentials` - invalid_credentials
+        * `otp_required` - otp_required
+        * `invalid_otp` - invalid_otp
+        * `otp_attempts_exhausted` - otp_attempts_exhausted
+        * `account_inactive` - account_inactive
+        * `temporarily_unavailable` - temporarily_unavailable
+    PasswordTokenLogin:
+      type: object
+      description: Request body of ``POST /api/token/password/``.
+      properties:
+        username:
+          type: string
+          maxLength: 150
+        password:
+          type: string
+          maxLength: 4096
+        otp_token:
+          type: string
+          description: The current six-digit TOTP code. Required only for an account
+            with two-factor authentication enabled; send it after a 401 whose `code`
+            is `otp_required`.
+          maxLength: 10
+      required:
+      - password
+      - username
+    PasswordTokenResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        expiry:
+          type: string
+          format: date-time
+          nullable: true
+        username:
+          type: string
+      required:
+      - expiry
+      - token
+      - username
     PatchedAIPersonality:
       type: object
       properties:

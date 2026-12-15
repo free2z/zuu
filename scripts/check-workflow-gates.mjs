@@ -306,7 +306,8 @@ const UNGATED_WORKFLOWS = new Map([
       "manual dispatch. Like zuuli-release.yml it runs after a merge, never on the pull request " +
       "that produced it, so there is no verdict to gate. The tree it releases is gated: " +
       "wallet/e2e2z/** is selected by the ZUULI change detector into the required `gate`, and " +
-      "wallet-surfaces.yml runs the app's own suite and its release-identity contract.",
+      "zuuli.yml's `surfaces` job runs the app's own suite, which includes the release-path " +
+      "contract that reads this workflow (its push path is always a dry run, #969).",
   ],
   [
     ".github/workflows/zuuli-packaging.yml",

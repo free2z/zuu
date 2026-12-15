@@ -53,10 +53,19 @@ name: e2e2z / protected release
 #
 # WHAT IS BLOCKED
 #
-# Neither store record exists yet. `wallet/e2e2z/scripts/store-identity.mjs`
-# holds the full explanation and the `prepare` job runs it before anything is
-# built, so a release attempt today stops in the first job with the list of
-# things a human must go and create. See that file.
+# Android. The App Store Connect record and the `e2e2z appstore ci` profile are
+# recorded in store-identity.json; the Play Console listing is not.
+# `wallet/e2e2z/scripts/store-identity.mjs` holds the full explanation and the
+# `prepare` job runs it before anything is built, so an `android` or `mobile`
+# release attempt today stops in the first job with the list of things a human
+# must go and create. See that file.
+#
+# WHAT A MERGE DOES
+#
+# Merging a release.json bump starts a run, and that run is always a dry run on
+# `ios` (#969). Only a workflow_dispatch with dry_run: false -- a human choosing
+# to publish -- reaches a store. The identity step in `prepare` says why, and
+# wallet/e2e2z/scripts/release-path.node-test.mjs holds the workflow to it.
 
 on:
   push:
@@ -74,11 +83,17 @@ on:
         required: true
         type: string
       target:
-        description: Artifact set to build
+        # `ios` is the default, not `mobile`, because e2e2z ships to TestFlight
+        # first: there is no Play Console listing for cash.free2z.e2e2z and no
+        # upload key, and no placeholder stands in for them. `android` and
+        # `mobile` stay selectable so the lane is exercised and reviewed rather
+        # than deleted, and both stop in `prepare` with the list of things a
+        # human must create -- see wallet/e2e2z/scripts/store-identity.mjs.
+        description: Artifact set to build (e2e2z is TestFlight-only until a Play listing exists)
         required: true
-        default: mobile
+        default: ios
         type: choice
-        options: [mobile, ios, android]
+        options: [ios, android, mobile]
       dry_run:
         description: Build, sign, and validate without uploading to either store
         required: true
@@ -169,11 +184,21 @@ jobs:
       # and do. `--require=apple` / `--require=android` are the modes that
       # produce those messages.
       - name: Verify the store records this release would publish to exist
+        id: store_records
         env:
           # Bound as data rather than interpolated into the shell below. The
           # dispatch input is a `choice`, so it is already constrained, but a
           # workflow input reaching a `case` word is not a habit worth having.
-          RELEASE_TARGET: ${{ github.event_name == 'push' && 'mobile' || inputs.target }}
+          #
+          # The push arm is `ios`, matching the target the identity step below
+          # computes for the same event. e2e2z is TestFlight-only until a Play
+          # Console listing exists, so requiring Android here would fail every
+          # release.json bump on a blocker nobody can clear today. The two are
+          # not left as two copies of one expression: this step publishes what it
+          # actually checked and the identity step refuses to disagree with it,
+          # so changing one alone stops the release instead of silently building
+          # a target whose store records were never verified.
+          RELEASE_TARGET: ${{ github.event_name == 'push' && 'ios' || inputs.target }}
         run: |
           set -euo pipefail
           node scripts/store-identity.mjs --self-test
@@ -183,6 +208,7 @@ jobs:
             android) node scripts/store-identity.mjs --require=android >/dev/null ;;
             *) echo "unrecognized release target: $RELEASE_TARGET" >&2; exit 1 ;;
           esac
+          echo "checked_target=$RELEASE_TARGET" >> "$GITHUB_OUTPUT"
       # Non-secret, and deliberately read from the attested source rather than
       # from environment variables alone: the credential-free jobs need them to
       # build ExportOptions.plist, and binding them to the released commit means
@@ -210,6 +236,7 @@ jobs:
           CONFIRMED_IDENTITY: ${{ inputs.identity }}
           INPUT_TARGET: ${{ inputs.target }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          CHECKED_TARGET: ${{ steps.store_records.outputs.checked_target }}
         run: |
           set -euo pipefail
           git fetch origin \
@@ -222,8 +249,39 @@ jobs:
               exit 1
             }
             source_sha=$EVENT_SHA
-            target=mobile
-            dry_run=false
+            # TestFlight-only, for the same reason the dispatch default is `ios`:
+            # a `mobile` push would refuse in the step above on the missing Play
+            # listing, turning every release.json bump into a red run with
+            # nothing anyone can do about it today. Widening this to `mobile` is
+            # a one-word change once google.playConsoleListing says "created" --
+            # and it no longer turns a merge into a store upload, because of the
+            # line below.
+            target=ios
+            # THE PUSH PATH NEVER UPLOADS. Do not "fix" this back to false.
+            #
+            # Merging a release.json bump is a code-review event, not a decision
+            # to publish. Until #969 this arm said `target=mobile` and
+            # `dry_run=false`, and it failed closed only by accident: `mobile`
+            # requires the Play listing, which is missing, so every push died in
+            # this job. Recording that listing -- a data change to
+            # store-identity.json that looks unrelated to releasing -- would have
+            # silently turned every build bump into an automatic dual-store
+            # upload. free2z-release.yml has the same rule for the same reason
+            # (#963), plus an export-compliance declaration riding on the upload.
+            #
+            # A store upload is not reversible: Apple and Play both refuse a
+            # version+build they have seen, so an unintended upload burns the
+            # identity even if the build is then abandoned.
+            #
+            # dry_run=true still builds, signs, and runs `altool --validate-app`,
+            # so the push arm keeps proving the whole pipeline works on the exact
+            # commit that established the identity -- it just stops at the step
+            # that would submit. `--validate-app` is pre-flight and creates no
+            # App Store Connect build record. Releasing is then an explicit
+            # workflow_dispatch with dry_run: false, which is a human choosing to
+            # publish. Flipping this line back to false removes the human from
+            # that loop entirely.
+            dry_run=true
           else
             source_sha=$INPUT_SOURCE_SHA
             target=$INPUT_TARGET
@@ -232,6 +290,12 @@ jobs:
 
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]] || {
             echo "source SHA must be a full lowercase 40-character commit SHA" >&2
+            exit 1
+          }
+          # The target every downstream job keys off must be the one whose store
+          # records were actually verified a step ago.
+          [[ "$target" == "$CHECKED_TARGET" ]] || {
+            echo "release target $target was not the target whose store records were checked ($CHECKED_TARGET)" >&2
             exit 1
           }
           metadata=$(node scripts/release-identity.mjs "--source-sha=$source_sha" --require-main)
