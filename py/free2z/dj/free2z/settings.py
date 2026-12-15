@@ -889,6 +889,11 @@ ZCASH_AUTH_ADMISSION_NAMESPACE = os.environ.get("DBNAME", "free2z")
 # once on each side; old keys are never read by new pods and expire on their
 # own TTL (five minutes for login scopes, one day for a password-reset link).
 TOTP_ATTEMPT_NAMESPACE = os.environ.get("DBNAME", "free2z")
+# Native password login (/api/token/password/) has no captcha, so failed
+# passwords across ALL accounts are capped per ten-minute window; past the
+# cap the route refuses every password attempt until the window expires.
+# Policy and trade-offs: dj/apps/otp/password_admission.py.
+PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = 100
 # The cache backend is a declared part of this deployment's topology, not an
 # implicit default.  Leaving CACHES unset makes Django synthesize a
 # LocMemCache -- the right backend for this module, arrived at the wrong way,

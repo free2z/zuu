@@ -357,6 +357,23 @@ five-minute account budget, fail closed on cache failure, and burn the accepted
 time step under the account-then-OTP row locks. The account lock also
 serializes absent and pending enrolment through credential issuance. Production uses the shared Redis cache.
 
+Native clients use `POST /api/token/password/`: password and, when enrolled,
+`otp_token` in one request, verified write-free (no hash upgrade) and
+re-checked under the account lock before a Knox token exists; Knox's
+five-live-token limit is enforced there before a code is spent. A native app
+cannot show reCAPTCHA and there is no app attestation, so its stuffing control
+is two counters not keyed on the caller's address
+([`otp/password_admission.py`](dj/apps/otp/password_admission.py)): ten
+failed passwords per username per 15 minutes (429
+`password_attempts_exhausted`, the same for unknown names), and a global cap
+of `PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT` failed passwords per ten minutes,
+past which the route refuses every password attempt (503
+`temporarily_unavailable`, logged as `password_token_global_brake`). Both
+fail closed when the counter store is down. Either lock can be triggered on
+purpose; it pauses native password sign-in only, never the website, social,
+Zcash or passkey sign-in. The OIDC consent POST takes the consenting accounts'
+locks before reading the factor and holds them through code issuance.
+
 Historical Knox rows have no reliable “OTP completed” marker. Their source
 field `knox_authtoken.created` permits conservative retirement of all tokens
 created before a fixed rollout cutoff for currently enrolled accounts:

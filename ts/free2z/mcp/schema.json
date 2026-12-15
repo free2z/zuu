@@ -13017,7 +13017,7 @@
     "/api/token/password/": {
       "post": {
         "operationId": "token_password_login",
-        "description": "Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.\n\nFor native clients without a browser session. An account with\ntwo-factor authentication answers 401 with `code: otp_required` until\nthe request also carries a valid `otp_token`; no token is issued before\nthen. Every error body has a machine-readable `code`.",
+        "description": "Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.\n\nFor native clients without a browser session. An account with\ntwo-factor authentication answers 401 with `code: otp_required` until\nthe request also carries a valid `otp_token`; no token is issued before\nthen. Every error body has a machine-readable `code`. Repeated failed\npasswords for one username answer 429 `password_attempts_exhausted`\nuntil the window passes, and a sustained failure rate across all\naccounts pauses this route (503 `temporarily_unavailable`).",
         "tags": [
           "token"
         ],
@@ -23364,11 +23364,14 @@
           "otp_required",
           "invalid_otp",
           "otp_attempts_exhausted",
+          "password_attempts_exhausted",
+          "rate_limited",
+          "token_limit_reached",
           "account_inactive",
           "temporarily_unavailable"
         ],
         "type": "string",
-        "description": "* `invalid_request` - invalid_request\n* `invalid_credentials` - invalid_credentials\n* `otp_required` - otp_required\n* `invalid_otp` - invalid_otp\n* `otp_attempts_exhausted` - otp_attempts_exhausted\n* `account_inactive` - account_inactive\n* `temporarily_unavailable` - temporarily_unavailable"
+        "description": "* `invalid_request` - invalid_request\n* `invalid_credentials` - invalid_credentials\n* `otp_required` - otp_required\n* `invalid_otp` - invalid_otp\n* `otp_attempts_exhausted` - otp_attempts_exhausted\n* `password_attempts_exhausted` - password_attempts_exhausted\n* `rate_limited` - rate_limited\n* `token_limit_reached` - token_limit_reached\n* `account_inactive` - account_inactive\n* `temporarily_unavailable` - temporarily_unavailable"
       },
       "PasswordTokenLogin": {
         "type": "object",
