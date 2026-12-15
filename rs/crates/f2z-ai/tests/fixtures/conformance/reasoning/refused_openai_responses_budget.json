@@ -1,0 +1,64 @@
+{
+  "name": "refused_openai_responses_budget",
+  "feature": "reasoning",
+  "source": "provider::check_reasoning (zuu#1151, ai-api-design §2.5/§3.5.4): refused before any hold, charge or provider request.",
+  "api_style": "openai_responses",
+  "provider": "openai",
+  "catalog_model": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_budget": true
+    }
+  },
+  "request": {
+    "model": "m-openai-responses",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of a pie?"
+          }
+        ]
+      }
+    ],
+    "reasoning": {
+      "budget_tokens": 1024
+    }
+  },
+  "expect": {
+    "refusal": {
+      "status": 400,
+      "code": "invalid_request",
+      "details": {
+        "field": "reasoning.budget_tokens",
+        "reason": "reasoning_unsupported"
+      }
+    },
+    "encodings": {
+      "chat_completions": {
+        "refusal": {
+          "status": 400,
+          "code": "invalid_request",
+          "details": {
+            "reason": "reasoning_unsupported",
+            "field": "/f2z/reasoning/budget_tokens"
+          },
+          "body": {
+            "error": {
+              "code": "invalid_request",
+              "details": {
+                "field": "/f2z/reasoning/budget_tokens",
+                "reason": "reasoning_unsupported"
+              },
+              "message": "this model does not support reasoning.budget_tokens",
+              "param": "/f2z/reasoning/budget_tokens",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

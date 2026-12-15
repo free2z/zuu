@@ -230,6 +230,24 @@ reconciled. `capabilities.reasoning` stays descriptive ("the model reasons")
 and gates nothing. `features.reasoning_effort` waits for S11's versioned
 `features` object (the tuzi validator requires exactly today's members).
 
+**Landed second (zuu#1151, the object):** `ChatRequest.reasoning`
+`{effort, budget_tokens, summary}` (spec: chat-api.md §2.1); signed
+`capabilities.reasoning_budget` / `reasoning_summary` and
+`controls.effort_budgets` in `f2z-ai-proto`; Anthropic `thinking`
+(`budget_tokens` from the request or the signed table) with the budget refused
+unless it is below the clamped output cap; Responses `reasoning.summary`;
+`OutputPart::Reasoning` / `ContentPart::Reasoning` with `provider_state`
+(Anthropic `signature` / `redacted_data`, forwarded only to the producing
+provider); the `reasoning_delta` event (Anthropic `thinking_delta` +
+`signature_delta`, Responses `reasoning_summary_text.delta` /
+`reasoning_text.delta`, Chat Completions `reasoning_content`) and its compat
+encoding `delta.reasoning_content` / `message.reasoning_content`, with the
+request under `f2z.reasoning`. **Still open:** the Django signer emitting the
+new capabilities and table (until it does, no model is admitted to them —
+absent reads as unsupported); OpenAI `encrypted_content` round-trip
+(`include: ["reasoning.encrypted_content"]` and reasoning items in Responses
+input); `features.reasoning_*` (S11); TS / guest-js builders.
+
 ### 2.6 Prompt caching
 
 OpenAI/xAI: automatic, ≥ 1024-token prefixes, `prompt_cache_key` hint,

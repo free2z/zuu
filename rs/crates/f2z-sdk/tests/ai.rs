@@ -116,6 +116,34 @@ async fn collect_concatenates_the_deltas() {
 }
 
 #[tokio::test]
+async fn collect_keeps_reasoning_parts_and_sends_them_back() {
+    use f2z_sdk::proto::chat::{ContentPart, OutputPart};
+    let fake = Fake::start().await;
+    let done = signed_in(&fake)
+        .await
+        .ai()
+        .complete(chat_request("reasoning-parts"))
+        .await
+        .unwrap();
+    assert_eq!(done.text, "Line 3 divides by zero.");
+    assert_eq!(done.reasoning(), "x = 0 makes it undefined.");
+    assert_eq!(done.reasoning_parts.len(), 1);
+    assert!(matches!(
+        &done.reasoning_parts[0],
+        OutputPart::Reasoning { provider_state: Some(state), .. }
+            if state.provider == "anthropic" && state.signature.as_deref() == Some("c2ln")
+    ));
+    // Reasoning is billed as output: the charge is the call's, unchanged.
+    assert_eq!(done.charge.charged_2z(), Some(Whole2z::new(1)));
+    let message = done.assistant_message();
+    assert!(matches!(
+        &message.content[..],
+        [ContentPart::Reasoning { text, provider_state: Some(_) }, ContentPart::Text { .. }]
+            if text == "x = 0 makes it undefined."
+    ));
+}
+
+#[tokio::test]
 async fn pending_and_released_outcomes_are_never_read_as_a_charge() {
     let fake = Fake::start().await;
     let ai = signed_in(&fake).await.ai();

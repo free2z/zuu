@@ -63,16 +63,35 @@ fn expected_events(fixture: &Fixture, stream: bool) -> Vec<Value> {
         .collect()
 }
 
-/// The `stream: false` equivalent of the expected events: all text as one
-/// delta, then the complete calls in order.
+/// The `stream: false` equivalent of the expected events: the reasoning
+/// parts (each run of `reasoning_delta` text, closed by the delta that
+/// carries its provider state), then all text as one delta, then the
+/// complete calls in order.
 fn expected_reply_events(fixture: &Fixture) -> J {
     let events = expected_events(fixture, false);
+    let mut out = Vec::new();
+    let mut open: Option<Value> = None;
+    for e in events.iter().filter(|e| e["type"] == "reasoning_delta") {
+        let part = open.get_or_insert_with(|| json!({"type": "reasoning"}));
+        let text = format!(
+            "{}{}",
+            part["text"].as_str().unwrap_or_default(),
+            e["text"].as_str().unwrap_or_default()
+        );
+        if !text.is_empty() {
+            part["text"] = json!(text);
+        }
+        if let Some(state) = e.get("provider_state") {
+            part["provider_state"] = state.clone();
+            out.extend(open.take());
+        }
+    }
+    out.extend(open);
     let text: String = events
         .iter()
         .filter(|e| e["type"] == "delta")
         .map(|e| e["text"].as_str().unwrap())
         .collect();
-    let mut out = Vec::new();
     if !text.is_empty() {
         out.push(json!({"type": "delta", "text": text}));
     }
@@ -781,6 +800,10 @@ fn compat_request(fixture: &Fixture, stream: bool) -> Value {
                 }
             }
         }
+    }
+    // The unified reasoning controls travel in the compat extension object.
+    if let Some(reasoning) = object.remove("reasoning") {
+        object.insert("f2z".into(), json!({"reasoning": reasoning}));
     }
     object.insert("stream".into(), stream.into());
     request
