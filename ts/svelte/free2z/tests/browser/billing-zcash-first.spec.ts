@@ -207,7 +207,7 @@ test("a connected app is named by its registered name", async ({ page }) => {
   await expect(page).toHaveURL(`${BILLING}?app=aha-ios`);
   const line = page.getByTestId("return-to-app");
   await expect(line).toHaveText(
-    "When you're done, go back to Aha Tutor. It will pick up your new balance once your payment is credited.",
+    "When you're done, go back to “Aha Tutor”. The app will pick up your new balance once your payment is credited.",
   );
   await expect(line.locator("a")).toHaveCount(0);
   // Zcash still leads for an app's visitor.

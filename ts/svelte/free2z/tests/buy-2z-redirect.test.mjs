@@ -246,11 +246,11 @@ async function appNameFor(search, grants) {
   const data = await billingLoad({
     params: { username: "alice" },
     cookies: signedIn,
-    fetch: async (input) => {
+    fetch: async (input, init) => {
       const url = String(input);
       seen.push(url);
       if (url === AUTH_USER_URL) return json({ id: 1, username: "alice" });
-      if (url === GRANTS_URL) return grants();
+      if (url === GRANTS_URL) return grants(init?.signal);
       // Lists, summary and pricing: their content does not matter here.
       return json({}, 503);
     },
@@ -296,4 +296,15 @@ test("a failed or malformed grants answer keeps the neutral line, never an error
   ]) {
     assert.equal((await appNameFor("?app=aha-ios", grants)).name, null);
   }
+});
+
+test("a hung grants lookup is abandoned, not waited on", async () => {
+  const started = Date.now();
+  const hung = (signal) =>
+    new Promise((_, reject) => {
+      assert.ok(signal, "the lookup is abortable");
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+  assert.equal((await appNameFor("?app=aha-ios", hung)).name, null);
+  assert.ok(Date.now() - started < 4_000, "bounded well under the old 5 s");
 });

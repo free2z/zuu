@@ -37,7 +37,9 @@ function isStripeHostedCheckoutUrl(value: unknown): value is string {
 const MAX_SUBSCRIPTION_MAX_PRICE = 1_000_000;
 const ACTION_COOLDOWN_MS = 1500;
 const RENEWAL_SUMMARY_TIMEOUT_MS = 5_000;
-const CONNECTED_APP_TIMEOUT_MS = 5_000;
+// Short: the lookup only chooses between two wordings of one line, and it
+// sits on the billing page's critical path for an app's visitor.
+const CONNECTED_APP_TIMEOUT_MS = 1_500;
 // The OIDC application's `name` column is 255 characters; a longer value is
 // not one Free2Z registered.
 const MAX_APP_NAME_LENGTH = 255;
