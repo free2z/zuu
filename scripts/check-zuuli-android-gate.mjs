@@ -29,8 +29,13 @@ const cacheKey = `zuuli-plugin-android-armv7-ndk${ndk}-api29`;
 // cannot bypass the independent executable selector and required-job controls.
 // Re-derived after wallet/zuuli-transport/* and rs/crates/f2z-notify-proto/*
 // joined the producer surfaces input and rs/crates/f2z-diagnostics/*.
+// Re-derived for #1785's exact-path CI-policy carve-out (rust_excused): release
+// workflows and unconditional policy checkers no longer select the native
+// matrix. This policy file, every script a Rust job executes, and the Android
+// build inputs still select rust, and pushes to main no longer diff against
+// github.event.before, so main always fails open into the full suite.
 const changeDetectorDigest =
-  "2245d6a0143812097ab61ca2c8816e0e7dbe487fa8daaee42726d89232ccd536";
+  "c7574769f6362b5c07000251088a0e9620273a25a438e9b91414dc0761363f2b";
 const toolchainEnvDigest =
   "403f59c58bca0a37b98a3bb0ea0ae7f1c289b3531d6e1eec8496643866ee2013";
 const requiredMessagingSelector = "wallet/zuuli/*";

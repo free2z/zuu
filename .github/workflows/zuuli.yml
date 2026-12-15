@@ -16,10 +16,15 @@ permissions:
   contents: read
 
 concurrency:
-  # PR updates supersede older runs; post-merge/manual runs use run_id and are
-  # never cancelled merely because another main build started.
-  group: zuuli-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.run_id }}
-  cancel-in-progress: true
+  # PR updates supersede older runs. Pushes to main always run the full native
+  # matrix (the selector never skips on push), so they share one group that
+  # never cancels a running build: at most one main build runs and one waits,
+  # and a newer push replaces only the *waiting* one. The newest main commit
+  # contains every older one, so the build that does run covers them all
+  # without a ~1h macOS/Windows build per merge starving PR runners. Manual
+  # runs use run_id and are never cancelled.
+  group: zuuli-${{ github.event.pull_request.number || github.event.merge_group.head_sha || (github.event_name == 'push' && 'main-push') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   NODE_OPTIONS: --use-openssl-ca
@@ -151,12 +156,14 @@ jobs:
         id: filter
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
 
-          # Manual runs, first pushes, and incomplete event payloads fail open
-          # into the full test suite, never into an unverified skip.
+          # Only pull_request and merge_group events may skip. Pushes to main,
+          # manual runs, and incomplete event payloads have no BASE_SHA and fail
+          # open into the full test suite, so main always gets full macOS,
+          # Windows and iOS coverage and never an unverified skip.
           if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] ||
              ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             echo "::notice::No usable base commit; running the full ZUULI gate."
@@ -244,7 +251,8 @@ jobs:
               surfaces=true
               continue
             fi
-            # Only these frontend source types are excused from native builds.
+            # Only these frontend source types, and the exact CI-policy paths
+            # below, are excused from native builds.
             # Unknown inputs, scripts, JSON fixtures, shared packages and every
             # src-tauri input remain selected. Rust embeds bridge.ts directly;
             # the policy checker audits literal include_str!/include_bytes!
@@ -253,19 +261,42 @@ jobs:
               surfaces=true
               continue
             fi
-            frontend_only=false
+            rust_excused=false
             case "$file" in
               wallet/zuuli/src/*.ts|wallet/zuuli/src/*.tsx|wallet/zuuli/src/*.css|wallet/free2z/src/*.ts|wallet/free2z/src/*.tsx|wallet/free2z/src/*.css|wallet/e2e2z/src/*.ts|wallet/e2e2z/src/*.tsx|wallet/e2e2z/src/*.css)
-                frontend_only=true
+                rust_excused=true
                 ;;
             esac
             if [[ "$file" == wallet/e2e2z/src/lib/messaging/bridge.ts ]]; then
-              frontend_only=false
+              rust_excused=false
             fi
+            # CI-policy inputs that no Rust or native (macOS/Windows/iOS) job
+            # reads. Each is either a checker that `changes` and `gate` execute
+            # unconditionally on every event (so its own --self-test and live
+            # verdict already judge it before anything is skipped), a document
+            # only such a checker reads, or a separate release/store/packaging
+            # workflow whose own runs build its own artifacts. They still select
+            # `zuuli` below — the frontend suite's release-path tests read the
+            # release workflows — but not the ~1-hour native matrix (#1785
+            # waited 1.5-2h on macOS runners for a website-only CI change).
+            #
+            # Deliberately absent: zuuli.yml itself and its Rust cache action
+            # (they define the jobs), every script a Rust job executes
+            # (check-rust-*.sh, check-f2z-sdk-mobile.py,
+            # check-tauri-plugin-permissions.mjs), the Java trust helper, the
+            # Linux build image and its policy (also schema-job inputs, and the
+            # schema selector keeps the native pair running), the librustzcash
+            # verifier, and the Android gate policy, which must select the
+            # job it guards. An exact-path list, never a glob over scripts/.
+            case "$file" in
+              scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|scripts/check-github-actions-pins.mjs|scripts/check-zuuli-store-capture-image.mjs|.github/containers/zuuli-store-capture/*|docs/zuuli/build/ZUULI-LINUX-BUILD-IMAGE.md|docs/zuuli/build/ZUULI-STORE-CAPTURE-IMAGE.md|.github/workflows/e2e2z-release.yml|.github/workflows/free2z-release.yml|.github/workflows/zuuli-store-capture-image.yml|.github/workflows/zuuli-packaging.yml|.github/workflows/zuuli-release.yml|.github/workflows/zuuli-store-audit.yml|.github/workflows/zuuli-store-publish.yml|.github/workflows/zuuli-testflight-bootstrap.yml|.github/workflows/zuuli-testflight-recovery.yml|.github/workflows/cache-cleanup.yml)
+                rust_excused=true
+                ;;
+            esac
             case "$file" in
               Cargo.toml|Cargo.lock|.cargo/*|clippy.toml|.clippy.toml|wallet/Cargo.toml|wallet/Cargo.lock|wallet/.cargo/*|wallet/clippy.toml|wallet/.clippy.toml|wallet/*.rs|wallet/*/Cargo.toml|wallet/*/Cargo.lock|wallet/*/.cargo/*|wallet/*/clippy.toml|wallet/*/.clippy.toml|wallet/package.json|wallet/package-lock.json|wallet/shared/*|wallet/zuuli/*|wallet/zuuallet/*|wallet/free2z/*|wallet/e2e2z/*|wallet/zuuli-transport/*|wallet/plugins/*|rs/crates/f2z-sdk/*|rs/crates/f2z-ai-proto/*|rs/crates/f2z-authority/*|rs/crates/f2z-codec/*|rs/crates/f2z-diagnostics/*|rs/crates/f2z-intent/*|rs/crates/f2z-notify-proto/*|rs/crates/f2z-kt-client/*|rs/crates/f2z-kt-core/*|rs/crates/f2z-msg-dag/*|rs/crates/f2z-msg-identity/*|rs/crates/f2z-msg-mls/*|rs/crates/f2z-msg-store/*|z/openmls/openmls|rs/crates/f2z-relay-proto/*|rs/crates/f2z-relay-testkit/*|rs/rust-toolchain.toml|wallet/zuuallet/package.json|wallet/zuuallet/package-lock.json|wallet/zuuallet/src/hooks/useWallet.ts|wallet/zuuallet/src/lib/mnemonic.ts|wallet/zuuallet/src/lib/sensitive-entry.ts|wallet/zuuallet/src/lib/sensitive-seed-session.ts|wallet/zuuallet/src/lib/sensitive-seed.ts|wallet/zuuallet/src/lib/tauri.ts|wallet/zuuallet/src/pages/CreateWallet.tsx|wallet/zuuallet/src/pages/RestoreWallet.tsx|wallet/zuuallet/src/pages/Settings.tsx|wallet/zuuallet/src/pages/Welcome.tsx|wallet/zuuallet/src/pages/sensitive-entry-routes.test.tsx|wallet/zuuallet/src/types/index.ts|rust-toolchain.toml|wallet/rust-toolchain.toml|wallet/deny.toml|docs/free2z/messaging/CLIENT-CONTRACT.md|docs/free2z/messaging/WIRE.md|scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|scripts/check-github-actions-pins.mjs|scripts/check-librustzcash-compat.mjs|scripts/check-rust-toolchain.sh|scripts/check-f2z-sdk-mobile.py|scripts/check-rust-fmt.sh|scripts/check-rust-deny.sh|scripts/check-rust-clippy.sh|scripts/check-tauri-plugin-permissions.mjs|scripts/check-zuuli-linux-image.mjs|scripts/check-zuuli-store-capture-image.mjs|scripts/check-zuuli-android-gate.mjs|z/zcash/librustzcash|.gitmodules|.github/containers/zuuli-linux/*|.github/containers/zuuli-store-capture/*|.github/workflows/e2e2z-release.yml|.github/workflows/free2z-release.yml|.github/workflows/zuuli.yml|.github/workflows/zuuli-linux-image.yml|.github/workflows/zuuli-store-capture-image.yml|.github/workflows/zuuli-packaging.yml|.github/workflows/zuuli-release.yml|.github/workflows/zuuli-store-audit.yml|.github/workflows/zuuli-store-publish.yml|.github/workflows/zuuli-testflight-bootstrap.yml|.github/workflows/zuuli-testflight-recovery.yml|.github/workflows/cache-cleanup.yml|.github/actions/zuuli-rust-cache/*|.github/scripts/RemoveDistrustedRoots.java|.github/scripts/test_java_trust.py|.github/scripts/java-trust-fixtures/*|docs/zuuli/build/ZUULI-LINUX-BUILD-IMAGE.md|docs/zuuli/build/ZUULI-STORE-CAPTURE-IMAGE.md)
                 zuuli=true
-                [[ "$frontend_only" == true ]] || rust=true
+                [[ "$rust_excused" == true ]] || rust=true
                 ;;
             esac
 
