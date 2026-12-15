@@ -1,4 +1,3 @@
-import base64
 import json
 import os
 import re
@@ -61,6 +60,9 @@ class _ThreadLocalSessionProxy:
 
     def delete(self, *args, **kwargs):
         return _session().delete(*args, **kwargs)
+
+    def patch(self, *args, **kwargs):
+        return _session().patch(*args, **kwargs)
 
 
 # Keep the established patch seam while routing real requests to thread-local
@@ -274,14 +276,18 @@ class ProviderResponse:
 
 
 # --------------------------------------------------------------------------- #
-# Credential modes
+# Credentials
 # --------------------------------------------------------------------------- #
-#: Cloudflare's account/app-scoped control plane (Bearer API token).
+# Cloudflare's account/app-scoped v4 control plane with a Bearer API token is
+# the only mode. The legacy Dyte-compatible v2 Basic mode (DYTE_ORG/DYTE_KEY at
+# api.realtime.cloudflare.com/v2) was retired in zuu#1275: its credentials
+# have been dead since 2026-11 and no live code may call it.
+#: The one credential mode; still logged as ``auth_mode`` (alerting contract).
 AUTH_MODE_V4 = 'v4'
-#: Legacy Dyte-compatible control plane (HTTP Basic org id + org API key).
-AUTH_MODE_V2 = 'v2'
-AUTH_MODES = (AUTH_MODE_V4, AUTH_MODE_V2)
-CONFIGURED_MODES = ('auto',) + AUTH_MODES
+AUTH_MODES = (AUTH_MODE_V4,)
+#: Accepted by ``rtk_check_credentials --mode`` for operator compatibility;
+#: both mean v4.
+CONFIGURED_MODES = ('auto', AUTH_MODE_V4)
 V4_API_ROOT = 'https://api.cloudflare.com/client/v4'
 
 #: ``jsonPayload.event`` of every failed provider request. An alerting
@@ -292,7 +298,6 @@ MODE_SELECTED_EVENT = 'rtk_api_mode_selected'
 
 _V4_ACCOUNT = re.compile(r'[a-fA-F0-9]{32}')
 _V4_APP = re.compile(r'[a-zA-Z0-9-]+')
-_V2_BASE = re.compile(r'https://[A-Za-z0-9.-]+(:[0-9]{1,5})?')
 _PATH = re.compile(r'[a-zA-Z0-9_/-]+')
 
 
@@ -311,62 +316,30 @@ def v4_settings_present():
                     getattr(settings, 'RTK_API_TOKEN', ''))
 
 
-def v2_settings_present():
-    return _present(getattr(settings, 'DYTE_ORG', ''),
-                    getattr(settings, 'DYTE_KEY', ''))
-
-
-def configured_mode():
-    """``RTK_API_MODE`` normalised; an unknown value degrades to ``auto``."""
-    value = str(getattr(settings, 'RTK_API_MODE', 'auto') or 'auto').strip().lower()
-    return value if value in CONFIGURED_MODES else 'auto'
-
-
-def resolve_auth_mode(mode=None, *, v4_present=None):
-    """The concrete mode (``v4``/``v2``) a client configured with ``mode`` uses.
-
-    ``auto`` selects v4 only when every v4 value is present, so deploying this
-    code with only the legacy DYTE_ORG/DYTE_KEY secret changes nothing, and
-    adding the three RTK_* v4 keys is the whole cut-over.
-    """
-    mode = configured_mode() if mode is None else str(mode).strip().lower()
-    if mode in AUTH_MODES:
-        return mode
-    if v4_present is None:
-        v4_present = v4_settings_present()
-    return AUTH_MODE_V4 if v4_present else AUTH_MODE_V2
-
-
 def mode_report():
-    """Secret-free description of the configured credential mode."""
-    raw = str(getattr(settings, 'RTK_API_MODE', 'auto') or 'auto').strip().lower()
-    auth_mode = resolve_auth_mode()
+    """Secret-free description of the configured credential."""
     v4 = v4_settings_present()
-    v2 = v2_settings_present()
     return {
-        'configured_mode': raw if raw in CONFIGURED_MODES else 'invalid',
-        'auth_mode': auth_mode,
+        'auth_mode': AUTH_MODE_V4,
         'v4_keys_present': v4,
-        'v2_keys_present': v2,
-        'keys_present': v4 if auth_mode == AUTH_MODE_V4 else v2,
+        'keys_present': v4,
     }
 
 
 def log_auth_mode(log=None):
     """Emit the one-line ``rtk_api_mode_selected`` record; return the report.
 
-    WARNING when the selected mode has no credentials or RTK_API_MODE is not
-    a recognised value, INFO otherwise. Never includes a credential value.
+    WARNING when the v4 credentials are incomplete, INFO otherwise. Never
+    includes a credential value.
     """
     log = log or logger
     report = mode_report()
-    healthy = report['keys_present'] and report['configured_mode'] != 'invalid'
+    healthy = report['keys_present']
     payload = {
         'severity': 'INFO' if healthy else 'WARNING',
         'message': (
-            f"RealtimeKit API mode {report['auth_mode']} "
-            f"(RTK_API_MODE={report['configured_mode']}, credentials "
-            f"{'present' if report['keys_present'] else 'MISSING'})"
+            f"RealtimeKit API mode {report['auth_mode']} (credentials "
+            f"{'present' if healthy else 'MISSING'})"
         ),
         'event': MODE_SELECTED_EVENT,
         **report,
@@ -385,7 +358,7 @@ def operation_for(method, path):
         if n == 1:
             return 'create_meeting' if method == 'POST' else 'list_meetings'
         if n == 2:
-            return 'get_meeting'
+            return 'update_meeting' if method == 'PATCH' else 'get_meeting'
         if parts[2] == 'active-session':
             if n == 3:
                 return 'active_session'
@@ -403,6 +376,8 @@ def operation_for(method, path):
         return 'update_recording' if method == 'PUT' else 'get_recording'
     if head == 'presets':
         return 'list_presets' if n == 1 else 'get_preset'
+    if head == 'sessions' and n == 4 and parts[2] == 'participants':
+        return 'get_session_participant'
     return 'other'
 
 
@@ -443,8 +418,10 @@ def _error_envelope(response):
     object, whether the provider said "no active session/recording", and a
     validated ``data.id``.
 
-    v2 answers ``{"success": false, "error": {"code": 401, ...}}``; the
-    Cloudflare v4 envelope is ``{"errors": [{"code": 10000, ...}]}``. Only an
+    The RealtimeKit v4 reference documents ``{"success": false, "error":
+    {"code": 404, "message": ...}}``; Cloudflare's API gateway answers its own
+    refusals (e.g. a bad token) with ``{"errors": [{"code": 10000, ...}]}``.
+    Both are read. Only an
     integer code, two booleans and a pattern-checked id are returned, so
     nothing provider-authored reaches a log.
     """
@@ -523,57 +500,37 @@ _STATUS_ERRORS = {401: ProviderAuthError, 403: ProviderAuthError,
 
 
 class DyteClient(object):
-    """RealtimeKit control-plane client, v4 Bearer or legacy v2 Basic.
+    """RealtimeKit v4 control-plane client (Cloudflare API, Bearer token).
 
-    With no arguments every value comes from settings and the mode from
-    ``RTK_API_MODE`` (see settings.py). Passing explicit v4 values
-    (``account_id``/``app_id``/``api_token``) implies v4; passing explicit v2
-    values (``org``/``key``/``base_url``) implies v2; ``mode`` overrides both.
-    The mode is fixed at construction.
+    Every provider call goes through ``request``: one URL builder, one
+    bounded (connect, read) timeout, validated envelopes and the typed
+    ``Provider*`` errors. With no arguments the account, app and token come
+    from ``RTK_ACCOUNT_ID``/``RTK_APP_ID``/``RTK_API_TOKEN``; a caller with a
+    separate app (the producer) passes its own.
     """
 
-    def __init__(self, *, transport=None, mode=None, account_id=None,
-                 app_id=None, api_token=None, org=None, key=None,
-                 base_url=None):
+    auth_mode = AUTH_MODE_V4
+
+    def __init__(self, *, transport=None, account_id=None, app_id=None,
+                 api_token=None):
         self.transport = transport or _SESSION
         self.account_id = settings.RTK_ACCOUNT_ID if account_id is None else account_id
         self.app_id = settings.RTK_APP_ID if app_id is None else app_id
         self.api_token = settings.RTK_API_TOKEN if api_token is None else api_token
-        self.org = settings.DYTE_ORG if org is None else org
-        self.key = settings.DYTE_KEY if key is None else key
-        self.base_url = settings.RTK_API_BASE_URL if base_url is None else base_url
-        if mode is None:
-            if any(v is not None for v in (account_id, app_id, api_token)):
-                mode = AUTH_MODE_V4
-            elif any(v is not None for v in (org, key, base_url)):
-                mode = AUTH_MODE_V2
-        self.auth_mode = resolve_auth_mode(mode, v4_present=_present(
-            self.account_id, self.app_id, self.api_token))
 
     def _endpoint(self, path):
         """(url, headers) for ``path``, or None when credentials are unusable."""
-        if self.auth_mode == AUTH_MODE_V4:
-            if (not isinstance(self.account_id, str)
-                    or not _V4_ACCOUNT.fullmatch(self.account_id)
-                    or not isinstance(self.app_id, str)
-                    or not _V4_APP.fullmatch(self.app_id)
-                    or not _present(self.api_token)
-                    or not _header_safe(self.api_token)):
-                return None
-            return (
-                f'{V4_API_ROOT}/accounts/{self.account_id}'
-                f'/realtime/kit/{self.app_id}/{path}',
-                {'Authorization': f'Bearer {self.api_token}',
-                 'Content-Type': 'application/json'},
-            )
-        base = self.base_url.rstrip('/') if isinstance(self.base_url, str) else ''
-        if (not _V2_BASE.fullmatch(base) or not _present(self.org, self.key)
-                or not _header_safe(self.org, self.key) or ':' in self.org):
+        if (not isinstance(self.account_id, str)
+                or not _V4_ACCOUNT.fullmatch(self.account_id)
+                or not isinstance(self.app_id, str)
+                or not _V4_APP.fullmatch(self.app_id)
+                or not _present(self.api_token)
+                or not _header_safe(self.api_token)):
             return None
-        basic = base64.b64encode(f'{self.org}:{self.key}'.encode()).decode('ascii')
         return (
-            f'{base}/v2/{path}',
-            {'Authorization': f'Basic {basic}',
+            f'{V4_API_ROOT}/accounts/{self.account_id}'
+            f'/realtime/kit/{self.app_id}/{path}',
+            {'Authorization': f'Bearer {self.api_token}',
              'Content-Type': 'application/json'},
         )
 

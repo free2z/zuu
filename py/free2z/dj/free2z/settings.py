@@ -2029,32 +2029,19 @@ SMOKE_TEST_ACCOUNT_USERNAME = os.environ.get("SMOKE_TEST_ACCOUNT_USERNAME", "")
 
 # Cloudflare RealtimeKit (ex-Dyte) control plane -- dj.apps.dyte.client.
 #
-# Two credential shapes are supported so a rollout is never blocked on which
-# one the Cloudflare dashboard hands out:
+# https://api.cloudflare.com/client/v4/accounts/{RTK_ACCOUNT_ID}/realtime/kit/
+# {RTK_APP_ID}/...  with  Authorization: Bearer {RTK_API_TOKEN} (a Cloudflare
+# API token with Realtime or Realtime Admin permission). RTK_APP_ID is the
+# RealtimeKit app id. The startup `rtk_api_mode_selected` log line reports
+# whether all three are present. Every value is server-only (k8s secret
+# `free2z`), never a Vite/public env. Values are stripped because a secret
+# created from a file often ends in a newline.
 #
-#   v4 -- https://api.cloudflare.com/client/v4/accounts/{RTK_ACCOUNT_ID}/
-#         realtime/kit/{RTK_APP_ID}/...  with  Authorization: Bearer
-#         {RTK_API_TOKEN} (a Cloudflare API token with Realtime or Realtime
-#         Admin permission). RTK_APP_ID is the RealtimeKit app id, which is
-#         the former Dyte organization id.
-#   v2 -- {RTK_API_BASE_URL}/v2/...  with HTTP Basic DYTE_ORG:DYTE_KEY (the
-#         legacy Dyte org API key).
-#
-# RTK_API_MODE picks one: "auto" (default) uses v4 when all three RTK_* v4
-# values are set and v2 otherwise; "v4"/"v2" force that mode and fail closed
-# when its credentials are missing. Anything else is treated as "auto" and
-# reported by the startup `rtk_api_mode_selected` log line. Every value is
-# server-only (k8s secret `free2z`), never a Vite/public env. Values are
-# stripped because a secret created from a file often ends in a newline.
-RTK_API_MODE = os.environ.get("RTK_API_MODE", "auto").strip().lower() or "auto"
+# The legacy Dyte-compatible v2 Basic mode (DYTE_ORG/DYTE_KEY, RTK_API_MODE,
+# RTK_API_BASE_URL) was retired in zuu#1275; those variables are ignored.
 RTK_ACCOUNT_ID = os.environ.get("RTK_ACCOUNT_ID", "").strip()
 RTK_APP_ID = os.environ.get("RTK_APP_ID", "").strip()
 RTK_API_TOKEN = os.environ.get("RTK_API_TOKEN", "").strip()
-DYTE_KEY = os.environ.get("DYTE_KEY", "").strip()
-DYTE_ORG = os.environ.get("DYTE_ORG", "").strip()
-# Legacy v2 REST host. Same endpoints, schemas and Basic auth as api.dyte.io.
-RTK_API_BASE_URL = os.environ.get(
-    "RTK_API_BASE_URL", "https://api.realtime.cloudflare.com").strip()
 
 # Register the consumer on every worker before a later deployment enables
 # producers. Obligations stay in CreatorMeeting.host_evictions while disabled.
@@ -3424,7 +3411,7 @@ if os.getenv('ENABLE_DEBUG_TOOLBAR', False):
 MCP_AI_ENABLED = _boolean_env("MCP_AI_ENABLED", False)
 
 # Versioned producer API uses Cloudflare's current, documented REST surface.
-# Empty by default; compatibility viewer and producer app identities must agree.
+# Empty by default; the viewer app (RTK_APP_ID) and producer app must agree.
 RTK_PRODUCER_ACCOUNT_ID = os.environ.get('RTK_PRODUCER_ACCOUNT_ID', '')
 RTK_PRODUCER_APP_ID = os.environ.get('RTK_PRODUCER_APP_ID', '')
 RTK_PRODUCER_API_TOKEN = os.environ.get('RTK_PRODUCER_API_TOKEN', '')
