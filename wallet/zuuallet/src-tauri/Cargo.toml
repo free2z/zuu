@@ -62,3 +62,12 @@ opt-level = 3
 # binaries at the cost of slower link times.
 lto = "thin"
 codegen-units = 1
+
+[patch.crates-io]
+# Registered minreq source bridge (docs/DEPENDENCIES.md). minreq 3.0.0 parses
+# an explicit URL port as u32 and truncates it to u16 when it connects, so
+# `:65616` reaches port 80 instead of failing. The fork is upstream `master`
+# plus a bounds check that rejects out-of-range URL and proxy ports; nothing
+# else in the parameter-download path changes. Retire it when a crates.io
+# minreq release rejects those ports itself.
+minreq = { git = "https://github.com/free2z/minreq", rev = "d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09" }

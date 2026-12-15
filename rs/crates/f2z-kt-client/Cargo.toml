@@ -35,7 +35,7 @@ verifier = ["f2z-kt-core/verifier"]
 # The blocking `ureq` transport. Native only — see `transport::HttpTransport`
 # for why the trait is synchronous and why a browser supplies its own
 # implementation rather than getting one from here.
-http = ["dep:ureq", "verifier"]
+http = ["dep:ureq", "dep:rustls", "verifier"]
 
 [dependencies]
 # `default-features = false` is load-bearing: `f2z-kt-core`'s default set
@@ -55,6 +55,8 @@ f2z-codec = { workspace = true }
 # a poll loop — and `rustls` rather than a system TLS library so a packaged
 # client carries no shared object it did not build.
 ureq = { workspace = true, optional = true }
+# Selects ring as ureq's crypto provider; see `ureq` in rs/Cargo.toml.
+rustls = { workspace = true, optional = true }
 
 [dev-dependencies]
 # ---------------------------------------------------------------------------

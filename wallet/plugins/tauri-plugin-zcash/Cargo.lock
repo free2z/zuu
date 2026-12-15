@@ -3064,8 +3064,7 @@ dependencies = [
 [[package]]
 name = "minreq"
 version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "659579df697b372ef9e36f02fcbb41f6d6f157dcec7db9c9618fa0f23cf0fc20"
+source = "git+https://github.com/free2z/minreq?rev=d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09#d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09"
 dependencies = [
  "rustls",
  "rustls-webpki",
@@ -5501,6 +5500,7 @@ dependencies = [
  "chacha20poly1305 0.10.1",
  "keyring",
  "libc",
+ "minreq",
  "nonempty",
  "rand 0.10.3",
  "ripemd 0.1.3",

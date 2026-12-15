@@ -137,6 +137,31 @@ A release version alone is a review trigger, not proof that these fixes shipped.
 
 ---
 
+## 2b. `[patch.crates-io] minreq` → `free2z/minreq`
+
+| | |
+|---|---|
+| **Kind** | Reviewed `[patch.crates-io]` source bridge |
+| **Points at** | `https://github.com/free2z/minreq`, commit `d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09` |
+| **Patch sites** | `wallet/plugins/tauri-plugin-zcash/Cargo.toml`, `wallet/zuuallet/src-tauri/Cargo.toml`, `wallet/zuuli/src-tauri/Cargo.toml` — the three roots that resolve `zcash_proofs`'s parameter downloader |
+| **Upstream** | `neonmoe/minreq`, `master` |
+| **Delta** | Upstream `master` (two unreleased upstream commits after 3.0.0) plus a bounds check: explicit URL and proxy ports must be decimal and at most 65535, and are carried as `u16`, so an out-of-range port is an `InvalidInput` error instead of being truncated. |
+| **Exit condition** | crates.io publishes minreq 3.0.1 or later that rejects those ports itself. The upstream proposal, neonmoe/minreq#131, was closed unmerged; the weekly check watches for the release instead. |
+
+Registry minreq 3.0.0 parses an explicit port as `u32` and casts it to `u16`
+when it opens the socket, so a URL naming port `p + 65536` connects to port
+`p`. The parameter downloader's own URLs are fixed, but minreq follows
+redirects, so a redirect can supply such a URL. The fork rejects it before any
+connection. `wallet/plugins/tauri-plugin-zcash/tests/minreq_port_bounds.rs`
+fails if the shipping graph resolves a truncating minreq again. With the proxy
+feature (not enabled here) a malformed `*_proxy` environment value now fails
+the request with `BadProxy` instead of being silently ignored.
+
+All three patch sites carry the same revision; retire them together. This row
+was verified on 2026-12-14.
+
+---
+
 ## 3. Deliberate version holds that look stale but are not
 
 Every row was re-read on 2026-11-14 when the librustzcash bridge moved to

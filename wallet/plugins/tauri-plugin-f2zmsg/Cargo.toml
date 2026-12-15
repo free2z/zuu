@@ -42,7 +42,11 @@ tauri-build = "2"
 blake2 = { version = "0.10", default-features = false }
 
 [dependencies]
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Only for `PrivacyResolver`'s `Resolver` impl. The agent, its TLS stack and
+# its crypto provider all belong to `f2z-kt-client`'s `HttpTransport`; naming
+# `rustls` here would, since ureq 3.6, add aws-lc-rs as a second rustls
+# provider. 3.6 is the floor for its total-deadline fixes; see `rs/Cargo.toml`.
+ureq = { version = "3.6", default-features = false }
 zuuli-transport = { path = "../../zuuli-transport" }
 tauri = "2"
 serde = { version = "1", features = ["derive"] }

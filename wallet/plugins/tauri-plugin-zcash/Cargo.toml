@@ -106,6 +106,10 @@ zcash_client_sqlite = { path = "../../../z/zcash/librustzcash/zcash_client_sqlit
 transparent = { package = "zcash_transparent", path = "../../../z/zcash/librustzcash/zcash_transparent", features = ["transparent-inputs"] }
 # The ZIP 219 send tests name a LocalNetwork that activates NU8.
 zcash_protocol = { path = "../../../z/zcash/librustzcash/components/zcash_protocol", features = ["local-consensus"] }
+# The parameter downloader's HTTP client, named directly so
+# `tests/minreq_port_bounds.rs` exercises the exact source `[patch.crates-io]`
+# selects below. Already in this lock through `zcash_proofs`; no new crate.
+minreq = { version = "3", default-features = false }
 
 [[test]]
 name = "send_production_routes"
@@ -147,3 +151,12 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[patch.crates-io]
+# Registered minreq source bridge (docs/DEPENDENCIES.md). minreq 3.0.0 parses
+# an explicit URL port as u32 and truncates it to u16 when it connects, so
+# `:65616` reaches port 80 instead of failing. The fork is upstream `master`
+# plus a bounds check that rejects out-of-range URL and proxy ports; nothing
+# else in the parameter-download path changes. Retire it when a crates.io
+# minreq release rejects those ports itself.
+minreq = { git = "https://github.com/free2z/minreq", rev = "d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09" }

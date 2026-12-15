@@ -97,7 +97,15 @@ const OPENMLS_BRIDGE_MANIFESTS = [
   "wallet/plugins/tauri-plugin-f2zmsg/Cargo.toml",
   "wallet/zuuli/src-tauri/Cargo.toml",
 ];
-const PATCHABLE_MANIFESTS = [...OPENMLS_BRIDGE_MANIFESTS];
+/// The three roots that resolve `zcash_proofs`'s parameter downloader, and so
+/// minreq. Each must select the same reviewed minreq source; see section 2b.
+const MINREQ_BRIDGE_MANIFESTS = [
+  "wallet/plugins/tauri-plugin-zcash/Cargo.toml",
+  "wallet/zuuallet/src-tauri/Cargo.toml",
+  "wallet/zuuli/src-tauri/Cargo.toml",
+];
+const MINREQ_BRIDGE_REV = "d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09";
+const PATCHABLE_MANIFESTS = [...new Set([...OPENMLS_BRIDGE_MANIFESTS, ...MINREQ_BRIDGE_MANIFESTS])];
 
 /// GitHub owners whose repositories are *ours*. A `.gitmodules` `url` under one
 /// of these is by definition a fork we are carrying, and must be registered.
@@ -140,6 +148,24 @@ const TRACKED = [
       registerTokens: [manifest, id, "https://github.com/free2z/openmls", "6850ccec24f7395af8c0ac52dea0f1c170d039d1", "0.4.1", "openmls/openmls#2266"],
     })),
   ),
+  // minreq 3.0.0 truncates out-of-range URL ports to u16 when it connects.
+  // The fork is upstream `master` plus a bounds check; upstream closed the
+  // proposal (neonmoe/minreq#131) unmerged, so the exit is a registry release
+  // that rejects those ports itself.
+  ...MINREQ_BRIDGE_MANIFESTS.map((manifest) => ({
+    id: "minreq",
+    kind: "patch",
+    manifest,
+    forkUrl: "https://github.com/free2z/minreq",
+    forkRev: MINREQ_BRIDGE_REV,
+    upstreamRepo: "neonmoe/minreq",
+    upstreamBranch: "master",
+    driftLimit: DEFAULT_DRIFT_LIMIT,
+    exitCrate: { name: "minreq", stableAtLeast: "3.0.1" },
+    exitInstructions: "Verify the published minreq rejects URL and proxy ports above 65535 instead of truncating them "
+      + "(wallet/plugins/tauri-plugin-zcash/tests/minreq_port_bounds.rs), then remove all three source pins together.",
+    registerTokens: [manifest, "https://github.com/free2z/minreq", MINREQ_BRIDGE_REV, "neonmoe/minreq#131", "3.0.1"],
+  })),
   {
     id: "z/openmls/openmls",
     kind: "submodule",
@@ -1477,8 +1503,8 @@ function runSelfTest() {
     [
       "a patch section appears in a manifest that is not a registered patch site",
       withManifest(
-        "wallet/zuuallet/src-tauri/Cargo.toml",
-        `${baseline.manifests["wallet/zuuallet/src-tauri/Cargo.toml"]}\n[patch.crates-io]\nfoo = { git = "https://github.com/free2z/foo", rev = "deadbeef" }\n`,
+        "wallet/zuuli-transport/Cargo.toml",
+        `${baseline.manifests["wallet/zuuli-transport/Cargo.toml"]}\n[patch.crates-io]\nfoo = { git = "https://github.com/free2z/foo", rev = "deadbeef" }\n`,
       ),
       "is not a registered patch site",
     ],
@@ -1719,6 +1745,21 @@ function runSelfTest() {
       `${lock} loses the upstream-held AEAD copy`,
       editSource(lock, 'name = "chacha20poly1305"\nversion = "0.10.1"', 'name = "chacha20poly1305"\nversion = "0.99.0"'),
       `${lock} carries chacha20poly1305`,
+    ]);
+  }
+
+  for (const manifest of MINREQ_BRIDGE_MANIFESTS) {
+    const text = baseline.manifests[manifest];
+    const line = text.split("\n").find((value) => value.startsWith("minreq = { git"));
+    if (!line) throw new Error(`self-test lacks actual bridge ${manifest}#minreq`);
+    cases.push([
+      `${manifest}#minreq changes the reviewed revision`,
+      withManifest(manifest, text.replace(line, line.replace(MINREQ_BRIDGE_REV, "0".repeat(40)))),
+      `${manifest}#minreq: registered rev`,
+    ], [
+      `${manifest}#minreq drops the registered bridge`,
+      withManifest(manifest, text.replace(line, "")),
+      `${manifest}#minreq: registered as a patch but absent`,
     ]);
   }
 
