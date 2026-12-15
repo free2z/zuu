@@ -82,8 +82,9 @@ def advance_recovery(wallet_db) -> bool:
 
     Returns ``False`` when the traversal stopped at its row budget with its
     checkpoint committed: that is progress, resumed by the next cycle, not a
-    failure. Every other recovery error (deadline, command failure, schema,
-    state) still propagates and fails the preflight closed.
+    failure. Every other recovery error (deadline, fast-lane command failure,
+    schema, state) still propagates and fails the preflight closed; slow-lane
+    command failures are recorded per txid inside the pass (wallet_recovery).
 
     Only the per-cycle preflight (``main``) may call this. Credit admission
     (``verify_wallet``) never advances or restarts the traversal: when it did,
@@ -135,6 +136,14 @@ def incomplete_received_transactions(wallet_db: str) -> int:
             for table in sorted(pools):
                 cursor = None
                 while True:
+                    # Explicit whole-audit bound between pages, independent
+                    # of the SQLite progress callback (which only fires after
+                    # N opcodes and so cannot see an already-expired audit
+                    # before a cheap page runs). Same exception type as an
+                    # interrupted statement, so callers fail closed alike.
+                    if time.monotonic() >= audit_deadline:
+                        raise sqlite3.OperationalError(
+                            "wallet hydration audit exceeded AUDIT_SECONDS")
                     renew(page_deadline())
                     # Table names are selected exclusively from the fixed
                     # allowlist. Include all wallet accounts and spent notes:

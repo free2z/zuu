@@ -1741,6 +1741,19 @@
         "takeOver": "Transmitir desde aquí",
         "takeBack": "Recuperarla aquí",
         "takingOver": "Cambiando de pestaña…"
+      },
+      "usage": {
+        "label": "2Z usados por esta transmisión",
+        "hint": "Liquidado hasta ahora en esta transmisión. Cada sesión de espectador se cobra cuando termina, así que es parcial hasta que la transmisión acabe.",
+        "title": "Usado",
+        "amount": "{amount} 2Z",
+        "unavailable": "Aún no disponible",
+        "failed": "No se pudo cargar",
+        "loading": "Cargando…",
+        "stale": "Parcial · última actualización {time} · error al actualizar",
+        "partial": "Parcial · actualizado {time}",
+        "rateNow": "Tarifa: unos {rate} 2Z/min ahora (1 2Z cada 2 min por espectador)",
+        "rate": "Tarifa: 1 2Z cada 2 min por espectador"
       }
     },
     "kyc": {

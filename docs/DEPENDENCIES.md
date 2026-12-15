@@ -39,9 +39,9 @@ Every row in §3 now names the file that verifies it and every number in it is a
 | | |
 |---|---|
 | **Kind** | Reviewed submodule source bridge |
-| **Points at** | `https://github.com/free2z/librustzcash`, branch `f2z/parameter-download-tls-nu7`, commit `60e8e5a4406e89e813e2ef8bfdbb41a877c4605e` |
+| **Points at** | `https://github.com/free2z/librustzcash`, branch `f2z/parameter-download-tls-nu8`, commit `bc3105033ed6e2edb905b02dc49b64efa3372cb5` |
 | **Upstream** | `zcash/librustzcash`, `main` |
-| **Base** | Upstream `main` at `70310fe87b` (2026-12-03), which carries mainnet NU6.2, NU6.3, NU7 and NU8 activation heights with no `zcash_unstable` cfg |
+| **Base** | Upstream `main` at `50a7db4472` (2026-12-14), the same revision `rs/zcash-payment-hooks` pins. It carries the Mainnet NU8 activation height (3,685,000, branch `0x42E13092`, set in `e9a721412`), ZIP 248 v7 transactions, ZIP 317 Revision 3 fees and the ZIP 219 Sapling deposit rule, with no `zcash_unstable` cfg |
 | **Delta** | One commit: move proving-parameter downloads to minreq 3 on the maintained rustls 0.23 line and adapt the lazy response reader, with loopback tests. |
 | **Exit condition** | Upstream ships a maintained parameter-download TLS client. Verify all incident chains and shipping wallet builds before returning to upstream. |
 | **Security tracking** | `free2z/zuu#1235` |
@@ -56,7 +56,12 @@ secp256k1 0.33 and the released `bip32 0.6` (`c1d750af45`), so
 zcash/librustzcash#3010 no longer carries anything this bridge needs. The
 upstream minreq proposal was discussed in issue #2334, which closed without the
 port. No upstream PR for the port is claimed. This row was verified on
-2026-12-05.
+2026-12-14.
+
+The previous pin `60e8e5a440` stays reachable on the fork's
+`f2z/parameter-download-tls-nu7` branch. Its base `70310fe87b` had no Mainnet
+NU8 height, so wallets built from it sign with the NU7 branch ID after
+3,685,000 and cannot parse v7 transactions (free2z/zuu#1759).
 
 The previous pin `473543ce22` stays reachable on the fork's
 `fix/parameter-download-tls-trust` branch; it lacked mainnet NU7, so wallets

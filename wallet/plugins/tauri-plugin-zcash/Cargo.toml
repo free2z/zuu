@@ -104,6 +104,8 @@ tauri = { version = "2", features = ["test"] }
 zcash_client_backend = { path = "../../../z/zcash/librustzcash/zcash_client_backend", features = ["test-dependencies"] }
 zcash_client_sqlite = { path = "../../../z/zcash/librustzcash/zcash_client_sqlite", features = ["test-dependencies"] }
 transparent = { package = "zcash_transparent", path = "../../../z/zcash/librustzcash/zcash_transparent", features = ["transparent-inputs"] }
+# The ZIP 219 send tests name a LocalNetwork that activates NU8.
+zcash_protocol = { path = "../../../z/zcash/librustzcash/components/zcash_protocol", features = ["local-consensus"] }
 
 [[test]]
 name = "send_production_routes"

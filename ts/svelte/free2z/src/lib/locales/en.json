@@ -1741,6 +1741,19 @@
         "takeOver": "Take over here",
         "takeBack": "Take it back here",
         "takingOver": "Taking over…"
+      },
+      "usage": {
+        "label": "2Z used by this broadcast",
+        "hint": "Settled so far for this broadcast. Each viewer session is charged when it ends, so this is partial until the broadcast is over.",
+        "title": "Used",
+        "amount": "{amount} 2Z",
+        "unavailable": "Not available yet",
+        "failed": "Could not load",
+        "loading": "Loading…",
+        "stale": "Partial · last updated {time} · refresh failed",
+        "partial": "Partial · updated {time}",
+        "rateNow": "Rate: about {rate} 2Z/min now (1 2Z per 2 min per viewer)",
+        "rate": "Rate: 1 2Z per 2 min per viewer"
       }
     },
     "kyc": {
