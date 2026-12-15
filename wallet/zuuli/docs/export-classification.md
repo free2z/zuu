@@ -134,7 +134,7 @@ but not reachable from the WebView today.
 | `ring` | 0.17.14 | `rustls` | rustls's default crypto provider |
 | `rustls-webpki` | 0.101.7, 0.103.13 | `rustls` | X.509 path validation |
 | `rustls-platform-verifier` | 0.7.0 | `tauri-plugin-zcash`, `ureq` | Delegates certificate trust to the **OS** trust store |
-| `webpki-roots` | 0.25.4, 0.26.11, 1.0.9 | `minreq`, `tokio-tungstenite`, `reqwest` | **Bundled** Mozilla root store on those paths |
+| `webpki-roots` | 0.25.4, 0.26.11, 1.0.12 | `minreq`, `tokio-tungstenite`, `reqwest` | **Bundled** Mozilla root store on those paths |
 | `tokio-rustls`, `hyper-rustls`, `tokio-tungstenite` | — | — | TLS/WebSocket glue |
 
 **Purpose:** transport confidentiality to lightwalletd, to the free2z API, to
