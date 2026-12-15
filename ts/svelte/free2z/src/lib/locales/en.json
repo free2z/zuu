@@ -2362,7 +2362,11 @@
       "choose": "Choose a shared screen",
       "you": "You",
       "subscribeError": "A shared screen is available, but this device could not subscribe to its video.",
-      "unsubscribeError": "A screen share ended, but its video subscription could not be released."
+      "unsubscribeError": "A screen share ended, but its video subscription could not be released.",
+      "overflow": "Showing {visible} of {total} shared screens. Choose a name to switch screens.",
+      "unsupported": "This browser cannot share a screen. You can still watch shared screens here.",
+      "limitReached": "This room allows {max} shared screens at once, and all are in use. You can share when someone stops.",
+      "dismiss": "Dismiss"
     },
     "backToProfile": "Back to Profile",
     "isLive": "{name} is live",

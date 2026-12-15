@@ -44,3 +44,62 @@ export function diffScreenShareSubscriptions(
     unsubscribe: [...subscribed].filter((id) => !active.has(id)),
   };
 }
+
+/**
+ * Shares that get a grid tile. The grid holds `limit` tiles; every share stays
+ * selectable, and choosing one that is past the limit swaps it into the last
+ * tile so a fifth (or later) publisher is never unreachable.
+ */
+export function pickVisibleScreenShares<T extends ScreenShareItem>(
+  items: T[],
+  selectedId: string,
+  limit = 4,
+): T[] {
+  const visible = limitScreenShares(items, limit);
+  if (!selectedId || visible.some((item) => item.id === selectedId))
+    return visible;
+  const selected = items.find((item) => item.id === selectedId);
+  if (!selected || limit < 1) return visible;
+  return [...visible.slice(0, limit - 1), selected];
+}
+
+export type ScreenShareNotice =
+  | { kind: "overflow"; visible: number; total: number }
+  | { kind: "unsupported" }
+  | { kind: "limitReached"; max: number };
+
+/** What the local participant should be told about sharing limits. */
+export function screenShareNotices(input: {
+  total: number;
+  visible: number;
+  /** The preset allows this participant to publish a screen share. */
+  canShare: boolean;
+  /** The browser exposes navigator.mediaDevices.getDisplayMedia. */
+  deviceCanShare: boolean;
+  selfSharing: boolean;
+  /** RealtimeKit preset maxScreenShareCount; zero or negative means no limit. */
+  maxShares: number;
+}): ScreenShareNotice[] {
+  const notices: ScreenShareNotice[] = [];
+  if (input.total > input.visible)
+    notices.push({
+      kind: "overflow",
+      visible: input.visible,
+      total: input.total,
+    });
+  if (input.canShare && !input.selfSharing) {
+    if (!input.deviceCanShare) notices.push({ kind: "unsupported" });
+    else if (input.maxShares > 0 && input.total >= input.maxShares)
+      notices.push({ kind: "limitReached", max: input.maxShares });
+  }
+  return notices;
+}
+
+/** Mirrors the check RealtimeKit's own screen-share toggle uses to hide itself. */
+export function deviceCanScreenShare(
+  nav: { mediaDevices?: object } | undefined = typeof navigator === "undefined"
+    ? undefined
+    : navigator,
+): boolean {
+  return Boolean(nav?.mediaDevices && "getDisplayMedia" in nav.mediaDevices);
+}

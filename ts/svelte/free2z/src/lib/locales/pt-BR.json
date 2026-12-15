@@ -2362,7 +2362,11 @@
       "choose": "Escolha uma tela compartilhada",
       "you": "Você",
       "subscribeError": "Há uma tela compartilhada, mas este dispositivo não conseguiu receber o vídeo.",
-      "unsubscribeError": "O compartilhamento de tela terminou, mas não foi possível encerrar a assinatura do vídeo."
+      "unsubscribeError": "O compartilhamento de tela terminou, mas não foi possível encerrar a assinatura do vídeo.",
+      "overflow": "Mostrando {visible} de {total} telas compartilhadas. Escolha um nome para trocar de tela.",
+      "unsupported": "Este navegador não consegue compartilhar a tela. Você ainda pode assistir às telas compartilhadas aqui.",
+      "limitReached": "Esta sala permite {max} telas compartilhadas ao mesmo tempo, e todas estão em uso. Você poderá compartilhar quando alguém parar.",
+      "dismiss": "Dispensar"
     },
     "backToProfile": "Voltar ao perfil",
     "isLive": "{name} está ao vivo",
