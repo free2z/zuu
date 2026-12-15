@@ -343,7 +343,7 @@ const RUST_ROOT_CONTRACTS = [
 // Both wallet clippy jobs lint all of them into one shared CARGO_TARGET_DIR and
 // must list every one in their rust-cache `workspaces`, so each manifest and
 // lockfile reaches the cache key and each workspace's registry crates survive
-// cleanup (#2915). walletClippyCacheCoverageFailures holds the list to the
+// cleanup. walletClippyCacheCoverageFailures holds the list to the
 // tree, so a new workspace cannot silently land outside the cache plan.
 const CURRENT_WALLET_CLIPPY_WORKSPACES = [
   "wallet/e2e2z/src-tauri",
@@ -365,7 +365,7 @@ const CURRENT_WALLET_CLIPPY_WORKSPACES = [
 const WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES = [
   '          cache-targets: "false"',
   "          cache-directories: ${{ github.workspace }}/target",
-  "          save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/wallet-clippy-cache-coverage' }}",
+  "          save-if: ${{ github.ref == 'refs/heads/main' }}",
 ];
 const WALLET_CLIPPY_CACHE_JOBS = ["rust_clippy", "rust_native_clippy"];
 const REQUIRED_NATIVE_CLIPPY_JOB_LINES = [
@@ -3269,7 +3269,8 @@ function discoverWalletClippyWorkspaces(repoRoot) {
 // Both wallet clippy jobs must list exactly the discovered workspaces in their
 // rust-cache `workspaces` block and cache the shared target as reviewed. A
 // workspace missing here would be linted but leave its lockfile out of the key
-// and its registry crates to cleanup — the coverage gap of #2915.
+// and its registry crates to cleanup — the gap that left four heavy
+// workspaces rebuilding on every run, even on an exact cache hit.
 function walletClippyCacheCoverageFailures(
   relativeFile,
   lines,
@@ -6212,7 +6213,7 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job zuuallet_schema environment differs from its exact reviewed allowlist",
       // Anchored on the schema job's own `defaults` block: the clippy jobs
-      // carry the same CARGO_TARGET_DIR entry (#2915) earlier in the file.
+      // carry the same CARGO_TARGET_DIR entry earlier in the file.
       source: source.replace(
         "        shell: bash\n    env:\n      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n",
         "        shell: bash\n",

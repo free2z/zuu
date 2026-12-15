@@ -40,7 +40,7 @@
 #   scripts/check-rust-clippy.sh --report-target <cache-hit>
 #
 # CI lints every wallet workspace into one shared CARGO_TARGET_DIR and caches
-# that directory whole (#2915). --prune-target drops per-unit artifacts that no
+# that directory whole. --prune-target drops per-unit artifacts that no
 # build has written for PRUNE_AFTER_DAYS; CI runs it only before main refreshes
 # its cache from an older entry, so superseded dependency versions do not pile
 # up until the next toolchain bump. --report-target prints the restore result,

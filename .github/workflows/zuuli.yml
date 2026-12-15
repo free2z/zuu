@@ -718,7 +718,7 @@ jobs:
         shell: bash
     # One target directory for all eleven workspaces: their dependency graphs
     # overlap heavily, and Cargo's per-unit metadata hash keeps differing
-    # features, profiles and lockfile versions apart inside it (#2915).
+    # features, profiles and lockfile versions apart inside it.
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -777,7 +777,7 @@ jobs:
       # lockfile are in the key and its registry crates survive cleanup;
       # scripts/check-github-actions-pins.mjs fails when a wallet workspace is
       # missing here. The artifacts themselves live in the one shared
-      # CARGO_TARGET_DIR (see the job env and #2915), cached as a plain
+      # CARGO_TARGET_DIR (see the job env), cached as a plain
       # directory because rust-cache's per-workspace target cleanup would
       # delete every other workspace's dependencies from a shared directory.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -798,7 +798,7 @@ jobs:
           key: zuuli-clippy-shared-target
           cache-targets: "false"
           cache-directories: ${{ github.workspace }}/target
-          save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/wallet-clippy-cache-coverage' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Drop week-old artifacts before refreshing the main cache
         if: github.ref == 'refs/heads/main' && steps.clippy_cache.outputs.cache-hit != 'true'
@@ -873,7 +873,7 @@ jobs:
           toolchain: ${{ steps.rust_toolchain.outputs.version }}
           components: clippy
 
-      # Same shared-target cache plan as rust_clippy above (#2915).
+      # Same shared-target cache plan as rust_clippy above.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         id: clippy_cache
         with:
@@ -892,7 +892,7 @@ jobs:
           key: zuuli-native-clippy-shared-target-${{ matrix.target_os }}
           cache-targets: "false"
           cache-directories: ${{ github.workspace }}/target
-          save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/wallet-clippy-cache-coverage' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Prove native target selection and -D warnings
         shell: bash
