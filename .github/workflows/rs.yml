@@ -43,7 +43,9 @@ jobs:
   changes:
     name: rs / changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Already ~4 of the old 5 minutes of policy checks; a timeout fails the
+    # gate closed, so the headroom only prevents spurious red.
+    timeout-minutes: 10
     outputs:
       rs: ${{ steps.filter.outputs.rs }}
       payment_hooks: ${{ steps.filter.outputs.payment_hooks }}

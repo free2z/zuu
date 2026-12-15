@@ -34,7 +34,10 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # The policy checks here run on every event before any skip is trusted and
+    # already took ~4.5 of the old 5 minutes; a timeout is a cancelled
+    # `changes`, which fails `gate` closed, so headroom costs nothing.
+    timeout-minutes: 10
     outputs:
       zuuli: ${{ steps.filter.outputs.zuuli }}
       rust: ${{ steps.filter.outputs.rust }}
@@ -204,9 +207,11 @@ jobs:
             #
             # It is scoped to those three application prefixes and so cannot
             # reach the markdown that genuinely gates behaviour:
-            # docs/free2z/messaging/CLIENT-CONTRACT.md, docs/free2z/messaging/WIRE.md and
-            # docs/zuuli/build/ZUULI-LINUX-BUILD-IMAGE.md all live outside them and still
-            # select the full gate. It also runs only per-file, so it cannot
+            # docs/free2z/messaging/CLIENT-CONTRACT.md and docs/free2z/messaging/WIRE.md
+            # live outside them and still select the full gate (the two
+            # docs/zuuli/build/*-IMAGE.md files select `zuuli`, but only their
+            # policy checkers read them, so the CI-policy carve-out below keeps
+            # them off the native matrix). It also runs only per-file, so it cannot
             # affect the fail-open paths above, and a commit that touches prose
             # *and* source still selects the full gate on the source file.
             if [[ "$file" == wallet/zuuli/*.md ||
