@@ -34,7 +34,10 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # The policy checks here run on every event before any skip is trusted and
+    # already took ~4.5 of the old 5 minutes; a timeout is a cancelled
+    # `changes`, which fails `gate` closed, so headroom costs nothing.
+    timeout-minutes: 10
     outputs:
       zuuli: ${{ steps.filter.outputs.zuuli }}
       rust: ${{ steps.filter.outputs.rust }}

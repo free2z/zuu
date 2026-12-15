@@ -6175,8 +6175,8 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job changes defaults.run.working-directory differs from its exact reviewed value",
       source: source.replace(
-        "    timeout-minutes: 5\n    outputs:\n",
-        "    timeout-minutes: 5\n    defaults:\n      run:\n        working-directory: bypass\n    outputs:\n",
+        "    timeout-minutes: 10\n    outputs:\n",
+        "    timeout-minutes: 10\n    defaults:\n      run:\n        working-directory: bypass\n    outputs:\n",
       ),
     },
     {
