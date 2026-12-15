@@ -3976,6 +3976,55 @@ export interface PaginatedzPageListList {
   draft_count?: number;
 }
 
+/**
+ * * `invalid_request` - invalid_request
+ * * `invalid_credentials` - invalid_credentials
+ * * `otp_required` - otp_required
+ * * `invalid_otp` - invalid_otp
+ * * `otp_attempts_exhausted` - otp_attempts_exhausted
+ * * `account_inactive` - account_inactive
+ * * `temporarily_unavailable` - temporarily_unavailable
+ */
+export type PasswordTokenErrorCodeEnum = typeof PasswordTokenErrorCodeEnum[keyof typeof PasswordTokenErrorCodeEnum];
+
+
+export const PasswordTokenErrorCodeEnum = {
+  invalid_request: 'invalid_request',
+  invalid_credentials: 'invalid_credentials',
+  otp_required: 'otp_required',
+  invalid_otp: 'invalid_otp',
+  otp_attempts_exhausted: 'otp_attempts_exhausted',
+  account_inactive: 'account_inactive',
+  temporarily_unavailable: 'temporarily_unavailable',
+} as const;
+
+export interface PasswordTokenError {
+  code: PasswordTokenErrorCodeEnum;
+  detail: string;
+}
+
+/**
+ * Request body of ``POST /api/token/password/``.
+ */
+export interface PasswordTokenLogin {
+  /** @maxLength 150 */
+  username: string;
+  /** @maxLength 4096 */
+  password: string;
+  /**
+     * The current six-digit TOTP code. Required only for an account with two-factor authentication enabled; send it after a 401 whose `code` is `otp_required`.
+     * @maxLength 10
+     */
+  otp_token?: string;
+}
+
+export interface PasswordTokenResponse {
+  token: string;
+  /** @nullable */
+  expiry: string | null;
+  username: string;
+}
+
 export interface PatchedAIPersonality {
   readonly id?: string;
   readonly creator?: string;

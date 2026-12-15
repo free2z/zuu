@@ -3,12 +3,12 @@
   "granularity": "source-file",
   "census": {
     "classic-react-source": 267,
-    "django-python": 993,
+    "django-python": 996,
     "django-template": 20,
     "non-inventory-asset": 125,
     "public-documentation": 53,
     "svelte-route-source": 96,
-    "svelte-source": 549,
+    "svelte-source": 551,
     "tests-or-migrations": 547
   },
   "rows": [
@@ -2655,7 +2655,7 @@
       "path": "py/free2z/dj/apps/economy/captured_notes.py",
       "subsystem": "economy",
       "kind": "django-python",
-      "sha256": "0471a550289ba1b7e2cfb8cd3cb7569543f6a1bae298a12ff3c1b875e149284d",
+      "sha256": "ea533e1921c569cb55a97b9a117265a48c15f82d136283a739f565707d0e5b75",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -4450,7 +4450,7 @@
       "path": "py/free2z/dj/apps/exports/test_account_data_export.py",
       "subsystem": "exports",
       "kind": "django-python",
-      "sha256": "ffc4afa9c830ee6c47274a32d420ba972c8190ffa8f3afa36347f18c49859827",
+      "sha256": "6d3d08d3123cc53170b9ffacd1606a4354ecd814ad94a1b1f216959fe1476a30",
       "facts": [
         {
           "type": "declaration",
@@ -4999,7 +4999,7 @@
       "path": "py/free2z/dj/apps/g12f/management/commands/credit_pages_unified.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "9c6d09c5f2c2bbc1c13fa80c2c036f885e1216ebccc8fe7a35a2a70d8aaa25da",
+      "sha256": "549c951e8d538670cb91e09ae091ec58d01af4d272e2c79c4d9807252a8eee55",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -6652,7 +6652,7 @@
       "path": "py/free2z/dj/apps/g12f/test_paymentd_credit.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "9c5aba81eefea36693a13846239b7bf9a6d2df73f511e5413b378abe8e607a42",
+      "sha256": "b28afbf44ea59410d3fce35b69de0dc2f9a68af27acd9f2a9e4f0ae8c581ff15",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -7142,7 +7142,7 @@
       "path": "py/free2z/dj/apps/g12f/test_zec_memo_dispositions.py",
       "subsystem": "g12f",
       "kind": "django-python",
-      "sha256": "d2bdae1f8606c83f648375eb4571323d632af32f7002decf91de26ab8de7b283",
+      "sha256": "fa654155495acf3b26f3447ddd0e6bf5384bdf83cebf4ec1bfa40458302b819e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -8479,6 +8479,19 @@
       }
     },
     {
+      "path": "py/free2z/dj/apps/jobs/duplicate_run.py",
+      "subsystem": "jobs",
+      "kind": "django-python",
+      "sha256": "b0ed8dcdcbfa347e0597dea57bc186c09824c44c1dc2a725f353e6699be11a7a",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "py/free2z/dj/apps/jobs/health.py",
       "subsystem": "jobs",
       "kind": "django-python",
@@ -8733,7 +8746,7 @@
       "path": "py/free2z/dj/apps/jobs/reclaim_policy.py",
       "subsystem": "jobs",
       "kind": "django-python",
-      "sha256": "8d9beea23a2d320c539d709f1edfe226a8d12014cf9e7e74d91458e87baa7a6f",
+      "sha256": "8c2bf22a6d2e8dbb6b084708c8478e6448d3791403b611959956625106e70fe4",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -9123,6 +9136,19 @@
       "subsystem": "jobs",
       "kind": "django-python",
       "sha256": "94d34d018c7885a25257e0874d1f77a69dcf86ed9a3dd34103d1892f4e2fa7d2",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/jobs/test_task_effect_contracts.py",
+      "subsystem": "jobs",
+      "kind": "django-python",
+      "sha256": "58333272d442ceda50d657830b739de2a9d86a4de4ec22bdc0b460055ae4b357",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -11010,7 +11036,7 @@
       "path": "py/free2z/dj/apps/oidc/views.py",
       "subsystem": "oidc",
       "kind": "django-python",
-      "sha256": "292d2e918d273006802670c65aed94bd39bdfd0ce416b69939da504ac9ca6410",
+      "sha256": "a8c0115892cb8af21de6425b7d88d4fde7a7537bd7612274cd5a306deab31fd3",
       "facts": [
         {
           "type": "declaration",
@@ -11020,57 +11046,57 @@
         {
           "type": "declaration",
           "name": "TokenView",
-          "line": 806
+          "line": 826
         },
         {
           "type": "declaration",
           "name": "RevokeView",
-          "line": 829
+          "line": 849
         },
         {
           "type": "declaration",
           "name": "IntrospectView",
-          "line": 903
+          "line": 923
         },
         {
           "type": "declaration",
           "name": "UserInfoView",
-          "line": 972
+          "line": 992
         },
         {
           "type": "declaration",
           "name": "DiscoveryView",
-          "line": 1031
+          "line": 1051
         },
         {
           "type": "declaration",
           "name": "RootDiscoveryView",
-          "line": 1047
+          "line": 1067
         },
         {
           "type": "declaration",
           "name": "JwksView",
-          "line": 1064
+          "line": 1084
         },
         {
           "type": "declaration",
           "name": "GrantListView",
-          "line": 1109
+          "line": 1129
         },
         {
           "type": "declaration",
           "name": "GrantCapView",
-          "line": 1126
+          "line": 1146
         },
         {
           "type": "declaration",
           "name": "GrantRevokeView",
-          "line": 1185
+          "line": 1205
         },
         {
           "type": "declaration",
           "name": "InternalEpochView",
-          "line": 1203
+          "line": 1223
         }
       ],
       "triage": {
@@ -12137,7 +12163,7 @@
       "path": "py/free2z/dj/apps/otp/serializers.py",
       "subsystem": "otp",
       "kind": "django-python",
-      "sha256": "7bd1139d53c38db74e7cf25caba6c5033ef0c7d9dfbc4bbd1572b14010b69cc2",
+      "sha256": "70fba837e13406996100308e70a58fc3391b9a7c9dd2ca92d38758ccfcee65d3",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -12203,6 +12229,19 @@
       "subsystem": "otp",
       "kind": "django-python",
       "sha256": "57dd079d7410b796829a6479c449e50a47198d2559ccf257256e77e06c544d43",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "py/free2z/dj/apps/otp/test_password_token_login.py",
+      "subsystem": "otp",
+      "kind": "django-python",
+      "sha256": "00181a95def3c58b1e5eaa463ef03daac64e69c914f60b184ac57e05a3a014c1",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -12293,7 +12332,7 @@
       "path": "py/free2z/dj/apps/otp/utils.py",
       "subsystem": "otp",
       "kind": "django-python",
-      "sha256": "a904c66ec6796c946c8dcb6a739bd1a139541f52c7405fc5b7920177f8d6e487",
+      "sha256": "503fff24f6fbb7391610b0b176ab185a18301a9bde79ef6c1b4d7d51e170d337",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -12306,32 +12345,37 @@
       "path": "py/free2z/dj/apps/otp/views.py",
       "subsystem": "otp",
       "kind": "django-python",
-      "sha256": "ea2ac590d5cde01c94cac6f5da81aa4dfd541ab414ae179cffa8ff0853f518cd",
+      "sha256": "23ee58e50cf62743e6db0674fe3afdc0b42d6e79a7f0b83e9d54eae5c86a70c4",
       "facts": [
         {
           "type": "declaration",
           "name": "SetupOTPView",
-          "line": 66
+          "line": 86
         },
         {
           "type": "declaration",
           "name": "RetrieveOTPStatusView",
-          "line": 114
+          "line": 134
         },
         {
           "type": "declaration",
           "name": "EnableOTPView",
-          "line": 125
+          "line": 145
         },
         {
           "type": "declaration",
           "name": "DisableOTPView",
-          "line": 164
+          "line": 184
         },
         {
           "type": "declaration",
           "name": "LoginWithOTPView",
-          "line": 245
+          "line": 265
+        },
+        {
+          "type": "declaration",
+          "name": "PasswordTokenLoginView",
+          "line": 371
         }
       ],
       "triage": {
@@ -12481,7 +12525,7 @@
       "path": "py/free2z/dj/apps/pricing/management/commands/refresh_zec_price.py",
       "subsystem": "pricing",
       "kind": "django-python",
-      "sha256": "5ca2613caa0fc94826cd33db750cc038953cece5dd231e69eb4d67ad9d009443",
+      "sha256": "48c274860dc02b0edd3fef588c3483193ded7fbe41f2223302f21eb74a3eb0b6",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -14406,7 +14450,7 @@
       "path": "py/free2z/dj/apps/test_throttling.py",
       "subsystem": "test_throttling.py",
       "kind": "django-python",
-      "sha256": "e027f5eaf27d77c4b4298c21813c1aa7aef37aedecedc700f43d780e9a76e052",
+      "sha256": "cd62674b4033cacc51711bc56c021f1ce17288d9652246394128b8805d7abaeb",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -15080,7 +15124,7 @@
       "path": "py/free2z/dj/apps/tuzis/zec.py",
       "subsystem": "tuzis",
       "kind": "django-python",
-      "sha256": "6733bc1664df8eb370dcd01d6b2c6d88e3e4c52022815a515426da088d9567c9",
+      "sha256": "9edc458daa714ce68d12bf0d3d9e4125e3c040aa5349fdf5f486de49b337536e",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -15876,7 +15920,7 @@
       "path": "py/free2z/dj/apps/uploads/test_image_variants.py",
       "subsystem": "uploads",
       "kind": "django-python",
-      "sha256": "054775064f043d522d8988467ec04a8561c851d48f91d02a524790c077ee3ebe",
+      "sha256": "a2f626c1bbafdf3ffad85aedf4cbf36f7cbf3b6b48ca04dc853e9340212715b8",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -17404,7 +17448,7 @@
       "path": "py/free2z/dj/free2z/urls.py",
       "subsystem": "django-core",
       "kind": "django-python",
-      "sha256": "b6c4f4c1a4d688694f1b6ef628a67865a1cd411d27f8af0e184a87e4a8faec84",
+      "sha256": "47183614749d7ad82d1f6019e7cd8dbfa12e418c48f42d70aa2a59904f1f1703",
       "facts": [
         {
           "type": "declaration",
@@ -17419,7 +17463,22 @@
         {
           "type": "declaration",
           "name": "LogoutView",
-          "line": 172
+          "line": 169
+        },
+        {
+          "type": "registration",
+          "name": "router.register",
+          "line": 202
+        },
+        {
+          "type": "registration",
+          "name": "router.register",
+          "line": 203
+        },
+        {
+          "type": "registration",
+          "name": "router.register",
+          "line": 204
         },
         {
           "type": "registration",
@@ -17428,18 +17487,18 @@
         },
         {
           "type": "registration",
-          "name": "router.register",
-          "line": 206
+          "name": "path",
+          "line": 215
         },
         {
           "type": "registration",
-          "name": "router.register",
-          "line": 207
+          "name": "path",
+          "line": 216
         },
         {
           "type": "registration",
-          "name": "router.register",
-          "line": 208
+          "name": "path",
+          "line": 217
         },
         {
           "type": "registration",
@@ -17469,52 +17528,67 @@
         {
           "type": "registration",
           "name": "path",
-          "line": 223
+          "line": 228
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 224
+          "line": 230
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 225
+          "line": 235
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 231
+          "line": 237
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 233
+          "line": 239
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 238
+          "line": 245
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 240
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 242
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 248
+          "line": 250
         },
         {
           "type": "registration",
           "name": "path",
           "line": 253
+        },
+        {
+          "type": "registration",
+          "name": "include",
+          "line": 254
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 254
+        },
+        {
+          "type": "registration",
+          "name": "include",
+          "line": 255
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 255
+        },
+        {
+          "type": "registration",
+          "name": "include",
+          "line": 256
         },
         {
           "type": "registration",
@@ -17574,16 +17648,6 @@
         {
           "type": "registration",
           "name": "include",
-          "line": 262
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 262
-        },
-        {
-          "type": "registration",
-          "name": "include",
           "line": 263
         },
         {
@@ -17600,6 +17664,16 @@
           "type": "registration",
           "name": "path",
           "line": 264
+        },
+        {
+          "type": "registration",
+          "name": "include",
+          "line": 265
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 265
         },
         {
           "type": "registration",
@@ -17644,26 +17718,6 @@
         {
           "type": "registration",
           "name": "include",
-          "line": 270
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 270
-        },
-        {
-          "type": "registration",
-          "name": "include",
-          "line": 271
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 271
-        },
-        {
-          "type": "registration",
-          "name": "include",
           "line": 272
         },
         {
@@ -17674,12 +17728,32 @@
         {
           "type": "registration",
           "name": "include",
-          "line": 275
+          "line": 276
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 275
+          "line": 276
+        },
+        {
+          "type": "registration",
+          "name": "include",
+          "line": 277
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 277
+        },
+        {
+          "type": "registration",
+          "name": "include",
+          "line": 278
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 278
         },
         {
           "type": "registration",
@@ -17703,33 +17777,13 @@
         },
         {
           "type": "registration",
-          "name": "include",
-          "line": 281
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 281
-        },
-        {
-          "type": "registration",
-          "name": "include",
-          "line": 282
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 282
-        },
-        {
-          "type": "registration",
-          "name": "include",
-          "line": 283
-        },
-        {
-          "type": "registration",
           "name": "path",
           "line": 283
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 285
         },
         {
           "type": "registration",
@@ -17744,7 +17798,7 @@
         {
           "type": "registration",
           "name": "path",
-          "line": 289
+          "line": 290
         },
         {
           "type": "registration",
@@ -17759,67 +17813,67 @@
         {
           "type": "registration",
           "name": "path",
-          "line": 294
+          "line": 299
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 296
+          "line": 306
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 302
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 309
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 313
+          "line": 310
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 330
+          "line": 327
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 331
+          "line": 328
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 343
+          "line": 340
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 349
+          "line": 346
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 353
+          "line": 350
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 358
+          "line": 355
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 360
+          "line": 357
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 362
+          "line": 359
+        },
+        {
+          "type": "registration",
+          "name": "include",
+          "line": 361
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 361
         },
         {
           "type": "registration",
@@ -17834,47 +17888,37 @@
         {
           "type": "registration",
           "name": "include",
-          "line": 367
+          "line": 369
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 367
-        },
-        {
-          "type": "registration",
-          "name": "include",
-          "line": 372
+          "line": 369
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 372
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 378
+          "line": 375
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 390
+          "line": 387
         },
         {
           "type": "registration",
           "name": "re_path",
+          "line": 389
+        },
+        {
+          "type": "registration",
+          "name": "path",
           "line": 392
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 395
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 409
+          "line": 408
         },
         {
           "type": "registration",
@@ -17889,7 +17933,7 @@
         {
           "type": "registration",
           "name": "path",
-          "line": 417
+          "line": 412
         },
         {
           "type": "registration",
@@ -17899,27 +17943,27 @@
         {
           "type": "registration",
           "name": "path",
-          "line": 428
+          "line": 419
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 431
+          "line": 429
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 438
+          "line": 432
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 441
+          "line": 439
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 444
+          "line": 442
         },
         {
           "type": "registration",
@@ -17929,72 +17973,72 @@
         {
           "type": "registration",
           "name": "path",
-          "line": 451
+          "line": 446
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 453
+          "line": 452
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 455
+          "line": 454
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 462
+          "line": 456
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 466
+          "line": 463
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 468
+          "line": 467
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 470
+          "line": 469
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 472
+          "line": 471
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 475
+          "line": 473
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 480
+          "line": 476
+        },
+        {
+          "type": "registration",
+          "name": "path",
+          "line": 481
         },
         {
           "type": "registration",
           "name": "include",
-          "line": 481
+          "line": 482
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 481
+          "line": 482
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 484
-        },
-        {
-          "type": "registration",
-          "name": "path",
-          "line": 512
+          "line": 485
         },
         {
           "type": "registration",
@@ -18009,22 +18053,22 @@
         {
           "type": "registration",
           "name": "path",
-          "line": 519
+          "line": 515
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 521
+          "line": 520
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 525
+          "line": 522
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 530
+          "line": 526
         },
         {
           "type": "registration",
@@ -18033,38 +18077,43 @@
         },
         {
           "type": "registration",
-          "name": "re_path",
-          "line": 537
+          "name": "path",
+          "line": 532
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 542
+          "line": 538
+        },
+        {
+          "type": "registration",
+          "name": "re_path",
+          "line": 543
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 547
+          "line": 548
         },
         {
           "type": "registration",
           "name": "re_path",
-          "line": 556
+          "line": 557
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 558
+          "line": 559
         },
         {
           "type": "registration",
           "name": "include",
-          "line": 576
+          "line": 577
         },
         {
           "type": "registration",
           "name": "path",
-          "line": 576
+          "line": 577
         }
       ],
       "triage": {
@@ -23509,7 +23558,7 @@
       "path": "ts/svelte/free2z/src/lib/api/f2z.schemas.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "4499916ea854a7e968c691fbfadfaf391551bd049739f6008ee5fc30a3ed76eb",
+      "sha256": "7b33bd557ea3c890d47f1bb756cebdd424dd6bc62ed481d7dd9661ab722eee1f",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -23821,7 +23870,7 @@
       "path": "ts/svelte/free2z/src/lib/api/token/token.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "5203bcc8eea98e6a15b20c60a0b9b73351c15e75bb86241dede3a6db0567186d",
+      "sha256": "d1d89f0c2357a378dc95fc1fddcd0dc3145ec379a609c04cab1794a80d91f832",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -26680,6 +26729,25 @@
         {
           "type": "component-candidate",
           "name": "ConcurrentScreenShares.svelte",
+          "line": 1
+        }
+      ],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
+      "path": "ts/svelte/free2z/src/lib/components/stream/HostBroadcastUsage.svelte",
+      "subsystem": "svelte",
+      "kind": "svelte-source",
+      "sha256": "d9109d434c50def534bf80f563df31b5a6af98bfe49a314e35e14582da817fe6",
+      "facts": [
+        {
+          "type": "component-candidate",
+          "name": "HostBroadcastUsage.svelte",
           "line": 1
         }
       ],
@@ -31132,6 +31200,19 @@
       }
     },
     {
+      "path": "ts/svelte/free2z/src/lib/utils/broadcast-usage.ts",
+      "subsystem": "svelte",
+      "kind": "svelte-source",
+      "sha256": "616d9c376b8a4a9de9f0aa091cbe76e7f191abe5a02b56a90f495e0ecf0dbd0f",
+      "facts": [],
+      "triage": {
+        "owner": "free2z",
+        "disposition": "work-remaining",
+        "evidence": "unreviewed-source",
+        "issue": ""
+      }
+    },
+    {
       "path": "ts/svelte/free2z/src/lib/utils/classic-ui.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
@@ -31304,7 +31385,7 @@
       "path": "ts/svelte/free2z/src/lib/utils/format-tuzis.ts",
       "subsystem": "svelte",
       "kind": "svelte-source",
-      "sha256": "39233b1793fc1db3e062b0e4e7f9608133a66ba44f6b6001537dd556c695d42e",
+      "sha256": "c8d4b5180bf1f4568a4fba5410d40458e292adaebb72bcbeb584422f19ae108b",
       "facts": [],
       "triage": {
         "owner": "free2z",
@@ -32496,7 +32577,7 @@
       "path": "ts/svelte/free2z/src/routes/[username]/dashboard/stream/+page.svelte",
       "subsystem": "svelte",
       "kind": "svelte-route-source",
-      "sha256": "029d537759683bf6b5a5fd405531e34b454dcf243d5b03c6764e98dee2df0f2b",
+      "sha256": "809951e9a7fbb2a987b2006e4cd3ede73b28507ed2ca6573926ab9793698f71f",
       "facts": [
         {
           "type": "route-file",

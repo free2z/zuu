@@ -1730,6 +1730,19 @@
         "takeOver": "Reprendre ici",
         "takeBack": "La reprendre ici",
         "takingOver": "Reprise en cours…"
+      },
+      "usage": {
+        "label": "2Z utilisés par cette diffusion",
+        "hint": "Montant réglé jusqu’ici pour cette diffusion. Chaque session de spectateur est facturée à sa fin, ce total reste donc partiel jusqu’à la fin de la diffusion.",
+        "title": "Utilisés",
+        "amount": "{amount} 2Z",
+        "unavailable": "Pas encore disponible",
+        "failed": "Chargement impossible",
+        "loading": "Chargement…",
+        "stale": "Partiel · dernière mise à jour {time} · échec de l’actualisation",
+        "partial": "Partiel · mis à jour {time}",
+        "rateNow": "Tarif : environ {rate} 2Z/min actuellement (1 2Z toutes les 2 min par spectateur)",
+        "rate": "Tarif : 1 2Z toutes les 2 min par spectateur"
       }
     },
     "kyc": {
