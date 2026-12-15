@@ -604,3 +604,19 @@ class ProducerOperation(models.Model):
         constraints = [models.UniqueConstraint(
             fields=['creator', 'key'], name='dyte_producer_actor_key',
         )]
+
+
+class SweepCursor(models.Model):
+    """Durable resume point for a bounded periodic scan.
+
+    The host-retirement catch-up inspects a bounded keyset page per tick and
+    must remember where it stopped, or a long prefix of rows it cannot act on
+    (manual-review obligations) is revisited forever. The shared cache cannot
+    hold that position: in production it swallows errors, so an outage reads
+    as "start over" and discards every write without raising. One row per
+    scan, written with an upsert, keeps progress in the same database as the
+    obligations it walks.
+    """
+    name = models.CharField(max_length=64, primary_key=True)
+    position = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)

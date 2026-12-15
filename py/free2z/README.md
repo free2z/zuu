@@ -288,14 +288,19 @@ separate enablement deployment is required to restore repeat starts and
 reconnections. A 60-second retry alone cannot end this maintenance restriction.
 
 After enablement, the existing live-room sweep inspects up to 100 obligation
-rows and queues at most one retirement job per tick using a shared,
-database-scoped primary-key cursor, including released and non-live meetings.
+rows and queues at most one retirement job per tick using a primary-key cursor
+stored in Postgres (`dyte.SweepCursor`), including released and non-live
+meetings.
 Each retirement invocation attempts one provider obligation and retains the
 rest for later jobs. Backoff belongs only to the obligation that failed; other
 due obligations receive an immediate follow-up. Persisted retry deadlines
 coalesce matching work without delaying a shorter retry behind a longer one.
-Cursor progress is independent of cron cadence; cache
-failures are logged and leave the obligations for a later tick. It coalesces
+Cursor progress is independent of cron cadence and of
+the shared cache, whose production configuration swallows Redis errors; catch-up
+therefore keeps advancing past manual-review rows during a Redis outage. A
+database failure reading the cursor is logged and leaves the obligations for a
+later tick. Apply migration `dyte.0024_sweepcursor` before the release that
+reads it; until then the catch-up logs the failed read and does nothing. It coalesces
 retirement jobs by meeting and preserves manual review states. Delayed
 start-claim recovery, fresh revocations and failed-attempt retries use separate
 queueing locks so delayed work cannot hold back a newly actionable eviction.
