@@ -14,6 +14,7 @@ editor-create-idempotency.spec.ts
 editor-direction.spec.ts
 editor-empty-draft-save-state.spec.ts
 theme-preference.spec.ts
+video-effects.spec.ts
 welcome-credits.spec.ts
 crawler-null-urls.spec.ts › homepage: nullable optional data, SSR through delayed hydration
 crawler-null-urls.spec.ts › profile: nullable optional data, SSR through delayed hydration

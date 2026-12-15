@@ -59,6 +59,7 @@
   import AudioRecorder from "$lib/components/stream/AudioRecorder.svelte";
   import HostRecordingControls from "$lib/components/stream/HostRecordingControls.svelte";
   import HostBroadcastUsage from "$lib/components/stream/HostBroadcastUsage.svelte";
+  import VideoEffectsPanel from "$lib/components/stream/VideoEffectsPanel.svelte";
   import MeetingRecordingNotice from "$lib/components/stream/MeetingRecordingNotice.svelte";
   import { withoutNativeRecording } from "$lib/utils/recording-controls";
   import RtkAudioHealth from "$lib/components/stream/RtkAudioHealth.svelte";
@@ -1943,6 +1944,8 @@
                 onRecording={(active) => (hostRecording = active)}
               />
             {/if}
+            <!-- #1416: outgoing-video preview and opt-in background effects. -->
+            <VideoEffectsPanel {meeting} />
           </div>
 
           <div class="relative flex min-h-0 w-full flex-1 flex-col">
