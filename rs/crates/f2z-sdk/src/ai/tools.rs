@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use f2z_ai_proto::ChatRequest;
-use f2z_ai_proto::chat::{ContentPart, FinishReason, Message, Role};
+use f2z_ai_proto::chat::{ContentPart, FinishReason, Message, OutputPart, Role};
 pub use f2z_ai_proto::chat::{Tool, ToolCall, ToolChoice};
 pub use f2z_ai_proto::event::ToolCallDelta;
 
@@ -50,21 +50,48 @@ pub fn tool_result(call: &ToolCall, content: impl Into<String>) -> Message {
 
 impl Completion {
     /// The reply as an `assistant` message for the next request's history:
-    /// its text (if any) and its tool calls.
+    /// its reasoning parts (with the provider state that continues them,
+    /// zuu#1151), its text (if any) and its tool calls.
     #[must_use]
     pub fn assistant_message(&self) -> Message {
+        let mut content: Vec<ContentPart> = self
+            .reasoning_parts
+            .iter()
+            .filter_map(|part| match part {
+                OutputPart::Reasoning {
+                    text,
+                    provider_state,
+                } => Some(ContentPart::Reasoning {
+                    text: text.clone(),
+                    provider_state: provider_state.clone(),
+                }),
+                _ => None,
+            })
+            .collect();
+        if !self.text.is_empty() {
+            content.push(ContentPart::Text {
+                text: self.text.clone(),
+            });
+        }
         Message {
             role: Role::Assistant,
-            content: if self.text.is_empty() {
-                vec![]
-            } else {
-                vec![ContentPart::Text {
-                    text: self.text.clone(),
-                }]
-            },
+            content,
             tool_calls: self.tool_calls.clone(),
             tool_call_id: None,
         }
+    }
+
+    /// The model's reasoning text, every reasoning part concatenated
+    /// (zuu#1151). Empty when the model showed none.
+    #[must_use]
+    pub fn reasoning(&self) -> String {
+        let mut out = String::new();
+        for part in &self.reasoning_parts {
+            if let OutputPart::Reasoning { text, .. } = part {
+                out.push_str(text);
+            }
+        }
+        out
     }
 }
 

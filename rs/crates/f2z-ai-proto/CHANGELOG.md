@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Reasoning (zuu#1151): `ChatRequest::reasoning` (`Reasoning {effort,
+  budget_tokens, summary}`, `ReasoningSummary`, `with_reasoning`, `effort()`);
+  `ContentPart::Reasoning` / `OutputPart::Reasoning` with `ProviderState`;
+  `Event::ReasoningDelta` (`reasoning_delta`, `KNOWN_EVENTS` now 8);
+  `ModelCapabilities::{reasoning_budget, reasoning_summary}`;
+  `ModelControls::effort_budgets`. Additive on the wire; a struct literal of
+  `ChatRequest`, `ModelCapabilities` or `ModelControls`, or an exhaustive match
+  on `ContentPart` / `OutputPart` / `Event`, must name the new members.
 - Signed tri-state `ModelCapabilities::forced_tool_choice` (zuu#1144): explicit false refuses required/named function choice before holds; absent preserves legacy tool-control admission.
 
 ### Deprecated

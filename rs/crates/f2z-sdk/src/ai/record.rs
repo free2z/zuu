@@ -292,6 +292,14 @@ pub struct Capabilities {
     /// model may reason without taking an effort control.
     #[serde(default)]
     pub reasoning_effort: bool,
+    /// Accepts `reasoning.budget_tokens` (Anthropic extended thinking,
+    /// zuu#1151). `false` from a gateway that predates the field.
+    #[serde(default)]
+    pub reasoning_budget: bool,
+    /// Accepts `reasoning.summary` (zuu#1151). `false` from a gateway that
+    /// predates the field.
+    #[serde(default)]
+    pub reasoning_summary: bool,
 }
 
 /// A model's signed `controls`: how a capability is narrowed.
@@ -304,6 +312,12 @@ pub struct Controls {
     /// when re-serialized, as the Tauri plugin does across IPC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort_levels: Option<Vec<String>>,
+    /// On a thinking-budget model (Anthropic), the signed thinking budget,
+    /// in tokens, each effort level sends (zuu#1151): the levels it takes are
+    /// this table's keys, and the call's `max_output_tokens` must exceed the
+    /// level's budget. Omitted (never `null`) when re-serialized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_budgets: Option<std::collections::BTreeMap<String, u64>>,
 }
 
 #[cfg(test)]

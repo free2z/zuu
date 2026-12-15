@@ -1,0 +1,343 @@
+{
+  "name": "xai_chat_reasoning_content",
+  "feature": "reasoning",
+  "source": "xAI reasoning (docs.x.ai/docs/guides/reasoning): grok-3-mini streams its thinking as choices[0].delta.reasoning_content before the content; completion_tokens EXCLUDE reasoning_tokens. Synthetic, documented shape.",
+  "api_style": "openai_chat",
+  "provider": "xai",
+  "catalog_model": {
+    "capabilities": {
+      "reasoning": true
+    }
+  },
+  "request": {
+    "model": "m-xai",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of a pie?"
+          }
+        ]
+      }
+    ],
+    "max_output_tokens": 128
+  },
+  "expect": {
+    "refusal": null,
+    "provider_request": {
+      "model": "m-xai-upstream",
+      "service_tier": null,
+      "store": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Half of a pie?"
+            }
+          ]
+        }
+      ],
+      "max_completion_tokens": 128,
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": null
+    },
+    "provider_stream": [
+      {
+        "id": "fx-xai-r",
+        "object": "chat.completion.chunk",
+        "created": 1759600000,
+        "model": "grok-3-mini",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "reasoning_content": "Half of"
+            },
+            "finish_reason": null
+          }
+        ],
+        "system_fingerprint": "fp_fixture"
+      },
+      {
+        "id": "fx-xai-r",
+        "object": "chat.completion.chunk",
+        "created": 1759600000,
+        "model": "grok-3-mini",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "reasoning_content": " one."
+            },
+            "finish_reason": null
+          }
+        ],
+        "system_fingerprint": "fp_fixture"
+      },
+      {
+        "id": "fx-xai-r",
+        "object": "chat.completion.chunk",
+        "created": 1759600000,
+        "model": "grok-3-mini",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "1/2"
+            },
+            "finish_reason": null
+          }
+        ],
+        "system_fingerprint": "fp_fixture"
+      },
+      {
+        "id": "fx-xai-r",
+        "object": "chat.completion.chunk",
+        "created": 1759600000,
+        "model": "grok-3-mini",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": "stop"
+          }
+        ],
+        "system_fingerprint": "fp_fixture"
+      },
+      {
+        "id": "fx-xai-r",
+        "object": "chat.completion.chunk",
+        "created": 1759600000,
+        "model": "grok-3-mini",
+        "choices": [],
+        "system_fingerprint": "fp_fixture",
+        "usage": {
+          "prompt_tokens": 40,
+          "completion_tokens": 3,
+          "total_tokens": 73,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 30
+          }
+        }
+      },
+      "[DONE]"
+    ],
+    "events": [
+      {
+        "type": "reasoning_delta",
+        "text": "Half of"
+      },
+      {
+        "type": "reasoning_delta",
+        "text": " one."
+      },
+      {
+        "type": "delta",
+        "text": "1/2"
+      }
+    ],
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 40,
+      "cached_input_tokens": 0,
+      "output_tokens": 33,
+      "reasoning_tokens": 30,
+      "tool_calls": 0
+    },
+    "hold_extends": 0,
+    "encodings": {
+      "chat_completions": {
+        "chunks": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "hold_2z": 25,
+              "input_tokens_estimate": 138,
+              "max_output_tokens": 128,
+              "model": "m-xai",
+              "provider": "xai",
+              "requested_model": "m-xai"
+            },
+            "id": "$CALL_ID",
+            "model": "m-xai",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "reasoning_content": "Half of"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-xai",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "reasoning_content": " one."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-xai",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "1/2"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-xai",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {},
+                "finish_reason": "stop",
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "cap_remaining_milli_2z": null,
+              "charged_2z": 1,
+              "collected_milli_2z": 1000,
+              "finish_reason": "stop",
+              "hold_2z": 25,
+              "input_tokens_estimate": 138,
+              "max_output_tokens": 128,
+              "model": "m-xai",
+              "provider": "xai",
+              "receipt_id": "$RECEIPT_ID",
+              "released_2z": 24,
+              "requested_model": "m-xai",
+              "settlement": "settled",
+              "shortfall_milli_2z": 0,
+              "usage_source": "provider"
+            },
+            "id": "$CALL_ID",
+            "model": "m-xai",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 3,
+              "completion_tokens_details": {
+                "reasoning_tokens": 30
+              },
+              "prompt_tokens": 40,
+              "prompt_tokens_details": {
+                "cached_tokens": 0
+              },
+              "total_tokens": 43
+            }
+          }
+        ],
+        "response": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "1/2",
+                "reasoning_content": "Half of one.",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "$CREATED",
+          "f2z": {
+            "call_id": "$CALL_ID",
+            "cap_remaining_milli_2z": null,
+            "charged_2z": 1,
+            "collected_milli_2z": 1000,
+            "finish_reason": "stop",
+            "hold_2z": 25,
+            "message": {
+              "content": [
+                {
+                  "text": "Half of one.",
+                  "type": "reasoning"
+                },
+                {
+                  "text": "1/2",
+                  "type": "text"
+                }
+              ]
+            },
+            "model": "m-xai",
+            "provider": "xai",
+            "receipt_id": "$RECEIPT_ID",
+            "released_2z": 24,
+            "requested_model": "m-xai",
+            "settlement": "settled",
+            "shortfall_milli_2z": 0,
+            "usage": {
+              "cache_write_tokens": 0,
+              "cached_input_tokens": 0,
+              "images": 0,
+              "input_tokens": 40,
+              "output_tokens": 33,
+              "reasoning_tokens": 30,
+              "tool_calls": 0
+            },
+            "usage_source": "provider"
+          },
+          "id": "$CALL_ID",
+          "model": "m-xai",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": 3,
+            "completion_tokens_details": {
+              "reasoning_tokens": 30
+            },
+            "prompt_tokens": 40,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 43
+          }
+        }
+      }
+    }
+  }
+}
