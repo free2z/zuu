@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "ZUULI by 2Z Inc — a self-custody Zcash wallet. The seed-holding authority; it renders no remote content (#904).",
+  "description": "ZUULI by 2Z Inc \u2014 a self-custody Zcash wallet. The seed-holding authority; it renders no remote content (#904).",
   "scripts": {
     "pretest": "npm run wasm:build",
     "dev": "npm run wasm:build && vite",
@@ -96,5 +96,8 @@
     "vite": "^6.4.6",
     "vitest": "5.1.0",
     "yaml": "2.9.0"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }
