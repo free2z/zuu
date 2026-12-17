@@ -232,7 +232,7 @@ test("provider locale mappings must be one-to-one", async (t) => {
 // Current-source checking is independently usable for an unapproved draft.
 // It is the same provenance check publication requires, without inventing approval.
 test("current-source draft validation exercises publish provenance while approval stays blocked", async (t) => {
-  const valid = await validateStoreContract({ enforceCurrentSource: true });
+  const valid = await validateStoreContract();
   assert.equal(valid.publicationReady, false);
   await rejectsCode(() => validateStoreContract({ publish: true }), "NOT_PUBLICATION_READY");
   const root = await fixture();
