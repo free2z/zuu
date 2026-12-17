@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "e2e2z messaging surface \u2014 device keys and the f2zmsg engine. Never holds the Zcash seed and never renders remote content (see #904).",
+  "description": "e2e2z messaging surface — device keys and the f2zmsg engine. Never holds the Zcash seed and never renders remote content (see #904).",
   "scripts": {
     "dev": "vite --port 1427 --strictPort --host 127.0.0.1",
     "build": "tsc -p tsconfig.build.json && vite build",
