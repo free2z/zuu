@@ -99,9 +99,12 @@ current source to reproduce it exactly. `--current-source` invokes the same
 `enforceCurrentSource` provenance check required by `--publish`, while keeping
 `publicationReady: false`. It does not approve copy/media or access a store.
 `--publish` additionally requires owner approval and intentionally still fails.
-The contract tests also complete the full local publish check using a temporary
-synthetic approval manifest against the real current source and PNGs. That
-positive control never modifies the actual manifest or grants listing approval.
+The contract tests also complete the local publish checks using a temporary
+synthetic approval manifest against the saved pixels. That control does not
+require the capture record to match current product source, so an ordinary
+`src` edit does not force a recapture. `--publish` and `--current-source`
+still reject stale provenance. The positive control never modifies the actual
+manifest or grants listing approval.
 
 `capture.json` names source `c33f30ab3d45dba4189e68fd149c4e80af87edeb`.
 Renderer and build inputs match that commit. The committed screenshot bytes
