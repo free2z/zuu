@@ -680,7 +680,10 @@
           "noCardPurchasesYet": "No card purchases yet",
           "yourAvailableCardPurchaseHistoryWillShow": "Your available card purchase history will show up here.",
           "totalBought": "Purchases shown",
-          "added2Zs": "Added 2Zs"
+          "added2Zs": "Added 2Zs",
+          "latestOfTotal": "Showing the latest {shown, number} of {total, number} card purchases.",
+          "unprovenExcluded": "Excludes {count, plural, one {# purchase} other {# purchases}} whose credit could not be confirmed.",
+          "issuanceUnavailable": "Credit unconfirmed"
         },
         "accountBilling": {
           "refreshed": "Account balance refreshed. Pending payments may still be processing.",

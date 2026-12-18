@@ -64,6 +64,12 @@ export interface ZPage {
    */
   p2paddr_override?: string | null;
   featured_image?: FeaturedImage;
+  /**
+   * Read-only card/social image chosen by the server (#51): `featured_image`,
+   * else the creator's own first public image in the body, else `null` (use
+   * the default). Never round-trip it; editors write `featured_image`.
+   */
+  preview_image?: FeaturedImage | null;
   creator: SimpleCreator;
   tags: string[];
   comments?: any[]; // We can expand this later

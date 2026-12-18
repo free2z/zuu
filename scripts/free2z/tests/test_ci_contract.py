@@ -203,7 +203,7 @@ class CIContract(unittest.TestCase):
     def test_static_build_node_matches_ci(self):
         docker = (ROOT / 'build/free2z/static.Dockerfile').read_text()
         versions = re.findall(r'^FROM node:([0-9.]+)-bookworm-slim@sha256:[a-f0-9]{64} AS (?:classic|docs)$', docker, re.M)
-        self.assertEqual(versions, ['26.13.1', '26.13.1'])
+        self.assertEqual(versions, ['26.15.0', '26.15.0'])
         for name in ('react', 'docs'):
             node = next(s for s in self.ci['jobs'][name]['steps'] if s.get('uses', '').startswith('actions/setup-node@'))
             self.assertEqual(str(node['with']['node-version']), versions[0])
@@ -263,6 +263,12 @@ class CIContract(unittest.TestCase):
 
     def test_privileged_execution_and_unchecked_release_fail(self):
         self.ci['jobs']['images']['permissions']={'contents':'read','packages':'write'}
+        with self.assertRaises(ValueError):self.check()
+        # Backend may read the public ghcr.io fixture image, but never write packages,
+        # and the read allowance does not extend to any other application job.
+        self.setUp();self.ci['jobs']['backend']['permissions']={'contents':'read','packages':'write'}
+        with self.assertRaises(ValueError):self.check()
+        self.setUp();self.ci['jobs']['images']['permissions']={'contents':'read','packages':'read'}
         with self.assertRaises(ValueError):self.check()
         self.setUp();self.release['jobs']['publish']['needs']=[]
         with self.assertRaises(ValueError):self.check()

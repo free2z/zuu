@@ -883,7 +883,11 @@ def test_direct_creator_relation_census_stays_current():
         )
         if fields:
             found[model._meta.label] = fields
-    assert found == {name: sorted(fields) for name, fields in expected.items()}
+    assert found == {name: sorted(fields) for name, fields in expected.items()}, (
+        "Direct Creator relations changed. Update dj/apps/exports/account_relation_census.json "
+        "(one sorted key per model) and decide the export treatment in project_model_census.json "
+        "and ACCOUNT_EXPORT_INVENTORY.md; on a merge conflict keep both sides' models."
+    )
 
 
 def test_account_worker_does_not_overwrite_terminal_state(creator_factory, mocker):
@@ -940,7 +944,11 @@ def test_project_model_field_and_relation_census_stays_current():
     from pathlib import Path
 
     expected = json.loads((Path(__file__).parent / "project_model_census.json").read_text())
-    assert _project_model_fields() == {name: item["fields"] for name, item in expected.items()}
+    assert _project_model_fields() == {name: item["fields"] for name, item in expected.items()}, (
+        "Project models, fields or relation targets changed. Update the model's entry in "
+        "dj/apps/exports/project_model_census.json (fields plus human ownership/treatment; "
+        "one sorted key per model); on a merge conflict keep both sides' models."
+    )
     assert all(item["ownership"] and item["treatment"] and "UNRESOLVED" not in item["ownership"] + item["treatment"] for item in expected.values())
 
 
@@ -1086,3 +1094,24 @@ def test_composite_financial_rows_page_without_losing_records(creator_factory):
     caps = [row for row in finance_rows(owner.pk) if row["kind"] == "spend_cap"]
     assert len(caps) == 251
     assert {row["cap_m2z"] for row in caps} == set(range(251))
+
+
+def test_a_duplicate_account_export_task_runs_its_body_once(creator_factory, monkeypatch, mocker):
+    """Effect contract for ``exports.export_account_data_v1`` (#1278): the
+    QUEUED -> RUNNING compare-and-set lets exactly one copy of a redelivered
+    job build (and upload) the archive; the second returns without work."""
+    from dj.apps.jobs.duplicate_run import assert_duplicate_is_harmless
+    from procrastinate.contrib.django import app
+
+    monkeypatch.setattr("dj.apps.exports.rollout.ACCOUNT_EXPORT_ADMISSION_ENABLED", True)
+    job = PublicationExportJob.objects.create(
+        creator=creator_factory(), export_type=ExportType.ACCOUNT,
+        status=ExportStatus.QUEUED, file_name="free2z-account-data-pending.zip",
+    )
+    build = mocker.patch("dj.apps.exports.account_data.process_account_export_job")
+    assert_duplicate_is_harmless(
+        app.tasks["exports.export_account_data_v1"],
+        side_effects=lambda: build.call_count, expect_first=1, job_id=str(job.pk),
+    )
+    job.refresh_from_db()
+    assert job.status == ExportStatus.RUNNING

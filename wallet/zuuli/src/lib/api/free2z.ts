@@ -18,7 +18,15 @@ import {
   type OAuthCapture,
 } from "../oauth/transport";
 import type { OAuthStartResponse } from "../oauth/protocol";
-import { ApiError, basicLogin, getToken, mediaUrl, request, setToken } from "./http";
+import {
+  ApiError,
+  apiErrorCode,
+  getToken,
+  mediaUrl,
+  passwordTokenLogin,
+  request,
+  setToken,
+} from "./http";
 import {
   DonationContractError,
   IDEMPOTENT_DONATION_ROUTE,
@@ -45,6 +53,7 @@ import type {
   SocialAuthResult,
   SocialProvidersStatus,
   TuziTransaction,
+  TuziTransactionPage,
 } from "./types";
 import { parseSocialProvidersStatus } from "./social-providers";
 import {
@@ -159,18 +168,12 @@ export const auth = {
    * Classic username/password sign-in (a first-class login method, peer to
    * Login with Zcash).
    *
-   * Real flow:
-   *   1. `basicLogin` → Knox Basic-auth login (`/api/token/login/`) mints a token
-   *      without storing it.
-   *   2. `otpStatus()` (authenticated with that token) reports whether the
-   *      account has TOTP 2FA enabled.
-   *   3. If 2FA is ON we WITHHOLD the token and return `otp_required`, so an
-   *      abandoned code prompt never leaves a live session behind; the caller
-   *      finishes via `completeOtp`. If 2FA is OFF, the login is complete.
-   *
-   * (Knox's own login endpoint does not enforce OTP, so the second factor is
-   * gated here on the client — see the follow-up note about a token-upgrading
-   * OTP endpoint on the backend.)
+   * Real flow: `POST /api/token/password/` with the username and password.
+   * The server checks both and, for an account with TOTP 2FA, refuses to
+   * issue anything until the same request also carries a valid code: it
+   * answers 401 `{"code": "otp_required"}`, which we surface as
+   * `otp_required` so the caller finishes via `completeOtp`. No token ever
+   * exists before the second factor is verified (free2z/zuu#369).
    */
   async login(username: string, password: string): Promise<LoginResult> {
     if (useMock()) {
@@ -181,10 +184,20 @@ export const auth = {
         session: { token: "mock-knox-token", user: { ...mockUser, username } },
       };
     }
-    const token = await basicLogin(username, password);
-    const { enabled } = await auth.otpStatus(token);
-    if (enabled) {
-      return { status: "otp_required", username };
+    let token: string;
+    try {
+      ({ token } = await passwordTokenLogin(username, password));
+    } catch (e) {
+      const errorCode = apiErrorCode(e);
+      if (errorCode === "otp_required") {
+        return { status: "otp_required", username };
+      }
+      if (errorCode === "invalid_credentials") {
+        // A plain Error, not the 401 ApiError: a wrong password is not an
+        // expired session, so the form shows its "check your details" copy.
+        throw new Error("Sign-in failed. Check your username and password.");
+      }
+      throw e;
     }
     return {
       status: "complete",
@@ -202,10 +215,10 @@ export const auth = {
   },
 
   /**
-   * Finish a username/password login that requires 2FA. The backend's
-   * `/api/otp/login/` verifies the 6-digit TOTP `code` (it re-checks the
-   * password too); a wrong code throws. On success we mint a fresh Knox token
-   * via Basic-auth login and load the profile.
+   * Finish a username/password login that requires 2FA. The same
+   * `/api/token/password/` request, now with the 6-digit TOTP `code`: the
+   * server verifies password and code together and only then mints the
+   * Knox token. A wrong code throws.
    */
   async completeOtp(
     username: string,
@@ -222,21 +235,20 @@ export const auth = {
         user: { ...mockUser, username },
       };
     }
+    let token: string;
     try {
-      await request("/api/otp/login/", {
-        method: "POST",
-        anonymous: true,
-        body: { username, password, token: code },
-      });
+      ({ token } = await passwordTokenLogin(username, password, code));
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 400 || e.status === 401)) {
+      const errorCode = apiErrorCode(e);
+      // `otp_attempts_exhausted` stays an ApiError (429) so the UI shows its
+      // rate-limit message rather than "wrong code".
+      if (errorCode === "invalid_otp" || errorCode === "otp_required") {
         throw new Error(
           "That code didn't match. Check your authenticator app and try again.",
         );
       }
       throw e;
     }
-    const token = await basicLogin(username, password);
     return { token, user: await auth.me(token) };
   },
 
@@ -577,18 +589,33 @@ export const auth = {
 const mockCardOrders = new Map<string, CardPurchase>();
 
 export const tuzi = {
-  async transactions(): Promise<TuziTransaction[]> {
+  /**
+   * The newest page of the account's card purchases. This is not a complete
+   * 2Z activity history (Zcash purchases, sharing, memberships and usage are
+   * not in this ledger; see #1300), and `count` says how many purchases exist
+   * beyond the rows returned.
+   */
+  async transactions(): Promise<TuziTransactionPage> {
     if (useMock()) {
       await delay();
-      return mockTransactions;
+      return { results: mockTransactions, count: mockTransactions.length };
     }
-    // /api/stripe/transactions/ is the card-purchase ledger: every row credits
-    // 2Zs. Preserve a supplied kind (including unknown future kinds) and
-    // default missing kinds to "buy" for older purchase payloads.
+    // /api/stripe/transactions/ is the card-purchase ledger. Preserve a
+    // supplied kind (including unknown future kinds) and default missing kinds
+    // to "buy" for older purchase payloads. Issuance proof
+    // (status/credited/credited_m2z) passes through untouched.
     const page = await request<Paginated<TuziTransaction>>(
       "/api/stripe/transactions/",
     );
-    return (page.results ?? []).map((t) => ({ ...t, kind: t.kind ?? "buy" }));
+    const results = (page.results ?? []).map((t) => ({
+      ...t,
+      kind: t.kind ?? "buy",
+    }));
+    const count =
+      Number.isSafeInteger(page.count) && page.count >= results.length
+        ? page.count
+        : results.length;
+    return { results, count };
   },
 
   /**

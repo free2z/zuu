@@ -36,7 +36,7 @@ use f2z_ai::{
     auth::{Admitted, Gatekeeper, Principal},
 };
 use f2z_ai_proto::Event;
-use f2z_ai_proto::chat::{ChatRequest, ChatResponse};
+use f2z_ai_proto::chat::{ChatRequest, ChatResponse, OutputPart};
 use f2z_ai_testkit::mock::{MockProvider, Scenario};
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -248,12 +248,15 @@ impl<'de> Deserialize<'de> for J {
 /// SUCCESS fixture of that feature must declare. A new feature directory
 /// must be added here, which is the point: a directory the runner does not
 /// know is refused rather than silently skipped.
-pub const FEATURES: [(&str, Option<&str>); 6] = [
+pub const FEATURES: [(&str, Option<&str>); 7] = [
     ("text", None),
     ("sampling", None),
     ("structured_output", Some("structured_output")),
     ("tool_calling", Some("tools")),
     ("reasoning_effort", Some("reasoning_effort")),
+    // zuu#1151: budgets, summaries and reasoning deltas. Each fixture's
+    // request names the capability it exercises (`required_capabilities`).
+    ("reasoning", Some("reasoning")),
     ("system_messages", None),
 ];
 
@@ -546,6 +549,17 @@ pub fn required_capabilities(request: &J) -> BTreeSet<&'static str> {
     }
     if request.get("reasoning_effort").is_some() {
         out.insert("reasoning_effort");
+    }
+    if let Some(reasoning) = request.get("reasoning") {
+        for (member, cap) in [
+            ("effort", "reasoning_effort"),
+            ("budget_tokens", "reasoning_budget"),
+            ("summary", "reasoning_summary"),
+        ] {
+            if reasoning.get(member).is_some() {
+                out.insert(cap);
+            }
+        }
     }
     for (field, cap) in [
         ("seed", "seed"),
@@ -1177,9 +1191,15 @@ pub fn content_events(events: &[Event]) -> J {
     ))
 }
 
-/// The content events a `stream: false` reply is equivalent to.
+/// The content events a `stream: false` reply is equivalent to: its
+/// reasoning parts, then all text as one delta, then the complete calls.
 pub fn reply_events(reply: &ChatResponse) -> J {
     let mut out = Vec::new();
+    for part in &reply.message.content {
+        if let OutputPart::Reasoning { .. } = part {
+            out.push(serde_json::to_value(part).unwrap());
+        }
+    }
     let text = reply.message.text();
     if !text.is_empty() {
         out.push(json!({"type": "delta", "text": text}));

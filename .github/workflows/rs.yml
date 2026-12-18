@@ -43,7 +43,9 @@ jobs:
   changes:
     name: rs / changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Already ~4 of the old 5 minutes of policy checks; a timeout fails the
+    # gate closed, so the headroom only prevents spurious red.
+    timeout-minutes: 10
     outputs:
       rs: ${{ steps.filter.outputs.rs }}
       payment_hooks: ${{ steps.filter.outputs.payment_hooks }}
@@ -184,12 +186,13 @@ jobs:
         id: filter
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
 
-          # Manual runs, first pushes, and incomplete event payloads fail open
-          # into the full suite, never into an unverified skip.
+          # Only pull_request and merge_group events may skip. Pushes to main,
+          # manual runs, and incomplete event payloads have no BASE_SHA and fail
+          # open into the full suite, never into an unverified skip.
           if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] ||
              ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             echo "::notice::No usable base commit; running the full rs gate."

@@ -63,15 +63,18 @@ def test_cutoff_is_exact_and_provider_scoped(entry):
 
 @pytest.mark.django_db
 def test_clock_transition_applies_without_reseed(monkeypatch):
+    real_datetime = datetime
+    class Frozen(datetime):
+        when = real_datetime(2026, 12, 10, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.when
+    monkeypatch.setattr(retirements, 'datetime', Frozen)
     AIModel.objects.filter(provider='openai', model='gpt-5').delete()
     row = _make_model(model='gpt-5')
     assert AIModel.objects.enabled().filter(pk=row.pk).exists()
-    real_datetime = datetime
-    class AfterShutdown(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return real_datetime(2026, 12, 11, tzinfo=timezone.utc)
-    monkeypatch.setattr(retirements, 'datetime', AfterShutdown)
+    Frozen.when = real_datetime(2026, 12, 11, tzinfo=timezone.utc)
     assert not AIModel.objects.enabled().filter(pk=row.pk).exists()
     with pytest.raises(providers.ModelDisabled):
         providers.refuse_retired_model('openai', 'gpt-5')

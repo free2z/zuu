@@ -1,9 +1,10 @@
 """Reviewed lifecycle cutoffs for Free2Z catalogue/history and operator pins.
 
-Verified 2026-11-10. Exact IDs only: discovery presence (including provider
-redirects) is not evidence that an old price/capability contract still applies.
-Dates without a published time fail closed at 00:00 UTC. This inventory grants
-no replacement capabilities or prices. Keep historical migrations frozen.
+Verified 2026-11-10; grok-build-0.1 added 2026-12-14. Exact IDs only: discovery
+presence (including provider redirects) is not evidence that an old
+price/capability contract still applies. Dates without a published time fail
+closed at 00:00 UTC. This inventory grants no replacement capabilities or
+prices. Keep historical migrations frozen.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -78,6 +79,12 @@ RETIREMENTS = (
     ), "https://docs.x.ai/developers/migration/may-15-retirement"),
     Retirement("xai", "2026-11-02", ("grok-imagine-image-quality",),
                "https://docs.x.ai/developers/migration/imagine-image-quality-nov-2"),
+    # Found by the 2026-12-14 price review (#1291): the model left the
+    # official pricing page and its model page; the release notes record end
+    # of life on 2026-11-19 ("no longer served on the API"). No time is given,
+    # so it fails closed at 00:00 UTC. No replacement price is inherited.
+    Retirement("xai", "2026-11-19", ("grok-build-0.1",),
+               "https://docs.grok.com/developers/release-notes"),
 )
 
 

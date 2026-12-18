@@ -378,6 +378,9 @@ async fn estimate_off_runtime(
                 .map(|p| match p {
                     ContentPart::Text { text } => text.len(),
                     ContentPart::Image { data, .. } => data.len(),
+                    ContentPart::Reasoning { .. } => {
+                        serde_json::to_vec(p).map_or(usize::MAX, |b| b.len())
+                    }
                 })
                 .chain(
                     m.tool_calls
@@ -431,7 +434,7 @@ fn plan_with(
     if request.messages.iter().any(|m| {
         m.content
             .iter()
-            .any(|p| !matches!(p, ContentPart::Text { .. }))
+            .any(|p| !matches!(p, ContentPart::Text { .. } | ContentPart::Reasoning { .. }))
     }) {
         return Err(ApiFailure::new(
             ErrorCode::InvalidRequest,
@@ -452,10 +455,13 @@ fn plan_with(
     // response_format never receives the call without it.
     crate::provider::sampling::check(request, &model)?;
     crate::provider::check_response_format(request, &model)?;
-    // And a reasoning_effort the model or its adapter cannot honour. Effort
-    // changes no bound below: reasoning tokens are output tokens, and the
-    // hold already reserves the worst case of the whole output cap.
-    crate::provider::check_reasoning_effort(request, &model)?;
+    // And a reasoning control (effort, budget, summary) the model or its
+    // adapter cannot honour. Effort changes no bound below: reasoning tokens
+    // are output tokens, and the hold already reserves the worst case of the
+    // whole output cap. A thinking budget must fit below that cap, checked
+    // once the cap is clamped (`budget_fits`).
+    crate::provider::check_reasoning(request, &model)?;
+    let budget = crate::provider::reasoning_budget(request, &model);
     // The input estimate (crate::estimate): the provider's own tokeniser
     // over messages, tool definitions and the response_format schema with
     // the measured per-message / per-tool / per-schema framing, for a model
@@ -515,7 +521,50 @@ fn plan_with(
     let reasoning_output = model.capabilities.reasoning
         || model.capabilities.reasoning_effort
         || model.controls.effort_levels.is_some()
-        || request.reasoning_effort.is_some();
+        || request.reasoning_effort.is_some()
+        || request.reasoning.is_some();
+    // design §3.5.4: a thinking budget must be strictly below the output cap
+    // after clamping, or the call is refused with the clamping bound's code
+    // — never silently lowered. `output` is the cap the provider would be
+    // given; `affordable` says whether affordability lowered it below the
+    // `ceiling` of the window, the model and the request.
+    let model_max_output = model.max_output_tokens;
+    let budget_fits = |output: u64, affordable: bool| -> Result<(), ApiFailure> {
+        let Some(budget) = budget.filter(|b| *b >= output) else {
+            return Ok(());
+        };
+        let (code, message) = if affordable {
+            if c.cap_remaining_milli_2z
+                .is_some_and(|cap| cap < c.available_milli_2z)
+            {
+                (
+                    ErrorCode::CapExceeded,
+                    "the app's remaining budget cannot cover output above the reasoning budget",
+                )
+            } else {
+                (
+                    ErrorCode::InsufficientBalance,
+                    "the balance cannot cover output above the reasoning budget",
+                )
+            }
+        } else if output == window
+            && window < model_max_output
+            && request.max_output_tokens.is_none_or(|asked| window < asked)
+        {
+            (
+                ErrorCode::ContextLengthExceeded,
+                "the input leaves no more of the context window than the reasoning budget",
+            )
+        } else {
+            (
+                ErrorCode::InvalidRequest,
+                "the reasoning budget must be below max_output_tokens",
+            )
+        };
+        Err(crate::provider::reasoning_budget_refusal(
+            code, message, budget, output,
+        ))
+    };
     let mut p = Plan {
         model,
         input,
@@ -577,6 +626,7 @@ fn plan_with(
             }
             return Err(failure);
         }
+        budget_fits(asked, false)?;
         p.output = asked;
         p.hold = required;
         return Ok(p);
@@ -623,6 +673,7 @@ fn plan_with(
             high = mid.saturating_sub(1);
         }
     }
+    budget_fits(low, low < ceiling)?;
     p.output = low;
     p.hold = p.worst(low)?;
     Ok(p)
@@ -962,7 +1013,7 @@ impl ChatBackend for Metered {
                 let n=u64::try_from(numerator.div_ceil(1_000_000_000_000)).map_err(|_| invalid())?;
                 if n > SAFE_INTEGER { return Err(invalid()); } prices.insert(name.into(),json!(n));
             }
-            Ok(json!({"id":m.id,"provider":m.provider,"display_name":m.id,"context_window":m.context_window,"max_output_tokens":m.max_output_tokens,"capabilities":{"vision":false,"tools":m.capabilities.tools,"reasoning":m.capabilities.reasoning,"structured_output":crate::provider::structured_output_supported(m),"strict_tools":m.capabilities.tools && crate::provider::strict_tools_supported(m),"forced_tool_choice":crate::provider::forced_tool_choice_supported(m),"top_k":m.api_style == f2z_ai_proto::catalog::ApiStyle::AnthropicMessages || (m.api_style == f2z_ai_proto::catalog::ApiStyle::OpenaiChat && m.capabilities.top_k),"seed":m.api_style == f2z_ai_proto::catalog::ApiStyle::OpenaiChat && m.capabilities.seed,"logprobs":m.api_style != f2z_ai_proto::catalog::ApiStyle::AnthropicMessages && m.capabilities.logprobs,"penalties":m.api_style == f2z_ai_proto::catalog::ApiStyle::OpenaiChat && m.capabilities.penalties,"reasoning_effort":crate::provider::reasoning_effort_supported(m)},"controls":models_controls(m),"prices":prices,"min_charge_2z":m.min_charge_2z,"ttfb_timeout_ms":m.ttfb_timeout_ms}))
+            Ok(json!({"id":m.id,"provider":m.provider,"display_name":m.id,"context_window":m.context_window,"max_output_tokens":m.max_output_tokens,"capabilities":{"vision":false,"tools":m.capabilities.tools,"reasoning":m.capabilities.reasoning,"structured_output":crate::provider::structured_output_supported(m),"strict_tools":m.capabilities.tools && crate::provider::strict_tools_supported(m),"forced_tool_choice":crate::provider::forced_tool_choice_supported(m),"top_k":m.api_style == f2z_ai_proto::catalog::ApiStyle::AnthropicMessages || (m.api_style == f2z_ai_proto::catalog::ApiStyle::OpenaiChat && m.capabilities.top_k),"seed":m.api_style == f2z_ai_proto::catalog::ApiStyle::OpenaiChat && m.capabilities.seed,"logprobs":m.api_style != f2z_ai_proto::catalog::ApiStyle::AnthropicMessages && m.capabilities.logprobs,"penalties":m.api_style == f2z_ai_proto::catalog::ApiStyle::OpenaiChat && m.capabilities.penalties,"reasoning_effort":crate::provider::reasoning_effort_supported(m),"reasoning_budget":crate::provider::reasoning_budget_supported(m),"reasoning_summary":crate::provider::reasoning_summary_supported(m)},"controls":models_controls(m),"prices":prices,"min_charge_2z":m.min_charge_2z,"ttfb_timeout_ms":m.ttfb_timeout_ms}))
         }).collect::<Result<Vec<_>, ApiFailure>>()?;
         Ok(
             json!({"catalog_version":cat.version,"includes_markup_bps":c.markup().0,"models":models}),
@@ -1414,6 +1465,8 @@ fn is_terminal_refusal(failure: &ApiFailure) -> bool {
             || reason == crate::provider::RESPONSE_FORMAT_UNSUPPORTED
             || reason == crate::provider::TOOLS_UNSUPPORTED
             || reason == crate::provider::REASONING_EFFORT_UNSUPPORTED
+            || reason == crate::provider::REASONING_UNSUPPORTED
+            || reason == crate::provider::REASONING_BUDGET
     )
 }
 
@@ -1429,6 +1482,12 @@ fn models_controls(m: &CatalogModel) -> Value {
         && let Some(levels) = &m.controls.effort_levels
     {
         controls.insert("effort_levels".into(), json!(levels));
+    }
+    if crate::provider::reasoning_effort_supported(m)
+        && m.api_style == f2z_ai_proto::catalog::ApiStyle::AnthropicMessages
+        && let Some(budgets) = &m.controls.effort_budgets
+    {
+        controls.insert("effort_budgets".into(), json!(budgets));
     }
     if crate::provider::reasoning_effort_supported(m) && m.controls.tools_require_effort_none {
         controls.insert("tools_require_effort_none".into(), json!(true));
@@ -2059,6 +2118,26 @@ impl Upstream for MeterStream {
                     Event::Delta(delta) => {
                         let mut n = lock(&self.active.output_bytes);
                         *n = n.saturating_add(u64::try_from(delta.text.len()).unwrap_or(u64::MAX));
+                        let encoding = lock(&self.active.plan)
+                            .as_ref()
+                            .map(|p| crate::estimate::output_encoding(&p.model));
+                        if let Some(encoding) = encoding {
+                            lock(&self.active.produced).text.push(encoding, &delta.text);
+                        }
+                    }
+                    // Reasoning is output the provider bills (zuu#1151):
+                    // it commits the call like text, and its text — when
+                    // the provider shows it — enters the interrupted-stream
+                    // output estimate. State alone (a signature) still
+                    // marks output as produced. On a reasoning request the
+                    // estimate is the full output cap anyway
+                    // (`estimated_usage`), so nothing here can lower it.
+                    Event::ReasoningDelta(delta) => {
+                        let mut n = lock(&self.active.output_bytes);
+                        *n = n.saturating_add(
+                            u64::try_from(delta.text.len().max(1)).unwrap_or(u64::MAX),
+                        );
+                        drop(n);
                         let encoding = lock(&self.active.plan)
                             .as_ref()
                             .map(|p| crate::estimate::output_encoding(&p.model));
@@ -3016,6 +3095,117 @@ mod tests {
             plan(&long(clamped, true), &narrow, &rich).unwrap().output,
             clamped
         );
+    }
+
+    // zuu#1151, design §3.5.4: a thinking budget must sit strictly below the
+    // output cap after clamping, or the call is refused with the clamping
+    // bound's code and `reason: "reasoning_budget"` — never lowered.
+    fn thinking(context_window: u64) -> VerifiedCatalog {
+        let mut catalog = serde_json::to_value(priced(context_window).catalog()).unwrap();
+        let model = &mut catalog["models"][0];
+        model["provider"] = json!("anthropic");
+        model["api_style"] = json!("anthropic_messages");
+        model["capabilities"] =
+            json!({"reasoning": true, "reasoning_budget": true, "reasoning_effort": true});
+        model["controls"] = json!({"effort_budgets": {"low": 1024, "high": 4096}});
+        VerifiedCatalog::from_verified(serde_json::from_value(catalog).unwrap()).unwrap()
+    }
+    fn budgeted(tokens: u64, reasoning: serde_json::Value) -> ChatRequest {
+        let mut request = serde_json::to_value(ask(tokens, false)).unwrap();
+        request["reasoning"] = reasoning;
+        serde_json::from_value(request).unwrap()
+    }
+    fn budget_refusal(e: &ApiFailure, code: ErrorCode, budget: u64) {
+        assert_eq!(e.code(), code.as_str(), "{e:?}");
+        assert_eq!(
+            e.detail_of("reason"),
+            Some(&json!(crate::provider::REASONING_BUDGET))
+        );
+        assert_eq!(
+            e.detail_of("field"),
+            Some(&json!("reasoning.budget_tokens"))
+        );
+        assert_eq!(e.detail_of("budget_tokens"), Some(&json!(budget)));
+        assert!(is_terminal_refusal(e), "persisted as the key's answer");
+    }
+
+    #[test]
+    fn a_thinking_budget_below_the_cap_is_admitted_and_marks_reasoning_output() {
+        let rich = ctx(u64::from(u32::MAX), None);
+        let p = plan(
+            &budgeted(2048, json!({"budget_tokens": 1024})),
+            &thinking(200_000),
+            &rich,
+        )
+        .unwrap();
+        assert_eq!(p.output, 2048);
+        // An interrupted call without provider usage settles on the whole
+        // output cap: hidden reasoning is never free.
+        assert!(p.reasoning_output);
+        // The effort table gives the same answer.
+        let p = plan(
+            &budgeted(2048, json!({"effort": "low"})),
+            &thinking(200_000),
+            &rich,
+        )
+        .unwrap();
+        assert_eq!(p.output, 2048);
+    }
+
+    #[test]
+    fn a_thinking_budget_at_or_above_the_clamped_cap_is_refused_with_its_bound() {
+        let rich = ctx(u64::from(u32::MAX), None);
+        // The request's own cap.
+        let e = plan(
+            &budgeted(2048, json!({"budget_tokens": 2048})),
+            &thinking(200_000),
+            &rich,
+        )
+        .err()
+        .unwrap();
+        budget_refusal(&e, ErrorCode::InvalidRequest, 2048);
+        assert_eq!(e.detail_of("max_output_tokens"), Some(&json!(2048)));
+        // The effort table's budget against the request's cap.
+        let e = plan(
+            &budgeted(4096, json!({"effort": "high"})),
+            &thinking(200_000),
+            &rich,
+        )
+        .err()
+        .unwrap();
+        budget_refusal(&e, ErrorCode::InvalidRequest, 4096);
+        // Affordability: the default clamp would lower the cap below the
+        // budget — refused as the balance, not silently shortened.
+        let low = ctx(5_000, None);
+        let clamped = plan(&ask(1800, false), &thinking(200_000), &low)
+            .unwrap()
+            .output;
+        assert!(clamped < 1024, "{clamped}");
+        let e = plan(
+            &budgeted(1800, json!({"budget_tokens": 1024})),
+            &thinking(200_000),
+            &low,
+        )
+        .err()
+        .unwrap();
+        budget_refusal(&e, ErrorCode::InsufficientBalance, 1024);
+        assert_eq!(e.detail_of("max_output_tokens"), Some(&json!(clamped)));
+        // The app cap.
+        let e = plan(
+            &budgeted(1800, json!({"budget_tokens": 1024})),
+            &thinking(200_000),
+            &ctx(u64::from(u32::MAX), Some(5_000)),
+        )
+        .err()
+        .unwrap();
+        budget_refusal(&e, ErrorCode::CapExceeded, 1024);
+        // The context window: a long input leaves less than the budget.
+        let mut long = budgeted(8192, json!({"budget_tokens": 1024}));
+        long.messages[0].content = vec![ContentPart::Text {
+            text: "x".repeat(7500),
+        }];
+        let e = plan(&long, &thinking(8192), &rich).err().unwrap();
+        budget_refusal(&e, ErrorCode::ContextLengthExceeded, 1024);
     }
 
     // Structured output (response_format): gated on the adapter and the
