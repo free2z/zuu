@@ -1348,9 +1348,9 @@ oauthlib==4.0.1 \
     #   -r requirements/main.in
     #   django-oauth-toolkit
     #   requests-oauthlib
-openai==3.56.0 \
-    --hash=sha256:24043ea80048ed1cd6c263c4fc4192406d05c418e87e89310eecbf55a9021c32 \
-    --hash=sha256:c99192c0a08f572042e50a74c42e325f70a44308fbb0c0c8f3aeb1ba0d52a567
+openai==3.62.2 \
+    --hash=sha256:5e8e1dcfd6155fb045d6405f7c6f915a261fd23b54c08dcf27932074244e1eac \
+    --hash=sha256:8b8cc1e3f7455c2df34372fa2762d00ea87b86dadfd9799ae32124a3e74b9f2f
     # via -r requirements/main.in
 opentelemetry-api==1.45.2 \
     --hash=sha256:2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34 \
