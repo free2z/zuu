@@ -37,6 +37,12 @@ function isStripeHostedCheckoutUrl(value: unknown): value is string {
 const MAX_SUBSCRIPTION_MAX_PRICE = 1_000_000;
 const ACTION_COOLDOWN_MS = 1500;
 const RENEWAL_SUMMARY_TIMEOUT_MS = 5_000;
+// Short: the lookup only chooses between two wordings of one line, and it
+// sits on the billing page's critical path for an app's visitor.
+const CONNECTED_APP_TIMEOUT_MS = 1_500;
+// The OIDC application's `name` column is 255 characters; a longer value is
+// not one Free2Z registered.
+const MAX_APP_NAME_LENGTH = 255;
 const CHECKOUT_REF_PATTERN = /^[a-zA-Z0-9_-]{3,128}$/;
 // Module-level and shared by every request that falls back, so it is frozen:
 // a mutation here would poison the summary for every later visitor.
@@ -212,6 +218,46 @@ async function safeRenewalSummaryJson(
   }
 }
 
+/**
+ * The registered name of the app that sent the visitor here
+ * (`/buy-2z?client_id=` becomes `app`), so the page can say which app to go
+ * back to. Only an app the signed-in user has a **live grant** for is named,
+ * and the name is the one Free2Z registered (the same one the consent screen
+ * and Connected apps show), never text from the URL: anyone can put a link
+ * with an arbitrary `client_id` in front of a user. Any other case, including
+ * a failed or slow lookup, is `null`, and the page keeps its neutral line.
+ */
+async function connectedAppName(
+  fetchFn: typeof fetch,
+  apiBase: string,
+  sessionId: string,
+  clientId: string | null,
+): Promise<string | null> {
+  if (!clientId) return null;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(
+    () => controller.abort(),
+    CONNECTED_APP_TIMEOUT_MS,
+  );
+  try {
+    const response = await fetchFn(`${apiBase}/api/oauth/grants/`, {
+      headers: { Cookie: `sessionid=${sessionId}` },
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const grants: unknown = await response.json();
+    if (!Array.isArray(grants)) return null;
+    const grant = grants.find((candidate) => candidate?.client_id === clientId);
+    const name = typeof grant?.name === "string" ? grant.name.trim() : "";
+    return name && name.length <= MAX_APP_NAME_LENGTH ? name : null;
+  } catch {
+    // Supplementary, like the renewal summary: never fail the billing page.
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export const load: PageServerLoad = async ({
   params,
   cookies,
@@ -246,6 +292,7 @@ export const load: PageServerLoad = async ({
   const subscriberOrdering =
     url.searchParams.get("fanOrder") === "expires" ? "expires" : "-max_price";
   const checkoutRef = getCheckoutRef(url.searchParams.get("checkoutRef"));
+  const returningApp = usableClientId(url.searchParams.get("app"));
 
   try {
     const creator = await requireDashboardOwner(
@@ -267,30 +314,37 @@ export const load: PageServerLoad = async ({
       page: String(transactionsPage),
     });
 
-    const [subscriptions, transactions, subscribers, renewalSummary, pricing] =
-      await Promise.all([
-        safeJson(
-          fetch,
-          `${apiBase}/api/tuzis/my-subscriptions?${subscriptionsQuery.toString()}`,
-          sessionId,
-        ),
-        safeJson(
-          fetch,
-          `${apiBase}/api/stripe/transactions/?${transactionsQuery.toString()}`,
-          sessionId,
-        ),
-        safeJson(
-          fetch,
-          `${apiBase}/api/tuzis/my-subscribers?${subscribersQuery.toString()}`,
-          sessionId,
-        ),
-        safeRenewalSummaryJson(
-          fetch,
-          `${apiBase}/api/tuzis/my-subscriptions-summary`,
-          sessionId,
-        ),
-        fetchPricing(fetch, apiBase),
-      ]);
+    const [
+      subscriptions,
+      transactions,
+      subscribers,
+      renewalSummary,
+      pricing,
+      returningAppName,
+    ] = await Promise.all([
+      safeJson(
+        fetch,
+        `${apiBase}/api/tuzis/my-subscriptions?${subscriptionsQuery.toString()}`,
+        sessionId,
+      ),
+      safeJson(
+        fetch,
+        `${apiBase}/api/stripe/transactions/?${transactionsQuery.toString()}`,
+        sessionId,
+      ),
+      safeJson(
+        fetch,
+        `${apiBase}/api/tuzis/my-subscribers?${subscribersQuery.toString()}`,
+        sessionId,
+      ),
+      safeRenewalSummaryJson(
+        fetch,
+        `${apiBase}/api/tuzis/my-subscriptions-summary`,
+        sessionId,
+      ),
+      fetchPricing(fetch, apiBase),
+      connectedAppName(fetch, apiBase, sessionId, returningApp),
+    ]);
 
     return {
       creator,
@@ -305,6 +359,7 @@ export const load: PageServerLoad = async ({
       transactionsPage,
       subscribersPage,
       checkoutRef,
+      returningAppName,
       pageSize: DEFAULT_PAGE_SIZE,
     };
   } catch (err: any) {

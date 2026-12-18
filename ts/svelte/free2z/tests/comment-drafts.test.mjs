@@ -249,10 +249,23 @@ test("survives storage being unavailable or throwing", () => {
   );
 });
 
-test("getDraftStorage returns null when sessionStorage is absent (SSR)", () => {
-  // Node 26 exposes sessionStorage with no window. SSR is the absence of
-  // window, and that storage must not be treated as the browser's.
+test("getDraftStorage rejects server storage whether or not Node exposes it", () => {
   assert.equal(typeof window, "undefined");
-  assert.equal(typeof sessionStorage, "object");
-  assert.equal(getDraftStorage(), null);
+  const original = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "sessionStorage",
+  );
+  try {
+    // Exercise both Node runtime shapes independently of the host version.
+    for (const storage of [undefined, fakeStorage()]) {
+      Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: storage,
+      });
+      assert.equal(getDraftStorage(), null);
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else delete globalThis.sessionStorage;
+  }
 });

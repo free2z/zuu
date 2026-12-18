@@ -1378,6 +1378,7 @@
         "cardTab": "Tarjeta",
         "description": "Compre 2Z para compartir créditos de uso, suscribirse y promover contenido.",
         "returnToApp": "Cuando termine, vuelva a su aplicación. Mostrará su nuevo saldo en cuanto se acredite el pago.",
+        "returnToNamedApp": "Cuando termine, vuelva a «{app}». La aplicación mostrará su nuevo saldo en cuanto se acredite el pago.",
         "title": "Recargar saldo",
         "zcashTab": "Zcash"
       },
@@ -2373,7 +2374,11 @@
       "choose": "Elige una pantalla compartida",
       "you": "Tú",
       "subscribeError": "Hay una pantalla compartida, pero este dispositivo no pudo suscribirse a su vídeo.",
-      "unsubscribeError": "Terminó una pantalla compartida, pero no se pudo cerrar su suscripción de vídeo."
+      "unsubscribeError": "Terminó una pantalla compartida, pero no se pudo cerrar su suscripción de vídeo.",
+      "overflow": "Se muestran {visible} de {total} pantallas compartidas. Elige un nombre para cambiar de pantalla.",
+      "unsupported": "Este navegador no puede compartir la pantalla. Aun así puedes ver aquí las pantallas compartidas.",
+      "limitReached": "Esta sala permite {max} pantallas compartidas a la vez y todas están en uso. Podrás compartir cuando alguien deje de hacerlo.",
+      "dismiss": "Cerrar"
     },
     "backToProfile": "Volver al perfil",
     "isLive": "{name} está transmitiendo en vivo",

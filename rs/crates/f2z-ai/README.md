@@ -78,7 +78,10 @@ and `reason: "reasoning_budget"` — never lowered. Shown reasoning streams as
 Completions `reasoning_content`) and returns as `reasoning` output parts with
 `provider_state`; an assistant turn's reasoning part is forwarded only to the
 provider that produced it (Anthropic `thinking` / `redacted_thinking`, first
-in the turn). Reasoning is metered as output — the provider's `output_tokens`
+in the turn). On `/v1/chat/completions` the closing state streams as
+`delta.f2z.provider_state`, and an `assistant` message takes the reasoning
+part back in its `content` (zuu#1792), so a tool loop with thinking continues
+there too. Reasoning is metered as output — the provider's `output_tokens`
 already contain it — and a `reasoning_delta` counts as output produced, so a
 failure after thinking settles rather than releases.
 

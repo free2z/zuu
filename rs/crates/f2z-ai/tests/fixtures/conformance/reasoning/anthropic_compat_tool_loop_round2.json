@@ -1,0 +1,344 @@
+{
+  "name": "anthropic_compat_tool_loop_round2",
+  "feature": "reasoning",
+  "source": "Anthropic Messages extended thinking with tool use (platform.claude.com/docs/en/build-with-claude/extended-thinking, 'Extended thinking with tool use' and 'Preserving thinking blocks'; anthropic-sdk-python 1.17.0 ThinkingBlockParam, SignatureDelta, ToolUseBlock, InputJSONDelta): round two of the tool loop (zuu#1792). The client sends round one's reasoning part back unmodified on the assistant turn that carried the tool call, with the tool result; the thinking block goes upstream first in the assistant turn with its signature, before the tool_use. Reasoning another provider produced, and reasoning without state, are dropped (never sent). Synthetic, documented shape.",
+  "api_style": "anthropic_messages",
+  "provider": "anthropic",
+  "catalog_model": {
+    "capabilities": {
+      "tools": true,
+      "reasoning": true,
+      "reasoning_budget": true
+    }
+  },
+  "request": {
+    "model": "m-anthropic",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of 3/4? Use the tool."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "Halving means 3/4 times 1/2; check it with the tool.",
+            "provider_state": {
+              "provider": "anthropic",
+              "signature": "EqQBCkgIARABGAIiQHRvb2wtbG9vcC1maXh0dXJlLXNpZ25hdHVyZQ=="
+            }
+          },
+          {
+            "type": "reasoning",
+            "text": "Another provider's reasoning.",
+            "provider_state": {
+              "provider": "openai",
+              "signature": "bm90LWFudGhyb3BpYw=="
+            }
+          },
+          {
+            "type": "reasoning",
+            "text": "Reasoning without state."
+          }
+        ],
+        "tool_calls": [
+          {
+            "id": "toolu_01HalveThreeQuarters",
+            "name": "halve",
+            "arguments": "{\"x\": \"3/4\"}"
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "toolu_01HalveThreeQuarters",
+        "content": [
+          {
+            "type": "text",
+            "text": "3/8"
+          }
+        ]
+      }
+    ],
+    "max_output_tokens": 2048,
+    "tools": [
+      {
+        "name": "halve",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "reasoning": {
+      "budget_tokens": 1024
+    }
+  },
+  "expect": {
+    "refusal": null,
+    "provider_request": {
+      "model": "m-anthropic-upstream",
+      "max_tokens": 2048,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Half of 3/4? Use the tool."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Halving means 3/4 times 1/2; check it with the tool.",
+              "signature": "EqQBCkgIARABGAIiQHRvb2wtbG9vcC1maXh0dXJlLXNpZ25hdHVyZQ=="
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01HalveThreeQuarters",
+              "name": "halve",
+              "input": {
+                "x": "3/4"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01HalveThreeQuarters",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "3/8"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "thinking": {
+        "type": "enabled",
+        "budget_tokens": 1024
+      },
+      "tools": [
+        {
+          "name": "halve",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ],
+      "tool_choice": null,
+      "parallel_tool_calls": null,
+      "reasoning_effort": null,
+      "reasoning": null,
+      "service_tier": null,
+      "store": null
+    },
+    "provider_stream": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_01LoopRoundTwo\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":538,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Half of 3/4\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" is 3/8.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":14}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    "events": [
+      {
+        "type": "delta",
+        "text": "Half of 3/4"
+      },
+      {
+        "type": "delta",
+        "text": " is 3/8."
+      }
+    ],
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 538,
+      "output_tokens": 14,
+      "reasoning_tokens": 0,
+      "tool_calls": 0
+    },
+    "hold_extends": 0,
+    "encodings": {
+      "chat_completions": {
+        "chunks": [
+          {
+            "id": "$CALL_ID",
+            "object": "chat.completion.chunk",
+            "created": "$CREATED",
+            "model": "m-anthropic",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {
+                  "role": "assistant",
+                  "content": ""
+                },
+                "finish_reason": null
+              }
+            ],
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "model": "m-anthropic",
+              "hold_2z": 28,
+              "requested_model": "m-anthropic",
+              "provider": "anthropic",
+              "max_output_tokens": 2048,
+              "input_tokens_estimate": 1874
+            }
+          },
+          {
+            "id": "$CALL_ID",
+            "object": "chat.completion.chunk",
+            "created": "$CREATED",
+            "model": "m-anthropic",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {
+                  "content": "Half of 3/4"
+                },
+                "finish_reason": null
+              }
+            ]
+          },
+          {
+            "id": "$CALL_ID",
+            "object": "chat.completion.chunk",
+            "created": "$CREATED",
+            "model": "m-anthropic",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {
+                  "content": " is 3/8."
+                },
+                "finish_reason": null
+              }
+            ]
+          },
+          {
+            "id": "$CALL_ID",
+            "object": "chat.completion.chunk",
+            "created": "$CREATED",
+            "model": "m-anthropic",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop"
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 538,
+              "completion_tokens": 14,
+              "total_tokens": 552,
+              "prompt_tokens_details": {
+                "cached_tokens": 0
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              }
+            },
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "model": "m-anthropic",
+              "hold_2z": 28,
+              "requested_model": "m-anthropic",
+              "provider": "anthropic",
+              "max_output_tokens": 2048,
+              "input_tokens_estimate": 1874,
+              "charged_2z": 1,
+              "receipt_id": "$RECEIPT_ID",
+              "finish_reason": "stop",
+              "settlement": "settled",
+              "released_2z": 27,
+              "collected_milli_2z": 1000,
+              "shortfall_milli_2z": 0,
+              "cap_remaining_milli_2z": null,
+              "usage_source": "provider"
+            }
+          }
+        ],
+        "response": {
+          "id": "$CALL_ID",
+          "object": "chat.completion",
+          "created": "$CREATED",
+          "model": "m-anthropic",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Half of 3/4 is 3/8."
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 538,
+            "completion_tokens": 14,
+            "total_tokens": 552,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          },
+          "f2z": {
+            "call_id": "$CALL_ID",
+            "model": "m-anthropic",
+            "hold_2z": 28,
+            "requested_model": "m-anthropic",
+            "provider": "anthropic",
+            "charged_2z": 1,
+            "receipt_id": "$RECEIPT_ID",
+            "finish_reason": "stop",
+            "settlement": "settled",
+            "released_2z": 27,
+            "collected_milli_2z": 1000,
+            "shortfall_milli_2z": 0,
+            "cap_remaining_milli_2z": null,
+            "usage_source": "provider",
+            "message": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Half of 3/4 is 3/8."
+                }
+              ]
+            },
+            "usage": {
+              "input_tokens": 538,
+              "cached_input_tokens": 0,
+              "cache_write_tokens": 0,
+              "output_tokens": 14,
+              "reasoning_tokens": 0,
+              "images": 0,
+              "tool_calls": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}
