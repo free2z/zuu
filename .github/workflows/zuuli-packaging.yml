@@ -184,6 +184,24 @@ jobs:
           cache: gradle
       - name: Remove distrusted Java CA roots
         run: sudo "$JAVA_HOME/bin/java" "$GITHUB_WORKSPACE/.github/scripts/RemoveDistrustedRoots.java" "$JAVA_HOME/lib/security/cacerts"
+      # Maven Central answers bursts from shared runner IPs with HTTP 429.
+      # Gradle 8.14 already retries 429/5xx, but only 3 attempts 1s and 2s
+      # apart, then disables the repository for the rest of the build, and a
+      # throttled runner IP stays throttled for minutes. These are Gradle's
+      # own retry knobs (10 attempts, doubling from 1s, ~8.5 min total); they
+      # change no resolved artifact and add no mirror. User-home properties
+      # reach buildSrc and every nested build, unlike GRADLE_OPTS.
+      - name: Retry throttled Gradle dependency downloads with backoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle"
+          cat >> "$HOME/.gradle/gradle.properties" <<'EOF'
+          systemProp.org.gradle.internal.repository.max.tentatives=10
+          systemProp.org.gradle.internal.repository.initial.backoff=1000
+          systemProp.org.gradle.internal.network.retry.max.attempts=10
+          systemProp.org.gradle.internal.network.retry.initial.backOff=1000
+          EOF
       # dtolnay/rust-toolchain's version branches hardcode the compiler in
       # action.yml, so this commit is itself the version pin and the trailing
       # comment is its only readable record. Bumping the toolchain means moving
