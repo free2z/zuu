@@ -82,15 +82,9 @@ ignore = [
   { id = "RUSTSEC-2026-0371", reason = "zbus_names 4: functionality moved into zbus 6; transitive through Tauri Linux zbus 5; no patched standalone release or vulnerability identified. Follow-up #1237; recheck by 2026-11-20" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5: derives moved into zbus 6; transitive through Tauri Linux zbus 5; no patched standalone release or vulnerability identified. Follow-up #1237; recheck by 2026-11-20" },
 
-  # Build-time only: proc macros and Unicode tables used by proc-macro crates.
-  # None of this ships in a release binary.
-  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error 1.0.4: unmaintained; build-time proc-macro dependency, no code in the shipped binary" },
+  # Build-time only: a proc macro. None of this ships in a release binary.
+  # Tauri 2.13 (gtk 0.19) dropped proc-macro-error 1.0.4 and the unic-* tables.
   { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2 2.0.1: unmaintained; build-time proc-macro dependency, no code in the shipped binary" },
-  { id = "RUSTSEC-2025-0075", reason = "unic-char-range 0.9.0: unmaintained; build-time Unicode tables" },
-  { id = "RUSTSEC-2025-0080", reason = "unic-common 0.9.0: unmaintained; build-time Unicode tables" },
-  { id = "RUSTSEC-2025-0081", reason = "unic-char-property 0.9.0: unmaintained; build-time Unicode tables" },
-  { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version 0.9.0: unmaintained; build-time Unicode tables" },
-  { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident 0.9.0: unmaintained; build-time Unicode tables" },
 ]
 
 # =============================================================================

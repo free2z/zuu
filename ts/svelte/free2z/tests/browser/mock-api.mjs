@@ -3332,6 +3332,29 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  // The billing page names the app that sent the visitor (`?app=`) only
+  // from the user's own live grants: `aha-ios` is connected, every other id
+  // is not.
+  if (url.pathname === "/api/oauth/grants/" && isBillingSession) {
+    response.end(
+      JSON.stringify([
+        {
+          client_id: "aha-ios",
+          application_id: "6f1c1a52-1b2c-4d3e-8f90-123456789abc",
+          name: "Aha Tutor",
+          developer: "aha",
+          scope: ["openid", "balance:read", "ai:invoke"],
+          spend_cap_2z: 500,
+          cap_period: "month",
+          markup_bps: 0,
+          generation: 1,
+          consented_at: "2026-10-01T12:00:00Z",
+        },
+      ]),
+    );
+    return;
+  }
+
   if (
     url.pathname === "/api/tuzis/my-subscriptions-summary" &&
     isBillingSession

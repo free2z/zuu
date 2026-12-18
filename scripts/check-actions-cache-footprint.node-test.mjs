@@ -187,7 +187,7 @@ test("the sole entry of a protected family is never evicted, even when it is the
   assert.deepEqual([...plan.protectedIds].sort(), [1, 2]);
 });
 
-test("all four protected substrings are individually honored", () => {
+test("every protected substring is individually honored", () => {
   const entries = PROTECTED_SUBSTRINGS.map((substring, index) =>
     entry(
       index + 1,
@@ -198,7 +198,19 @@ test("all four protected substrings are individually honored", () => {
   );
   const plan = planEviction(entries, { thresholdBytes: 1 * BYTES_PER_GB });
   assert.deepEqual(plan.toDelete, []);
-  assert.equal(plan.protectedIds.size, 4);
+  assert.equal(plan.protectedIds.size, PROTECTED_SUBSTRINGS.length);
+});
+
+test("setup-java Gradle dependency and wrapper caches keep their newest entry", () => {
+  const entries = [
+    entry(1, "setup-java-Linux-x64-gradle-" + "a".repeat(64), 1 * BYTES_PER_GB, "2026-01-01T00:00:00Z"),
+    entry(2, "setup-java-Linux-x64-gradle-" + "b".repeat(64), 1 * BYTES_PER_GB, "2026-01-02T00:00:00Z"),
+    entry(3, "setup-java-Linux-x64-gradle-wrapper-" + "c".repeat(64), 1 * BYTES_PER_GB, "2026-01-01T00:00:00Z"),
+    entry(4, "node-cache-Linux-x64-npm-" + "d".repeat(64), 1 * BYTES_PER_GB, "2026-01-03T00:00:00Z"),
+  ];
+  const plan = planEviction(entries, { thresholdBytes: 0 });
+  assert.deepEqual([...plan.protectedIds].sort(), [2, 3]);
+  assert.deepEqual(plan.toDelete.map((e) => e.id).sort(), [1, 4]);
 });
 
 test("release-* packaging is evicted before touching an older duplicate inside a required family", () => {
