@@ -883,7 +883,11 @@ def test_direct_creator_relation_census_stays_current():
         )
         if fields:
             found[model._meta.label] = fields
-    assert found == {name: sorted(fields) for name, fields in expected.items()}
+    assert found == {name: sorted(fields) for name, fields in expected.items()}, (
+        "Direct Creator relations changed. Update dj/apps/exports/account_relation_census.json "
+        "(one sorted key per model) and decide the export treatment in project_model_census.json "
+        "and ACCOUNT_EXPORT_INVENTORY.md; on a merge conflict keep both sides' models."
+    )
 
 
 def test_account_worker_does_not_overwrite_terminal_state(creator_factory, mocker):
@@ -940,7 +944,11 @@ def test_project_model_field_and_relation_census_stays_current():
     from pathlib import Path
 
     expected = json.loads((Path(__file__).parent / "project_model_census.json").read_text())
-    assert _project_model_fields() == {name: item["fields"] for name, item in expected.items()}
+    assert _project_model_fields() == {name: item["fields"] for name, item in expected.items()}, (
+        "Project models, fields or relation targets changed. Update the model's entry in "
+        "dj/apps/exports/project_model_census.json (fields plus human ownership/treatment; "
+        "one sorted key per model); on a merge conflict keep both sides' models."
+    )
     assert all(item["ownership"] and item["treatment"] and "UNRESOLVED" not in item["ownership"] + item["treatment"] for item in expected.values())
 
 

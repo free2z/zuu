@@ -13,6 +13,7 @@ editor-conflict-recovery.spec.ts
 editor-create-idempotency.spec.ts
 editor-direction.spec.ts
 editor-empty-draft-save-state.spec.ts
+following-feed.spec.ts
 theme-preference.spec.ts
 video-effects.spec.ts
 welcome-credits.spec.ts

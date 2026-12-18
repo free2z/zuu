@@ -1119,6 +1119,26 @@ async fn chat(State(f): State<Arc<Fake>>, headers: HeaderMap, body: Bytes) -> Re
                 false,
             )
         }
+        // zuu#1151: thinking streamed as `reasoning_delta`, its signature
+        // closing the part, then the answer.
+        "reasoning-parts" => {
+            remember("settled", Some(1));
+            sse(
+                &[
+                    ("meta", meta(&call_id, &model)),
+                    ("reasoning_delta", json!({"text": "x = 0 makes "})),
+                    ("reasoning_delta", json!({"text": "it undefined."})),
+                    (
+                        "reasoning_delta",
+                        json!({"text": "", "provider_state": {"provider": "anthropic", "signature": "c2ln"}}),
+                    ),
+                    ("delta", json!({"text": "Line 3 divides by zero."})),
+                    ("usage", usage()),
+                    ("done", done_settled()),
+                ],
+                false,
+            )
+        }
         "pending" => {
             remember("settling", None);
             sse(

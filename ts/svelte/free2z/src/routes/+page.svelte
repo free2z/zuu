@@ -96,8 +96,9 @@
   }
 
   const hero = data.heroStory;
+  const heroCardImage = hero?.preview_image ?? hero?.featured_image;
   const heroImage = buildImageUrl(
-    hero?.featured_image?.thumbnail || hero?.featured_image?.url,
+    heroCardImage?.thumbnail || heroCardImage?.url,
   );
   const trending = data.trending || [];
   const popular = data.popular || [];
