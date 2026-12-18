@@ -461,6 +461,27 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
             'dj/apps/e2ee/tests/test_hardening.py::'
             'test_two_workers_deciding_for_one_pair_send_one_email'),
     ),
+    'comments.tag_comment': TaskPolicy(
+        NEVER,
+        'takes a durable application-level claim '
+        '(CommentConsumerClaim(consumer="tag_comments"), committed in its '
+        'own transaction) before the paid tagging completion, so a requeued '
+        'duplicate finds the claim, returns False and is recorded SUCCEEDED. '
+        'The claim key is the one the legacy tag_comments Pub/Sub listener '
+        'uses, so the two transports cannot both pay for one comment during '
+        'the COMMENT_TAGGING_TRANSPORT switch (#1264). Retries cover only a '
+        'DatabaseError before the claim commits; once claimed, a provider '
+        'or tag-write failure is logged as ambiguous and never retried. The '
+        'OpenAI call has no task-level deadline, another reason not to '
+        'reclaim on a guessed budget.',
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence(
+            'dj/apps/comments/tasks.py',
+            'if not claim_comment_consumer(comment, CONSUMER):'),
+        contract_test=(
+            'dj/apps/comments/test_tag_comment_task.py::'
+            'test_concurrent_task_and_listener_buy_one_completion'),
+    ),
 
     # -- never reclaimed: the announcement ROW is the retry state  ---
     'twitter.announce': TaskPolicy(

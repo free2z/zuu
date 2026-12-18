@@ -51,6 +51,7 @@ from dj.apps.g12f.serializers.zpage import (
 from dj.apps.g12f.models.creator import Subscription
 from dj.apps.g12f.models import (
     Creator,
+    CreatorFollow,
     PUBLICLY_VISIBLE,
     zPage,
     ZPageTranslation,
@@ -1038,7 +1039,7 @@ ZPAGE_CURSOR_PARAMETER = OpenApiParameter(
     location=OpenApiParameter.QUERY,
     description=(
         "Opaque continuation token returned in `next`; use only with "
-        "`pagination=cursor`."
+        "`pagination=cursor` or `following=true`."
     ),
 )
 
@@ -1243,6 +1244,34 @@ ZPAGE_TAGS_PARAMETER = OpenApiParameter(
     ),
 )
 
+def _followed_creators_condition(user):
+    """Creators whose published pages belong in ``user``'s following feed.
+
+    The feed is the UNION of the two viewer-to-creator relationships the app
+    has: the free follow graph (``CreatorFollow``) and a paid membership that
+    is still in force (``Subscription.expires`` in the future -- the same
+    test ``retrieve`` applies before it unlocks subscriber-only content).
+    An expired or cancelled-and-lapsed membership is not a relationship.
+
+    One ``IN (... UNION ...)`` rather than two ORed ``IN`` subqueries: a
+    single semi-join over a de-duplicated id set lets PostgreSQL hash the
+    (small) creator set once and probe it while walking a chronological
+    index, instead of evaluating two hashed subplans per row. Both inner
+    selects are answered by the leading column of an existing unique index
+    -- ``(follower, creator)`` and ``(fan, star)`` -- so no new index is
+    needed for this route.
+    """
+    follows = CreatorFollow.objects.filter(
+        follower_id=user.pk,
+    ).order_by().values_list('creator_id', flat=True)
+    memberships = Subscription.objects.filter(
+        fan_id=user.pk, expires__gte=timezone.now(),
+    ).order_by().values_list('star_id', flat=True)
+    # `.order_by()` on both arms: `CreatorFollow.Meta.ordering` would
+    # otherwise put a pointless sort inside the semi-join.
+    return Q(creator_id__in=follows.union(memberships))
+
+
 def _tag_group_condition(term, live_cache=None):
     """Match ``term`` OR any other spelling in its alias group.
 
@@ -1327,6 +1356,26 @@ ZPAGE_MINE_PARAMETER = OpenApiParameter(
     ),
 )
 
+ZPAGE_FOLLOWING_PARAMETER = OpenApiParameter(
+    name="following",
+    type=bool,
+    location=OpenApiParameter.QUERY,
+    required=False,
+    description=(
+        "The caller's following feed: published zPages from creators the "
+        "caller follows (`PUT /api/creator/{username}/follow/`) or holds an "
+        "active paid membership with, newest publication first. Requires "
+        "authentication (anonymous is rejected like `mine=true`) and cannot "
+        "be combined with `mine`. Always keyset-paginated: the response is "
+        "the `pagination=cursor` shape whether or not that parameter is sent, "
+        "and `page` is refused; continue with the `cursor` in `next`. The "
+        "usual public rules still apply -- unpublished and scheduled pages, "
+        "deactivated or deletion-pending creators and creators the caller "
+        "blocked are omitted, and subscriber-only pages appear with the same "
+        "teaser excerpt every public list shows."
+    ),
+)
+
 
 @extend_schema_view(
     list=extend_schema(parameters=[
@@ -1344,6 +1393,7 @@ ZPAGE_MINE_PARAMETER = OpenApiParameter(
         ZPAGE_ANY_TAGS_PARAMETER,
         ZPAGE_HUB_SLUG_PARAMETER,
         ZPAGE_MINE_PARAMETER,
+        ZPAGE_FOLLOWING_PARAMETER,
     ]),
     retrieve=extend_schema(
         parameters=[
@@ -1596,14 +1646,22 @@ class zPageView(
                 raise exceptions.ValidationError({
                     'pagination': 'Unsupported pagination mode.',
                 })
-            if cursor and pagination_mode != 'cursor':
+            # The following feed is keyset-only. It is a new contract with
+            # no page-number consumers to keep compatible, and an OFFSET over
+            # a personalised feed both skips rows when a followed creator
+            # publishes mid-scroll and gets slower the deeper a reader goes.
+            following = (
+                self.action == 'list'
+                and _query_flag(self.request, 'following')
+            )
+            if cursor and pagination_mode != 'cursor' and not following:
                 raise exceptions.ValidationError({
                     'cursor': 'Set pagination=cursor when supplying a cursor.',
                 })
             pagination_class = self.pagination_class
             if (
                 self.action == 'list'
-                and pagination_mode == 'cursor'
+                and (pagination_mode == 'cursor' or following)
             ):
                 pagination_class = ZPageFeedCursorPagination
             self._paginator = (
@@ -1640,6 +1698,13 @@ class zPageView(
             is_mine = _query_flag(self.request, 'mine')
             if is_mine and request.user.is_anonymous:
                 raise exceptions.NotAuthenticated
+            is_following = _query_flag(self.request, 'following')
+            if is_following and request.user.is_anonymous:
+                raise exceptions.NotAuthenticated
+            if is_following and is_mine:
+                raise exceptions.ValidationError({
+                    'following': 'Cannot be combined with mine=true.',
+                })
             username = self.request.query_params.get('username')
 
             # Keep the owner-only arm out of list paths where it cannot
@@ -1748,6 +1813,19 @@ class zPageView(
             if username:
                 q = q.filter(creator__username=username)
 
+            if is_following:
+                # ANDed onto the public `visibility` arm above, never ORed:
+                # following a creator widens WHOSE pages are eligible, not
+                # WHICH of their pages. Drafts, scheduled pages and pages of
+                # deactivated (including deletion-pending) accounts stay out
+                # because `PUBLICLY_VISIBLE` already excluded them, and the
+                # block filter below still applies. The caller's own pages
+                # are not "pages from people I follow" even if a stray
+                # self-membership row exists.
+                q = q.filter(
+                    _followed_creators_condition(request.user),
+                ).exclude(creator_id=request.user.pk)
+
             if not is_mine:
                 # A reader who blocked an account stops being served its
                 # pages on every public list -- feed, search, tag, profile
@@ -1813,11 +1891,12 @@ class zPageView(
                 q = q.order_by('-publication_order', '-id')
 
             q = q.select_related(
-                "creator", "featured_image"
+                "creator", "featured_image", "body_image"
             ).prefetch_related(
                 'tags', 'featured_image__webp',
                 'creator__avatar_image__webp',
                 'featured_image__variants',
+                'body_image__webp', 'body_image__variants',
                 'creator__avatar_image__variants',
                 localized_list_translation_prefetch(
                     viewer_id=(
@@ -1845,7 +1924,7 @@ class zPageView(
             # ).values(
                 'id', 'free2zaddr', 'vanity', 'p2paddr', 'title', 'category',
                 'is_published', 'is_subscriber_only', 'publish_at',
-                'featured_image',
+                'featured_image', 'body_image',
                 'description', 'source_language',
                 # Serialized by zPageListSerializer §3.2. Deferring
                 # a field the serializer reads is an N+1 disguised as a
@@ -1947,20 +2026,22 @@ class zPageView(
                 raise exceptions.NotAuthenticated
             if include_drafts:
                 return zPage.objects.filter(creator=user).select_related(
-                    "creator", "featured_image"
+                    "creator", "featured_image", "body_image"
                 ).prefetch_related(
                     translation_prefetch, "tags", "featured_image__webp",
                     "featured_image__variants", "creator__avatar_image__webp",
+                    "body_image__webp", "body_image__variants",
                     "creator__avatar_image__variants",
                     variant_prefetch,
                 )
             if user.is_anonymous:
                 return zPage.objects.filter(
                     published & Q(is_subscriber_only=False)).select_related(
-                        "creator", "featured_image"
+                        "creator", "featured_image", "body_image"
                     ).prefetch_related(
                         translation_prefetch, "tags", "featured_image__webp",
                         "featured_image__variants", "creator__avatar_image__webp",
+                        "body_image__webp", "body_image__variants",
                         "creator__avatar_image__variants",
                         variant_prefetch,
                     )
@@ -1993,9 +2074,12 @@ class zPageView(
                 ) | Q(creator=user)
                 return zPage.objects.filter(
                     public_visibility
-                ).select_related("creator", "featured_image").prefetch_related(
+                ).select_related(
+                    "creator", "featured_image", "body_image",
+                ).prefetch_related(
                     translation_prefetch, "tags", "featured_image__webp",
                     "featured_image__variants", "creator__avatar_image__webp",
+                    "body_image__webp", "body_image__variants",
                     "creator__avatar_image__variants",
                     variant_prefetch,
                 )
@@ -2228,11 +2312,12 @@ class zPageView(
         # Same select/prefetch/annotate treatment as the list action so
         # zPageListSerializer stays cheap and serves truncated content.
         return q.select_related(
-            "creator", "featured_image"
+            "creator", "featured_image", "body_image"
         ).prefetch_related(
             'tags', 'featured_image__webp',
             'creator__avatar_image__webp',
             'featured_image__variants',
+            'body_image__webp', 'body_image__variants',
             'creator__avatar_image__variants',
             localized_list_translation_prefetch(viewer_id=None),
             *feed_variant_prefetch(source_length=255, viewer_id=None),

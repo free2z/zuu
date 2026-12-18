@@ -976,6 +976,33 @@ class zPageUpdateSerializer(
         return value
 
 
+PREVIEW_IMAGE_HELP_TEXT = (
+    "The image to show for this page in a card, list or social preview: "
+    "`featured_image` when the creator set one, otherwise the first image in "
+    "the article body that is the creator's own PUBLIC upload, otherwise "
+    "`null` (render the default card image). Never a third-party URL, and "
+    "never derived from the body of a subscriber-only page. Read-only; "
+    "editors must keep round-tripping `featured_image`, not this."
+)
+
+
+# Read-only `preview_image` shared by the list and detail shapes (#51). A
+# comment, not a docstring: drf-spectacular takes a component's description
+# from the first docstring in the MRO, and this mixin must not rename the
+# zPageList schema's description.
+class PreviewImageSerializerMixin(serializers.Serializer):
+    preview_image = serializers.SerializerMethodField(
+        help_text=PREVIEW_IMAGE_HELP_TEXT,
+    )
+
+    @extend_schema_field(FeaturedImageSerializer(allow_null=True))
+    def get_preview_image(self, instance):
+        image = instance.get_preview_image()
+        if image is None:
+            return None
+        return FeaturedImageSerializer(image, context=self.context).data
+
+
 class SimpleCreatorSerializer(serializers.ModelSerializer):
     avatar_image = FeaturedImageSerializer()
 
@@ -992,6 +1019,7 @@ class SimpleCreatorSerializer(serializers.ModelSerializer):
 
 
 class zPageListSerializer(
+    PreviewImageSerializerMixin,
     LocalizedZPageSerializerMixin,
     TaggitSerializer,
     serializers.ModelSerializer
@@ -1017,6 +1045,7 @@ class zPageListSerializer(
             'is_subscriber_only',
             'publish_at',
             'featured_image',
+            'preview_image',
             'description',
             # #####################
             'is_verified',
@@ -1078,6 +1107,7 @@ class PageCommentSerializer(serializers.ModelSerializer):
 
 
 class zPageDetailSerializer(
+    PreviewImageSerializerMixin,
     LocalizedZPageSerializerMixin,
     TaggitSerializer,
     serializers.ModelSerializer
@@ -1146,6 +1176,7 @@ class zPageDetailSerializer(
             'is_subscriber_only',
             'total_raised',
             'featured_image',
+            'preview_image',
             'description',
             # #####################
             'is_verified',

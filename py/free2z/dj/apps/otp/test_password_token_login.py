@@ -320,3 +320,253 @@ def test_pre_enrolment_token_cannot_be_exchanged_after_enrolment(creator_factory
     assert AuthToken.objects.filter(user=user).count() == 1
     assert_refused_login = login(user)
     assert assert_refused_login.json()["code"] == "otp_required"
+
+
+# --------------------------------------------------------------------------- #
+# Codex review of #1760
+# --------------------------------------------------------------------------- #
+NEW_PASSWORD = "brand-new-password"
+
+
+def _outdated_hashers(settings):
+    settings.PASSWORD_HASHERS = [
+        "pytest_settings.FastPBKDF2Hasher",
+        "django.contrib.auth.hashers.MD5PasswordHasher",
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_password_check_never_rewrites_the_stored_hash(
+    creator_factory, settings, enrolled,
+):
+    """``user.check_password()`` upgrades and SAVES an outdated encoding."""
+    from django.contrib.auth.hashers import make_password
+
+    _outdated_hashers(settings)
+    user = enroll(creator_factory) if enrolled else creator_factory(password=PASSWORD)
+    outdated = make_password(PASSWORD, hasher="md5")
+    Creator.objects.filter(pk=user.pk).update(password=outdated)
+
+    response = login(user, code="000000" if enrolled else None)
+
+    assert response.status_code == (400 if enrolled else 200), response.content
+    assert Creator.objects.get(pk=user.pk).password == outdated
+
+
+@pytest.mark.django_db
+def test_password_reset_between_check_and_lock_wins(creator_factory, settings, mocker):
+    """A login that verified the OLD password must not undo a reset.
+
+    Concurrency-shaped: the reset commits after this request has verified
+    the old hash and before it takes the account lock. The request is
+    refused, and the account keeps the new password (the old code path
+    could write an upgraded hash of the old password back over it).
+    """
+    from django.contrib.auth.hashers import make_password
+
+    _outdated_hashers(settings)
+    user = creator_factory(password=PASSWORD)
+    Creator.objects.filter(pk=user.pk).update(
+        password=make_password(PASSWORD, hasher="md5"))
+    real_lock = otp_views.lock_factor
+
+    def reset_then_lock(locked_user):
+        account = Creator.objects.get(pk=locked_user.pk)
+        account.set_password(NEW_PASSWORD)
+        account.save(update_fields=["password"])
+        return real_lock(locked_user)
+
+    mocker.patch.object(otp_views, "lock_factor", side_effect=reset_then_lock)
+
+    response = login(user)
+
+    assert_refused(response, 401, "invalid_credentials", user)
+    account = Creator.objects.get(pk=user.pk)
+    assert account.check_password(NEW_PASSWORD)
+    assert not account.check_password(PASSWORD)
+
+
+@pytest.mark.django_db
+def test_username_failures_lock_the_name_across_addresses(creator_factory):
+    from dj.apps.otp import password_admission
+
+    user = creator_factory(password=PASSWORD)
+    for _ in range(password_admission.USERNAME_FAILURE_LIMIT):
+        assert login(user, password="nope").json()["code"] == "invalid_credentials"
+
+    # Even the right password, from a new address, is refused unchecked.
+    response = login(user.username.upper())
+    assert_refused(response, 429, "password_attempts_exhausted", user)
+    assert int(response["Retry-After"]) == password_admission.USERNAME_WINDOW_SECONDS
+    # Other accounts are unaffected.
+    assert login(creator_factory(password=PASSWORD)).status_code == 200
+
+
+@pytest.mark.django_db
+def test_unknown_username_is_locked_exactly_like_a_real_one(creator_factory):
+    from dj.apps.otp import password_admission
+
+    for _ in range(password_admission.USERNAME_FAILURE_LIMIT):
+        assert login("nobody-369").json()["code"] == "invalid_credentials"
+    assert login("nobody-369").json()["code"] == "password_attempts_exhausted"
+
+
+@pytest.mark.django_db
+def test_a_verified_password_clears_the_username_budget(creator_factory):
+    from dj.apps.otp import password_admission
+
+    user = creator_factory(password=PASSWORD)
+    for _ in range(password_admission.USERNAME_FAILURE_LIMIT - 1):
+        login(user, password="nope")
+    assert login(user).status_code == 200
+    for _ in range(password_admission.USERNAME_FAILURE_LIMIT - 1):
+        login(user, password="nope")
+    assert login(user).status_code == 200
+
+
+@pytest.mark.django_db
+def test_global_failure_brake_pauses_every_password_attempt(creator_factory, settings):
+    settings.PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = 3
+    victim = creator_factory(password=PASSWORD)
+    # Successes hand their slot back: they never trip the brake.
+    for _ in range(5):
+        assert login(creator_factory(password=PASSWORD)).status_code == 200
+    # Stuffing: one try per name, each name different.
+    for i in range(3):
+        assert login(f"stuffed-{i}", password="leaked").status_code == 401
+
+    response = login(victim)
+
+    assert_refused(response, 503, "temporarily_unavailable", victim)
+    assert response["Retry-After"]
+
+
+@pytest.mark.django_db
+def test_brake_refusal_does_not_spend_the_accounts_own_budget(creator_factory, settings):
+    from dj.apps.otp import password_admission
+
+    settings.PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = 1
+    user = creator_factory(password=PASSWORD)
+    login("someone-else", password="nope")
+    for _ in range(password_admission.USERNAME_FAILURE_LIMIT + 2):
+        assert login(user).status_code == 503
+    settings.PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = 10_000
+    assert login(user).status_code == 200
+
+
+@pytest.mark.django_db
+def test_admission_counter_outage_fails_closed(creator_factory, mocker):
+    from dj.apps.otp import password_admission
+
+    user = creator_factory(password=PASSWORD)
+    mocker.patch.object(password_admission._cache, "add", side_effect=RuntimeError("down"))
+    assert_refused(login(user), 503, "temporarily_unavailable", user)
+
+
+@pytest.mark.django_db
+def test_the_knox_token_limit_is_enforced_before_a_code_is_spent(
+    creator_factory, frozen_now,
+):
+    from knox.settings import knox_settings
+
+    user = enroll(creator_factory)
+    limit = knox_settings.TOKEN_LIMIT_PER_USER
+    for _ in range(limit):
+        AuthToken.objects.create(user)
+    code = pyotp.TOTP(SECRET).at(frozen_now)
+
+    response = login(user, code=code)
+
+    assert response.status_code == 403, response.content
+    assert response.json()["code"] == "token_limit_reached"
+    assert AuthToken.objects.filter(user=user).count() == limit
+    # The code was not burned: once a slot frees up, it still signs in.
+    AuthToken.objects.filter(user=user).first().delete()
+    assert login(user, code=code).status_code == 200
+
+
+@pytest.mark.django_db
+def test_expired_tokens_do_not_count_toward_the_limit(creator_factory):
+    from knox.settings import knox_settings
+
+    user = creator_factory(password=PASSWORD)
+    for _ in range(knox_settings.TOKEN_LIMIT_PER_USER):
+        AuthToken.objects.create(user, expiry=timedelta(seconds=-1))
+    assert login(user).status_code == 200
+
+
+def _case_colliding_pair(creator_factory):
+    """Two legacy accounts equal under LOWER(), as migration 0110 keeps them."""
+    richer = creator_factory(username="CaseTwin", password="richer-password")
+    other = creator_factory(username="casetwin-tmp", password=PASSWORD)
+    # The exemption the migration records for the non-earliest account.
+    Creator.objects.filter(pk=other.pk).update(
+        username="casetwin", username_ci_legacy="casetwin", total=0)
+    Creator.objects.filter(pk=richer.pk).update(total=10**6)
+    return richer, Creator.objects.get(pk=other.pk)
+
+
+@pytest.mark.django_db
+def test_exact_username_selects_its_own_account_among_case_twins(creator_factory):
+    richer, other = _case_colliding_pair(creator_factory)
+
+    response = login("casetwin")
+
+    assert response.status_code == 200, response.content
+    assert response.json()["username"] == "casetwin"
+    assert AuthToken.objects.filter(user=other).count() == 1
+    assert not AuthToken.objects.filter(user=richer).exists()
+
+
+@pytest.mark.django_db
+def test_ambiguous_case_insensitive_username_fails_closed(creator_factory):
+    richer, other = _case_colliding_pair(creator_factory)
+    for password in (PASSWORD, "richer-password"):
+        response = login("CASETWIN", password=password)
+        assert response.status_code == 401, response.content
+        assert response.json()["code"] == "invalid_credentials"
+    assert not AuthToken.objects.exists()
+
+
+@pytest.mark.django_db
+def test_final_wrong_code_reports_the_lockout_not_a_retry(creator_factory, frozen_now):
+    user = enroll(creator_factory)
+    limit = otp_views.PASSWORD_TOKEN_MFA_ATTEMPT_LIMIT
+    codes = [login(user, code="000000").json()["code"] for _ in range(limit)]
+    assert codes == ["invalid_otp"] * (limit - 1) + ["otp_attempts_exhausted"]
+
+
+@pytest.mark.django_db
+def test_shared_budget_spent_elsewhere_reports_the_lockout(creator_factory, frozen_now):
+    from dj.apps.otp.utils import TOTP_ATTEMPT_LIMIT, check_user_totp
+
+    user = enroll(creator_factory)
+    for _ in range(TOTP_ATTEMPT_LIMIT):
+        check_user_totp(user, "000000")
+
+    response = login(user, code=pyotp.TOTP(SECRET).at(frozen_now))
+
+    assert_refused(response, 429, "otp_attempts_exhausted", user)
+
+
+@pytest.mark.django_db
+def test_throttle_refusals_carry_the_published_error_code(creator_factory, mocker):
+    from dj.free2z.throttling import AuthThrottleUnavailable
+
+    user = creator_factory(password=PASSWORD)
+    client = fresh_client()
+    login(user, password="nope", client=client)
+    throttled = login(user, client=client)
+    assert throttled.status_code == 429
+    assert throttled.json()["code"] == "rate_limited"
+    assert throttled["Retry-After"]
+    assert throttled["Cache-Control"] == "no-store"
+
+    mocker.patch.object(
+        otp_views.BruteRateThrottle, "allow_request",
+        side_effect=AuthThrottleUnavailable(),
+    )
+    unavailable = login(user)
+    assert unavailable.status_code == 503
+    assert unavailable.json()["code"] == "temporarily_unavailable"

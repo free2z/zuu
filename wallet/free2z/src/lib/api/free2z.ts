@@ -77,7 +77,6 @@ import {
   mockSearchPages,
   mockSubscribe,
   mockSubscriptions,
-  mockTransactions,
   mockUnsubscribe,
   mockUpdatePersonality,
   mockUser,
@@ -127,7 +126,6 @@ import type {
   SubscribeResult,
   Subscription,
   SubscriptionStatus,
-  TuziTransaction,
 } from "./types";
 import { SOCIAL_PROVIDERS } from "./types";
 import { validateStripeCheckoutUrl } from "./checkout";
@@ -2232,23 +2230,6 @@ export class PrivateRoomUnavailableError extends Error {
 
 // ─── Tuzi (2Z) economy ───────────────────────────────────────────────────────
 export const tuzi = {
-  async transactions(): Promise<TuziTransaction[]> {
-    if (useMock()) {
-      await delay();
-      return mockTransactions;
-    }
-    // /api/stripe/transactions/ is the card-purchase ledger: every row is a
-    // BUY that credits 2Zs (tuzis_credited is a PositiveIntegerField, so it is
-    // never a debit). Preserve any kind the payload carries and default to
-    // "buy" for these purchases rather than blanket-overwriting every row.
-    // (The full spend mix — tips/AI/PPV/subscriptions — lives in the /api/events/
-    // ledger; ActivityTab scopes its "Total spent" to whatever spend it sees.)
-    const page = await request<Paginated<TuziTransaction>>(
-      "/api/stripe/transactions/",
-    );
-    return (page.results ?? []).map((t) => ({ ...t, kind: t.kind ?? "buy" }));
-  },
-
   /**
    * Start a Stripe checkout to buy `tuzis` 2Zs and return the hosted checkout
    * URL to open. The returned URL is treated as untrusted input even though the

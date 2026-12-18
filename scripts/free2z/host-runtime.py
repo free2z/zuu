@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tarfile
 import urllib.parse
 
 from host_runtime import manifest, package, provenance, tools
@@ -28,39 +29,89 @@ def file_digest(path):
     return 'sha256:' + value.hexdigest()
 
 
-def identity():
-    commit = os.environ['GITHUB_SHA']
+SHA = re.compile(r'[0-9a-f]{40}\Z')
+WEB_TAG = re.compile(r'free2z-web-([0-9a-f]{40})-[1-9][0-9]{0,19}-[1-9][0-9]{0,3}\Z')
+# Application build inputs, read from the selected source commit's tree.
+SOURCE_PATHS = ('rs/zcash-payment-hooks', 'rs/zcash-wallet-recovery',
+                'rust-toolchain.toml', 'LICENSE', 'build/free2z/host-tools.json',
+                'build/free2z/host-nsswitch.conf', 'build/free2z/host-licenses',
+                'scripts/free2z/host_runtime', 'scripts/free2z/host-runtime.py',
+                'scripts/free2z/host-runtime-qualify.py', 'scripts/free2z/host-rust-build.sh')
+
+
+def git(*args, **kwargs):
+    """Repository history as fetched from protected main; replacement refs cannot rewrite it."""
+    return subprocess.run(['git', '--no-replace-objects', *args], cwd=ROOT, timeout=300, **kwargs)
+
+
+def identity(commit):
+    """Return the application commit once it is reachable from the protected-main workflow commit.
+
+    The workflow, verifier and publisher run from the dispatch checkout (GITHUB_SHA,
+    protected main). The application commit may be that checkout or any ancestor of
+    it, so a website release built before another merge can still get its host half.
+    Commits outside main's history (forks, pull requests, unmerged branches) are
+    rejected before their tree is read.
+    """
+    workflow = os.environ.get('GITHUB_SHA', '')
     if (os.environ.get('GITHUB_REPOSITORY') != 'free2z/zuu'
             or os.environ.get('GITHUB_REF') != 'refs/heads/main'
             or os.environ.get('GITHUB_REF_PROTECTED') != 'true'
             or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
-            or not re.fullmatch(r'[0-9a-f]{40}', commit)
-            or subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() != commit):
+            or not SHA.fullmatch(workflow)
+            or git('rev-parse', 'HEAD', check=True, capture_output=True, text=True).stdout.strip() != workflow):
         raise ValueError('host producer requires the exact protected-main dispatch checkout')
+    if (not isinstance(commit, str) or not SHA.fullmatch(commit)
+            or git('cat-file', '-e', commit + '^{commit}', capture_output=True).returncode != 0
+            or git('merge-base', '--is-ancestor', commit, workflow, capture_output=True).returncode != 0):
+        raise ValueError('application commit is not reachable from the protected-main workflow commit')
     return commit
 
 
+def materialize(commit, destination):
+    """Extract the selected commit's tree from main history; nothing in it runs here."""
+    destination.mkdir(mode=0o755)
+    with subprocess.Popen(['git', '--no-replace-objects', 'archive', '--format=tar', commit],
+                          cwd=ROOT, stdout=subprocess.PIPE) as process:
+        with tarfile.open(fileobj=process.stdout, mode='r|') as bundle:
+            bundle.extractall(destination, filter='data')
+        if process.wait(timeout=300) != 0:
+            raise ValueError('selected application tree could not be extracted')
+    return destination
+
+
+def source_inputs(commit, source):
+    """Digest every build input and prove its extracted bytes equal the commit's blob."""
+    listing = git('ls-tree', '-r', '-z', '--full-tree', commit, '--', *SOURCE_PATHS,
+                  check=True, capture_output=True).stdout.decode()
+    files = {}
+    for entry in filter(None, listing.split('\0')):
+        meta, name = entry.split('\t', 1)
+        mode, kind, blob = meta.split(' ')
+        path = source / name
+        if (kind != 'blob' or mode not in ('100644', '100755') or path.is_symlink()
+                or not path.is_file()):
+            raise ValueError('build source contains non-regular tracked input')
+        expected = 'sha256:' + hashlib.sha256(git('cat-file', 'blob', blob, check=True,
+                                                     capture_output=True).stdout).hexdigest()
+        if file_digest(path) != expected:
+            raise ValueError('extracted build source differs from its commit')
+        files[name] = expected
+    return files
+
+
 def fetch(args):
-    commit = identity()
+    selected = WEB_TAG.fullmatch(args.web_tag)
+    if not selected:
+        raise ValueError('web release tag must name one exact website invocation')
+    commit = identity(selected[1])
     args.work.mkdir(mode=0o700)
     args.output.mkdir(mode=0o700)
-    lock = tools.install(ROOT, args.work / 'tools')
+    source = materialize(commit, args.work / 'source')
+    files = source_inputs(commit, source)
+    lock = tools.install(source, args.work / 'tools')
     web = provenance.verify(ROOT, args.work / 'tools/gh', args.web_tag, commit,
                             args.output / 'web-release')
-    names = subprocess.check_output(['git', 'ls-files', '-z', '--', 'rs/zcash-payment-hooks',
-                                     'rs/zcash-wallet-recovery',
-                                     'rust-toolchain.toml', 'LICENSE', 'build/free2z/host-tools.json',
-                                     'build/free2z/host-nsswitch.conf',
-                                     'build/free2z/host-licenses',
-                                     'scripts/free2z/host_runtime', 'scripts/free2z/host-runtime.py',
-                                     'scripts/free2z/host-runtime-qualify.py', 'scripts/free2z/host-rust-build.sh'],
-                                    cwd=ROOT).decode().split('\0')
-    files = {}
-    for name in filter(None, names):
-        path = ROOT / name
-        if path.is_symlink() or not path.is_file():
-            raise ValueError('build source contains non-regular tracked input')
-        files[name] = file_digest(path)
     inputs = dict(source=web['source'], backend=web['images']['backend'],
                   web_release_id=file_digest(args.output / 'web-release/release.json'),
                   source_files=files, tools=lock)
@@ -68,16 +119,17 @@ def fetch(args):
 
 
 def assemble(args):
-    commit = identity()
     if any(name in os.environ for name in ('GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN')):
         raise ValueError('build step must not receive release or OIDC credentials')
     inputs = read_json(args.work / 'inputs.json')
+    commit = identity(inputs['source'].get('commit'))
     if inputs['source'] != dict(repository='free2z/zuu', commit=commit):
-        raise ValueError('verified input does not match workflow checkout')
+        raise ValueError('verified input does not match the selected application commit')
     if file_digest(args.output / 'web-release/release.json') != inputs['web_release_id']:
         raise ValueError('verified website evidence changed')
+    source = args.work / 'source'
     for name, expected in inputs['source_files'].items():
-        if file_digest(ROOT / name) != expected:
+        if file_digest(source / name) != expected:
             raise ValueError('build source changed after verification')
     if shutil.disk_usage(args.work).free < 14 * 1024 ** 3:
         raise ValueError('host build requires at least 14 GiB free scratch space')
@@ -114,7 +166,7 @@ def assemble(args):
            '--security-opt=no-new-privileges', '--pids-limit=512', '--cpus=2', '--memory=6g',
            '--user=' + str(os.getuid()) + ':' + str(os.getgid()),
            '--tmpfs=/tmp:rw,nosuid,size=4g',
-           '--mount', f'type=bind,source={ROOT},target=/src,readonly',
+           '--mount', f'type=bind,source={source},target=/src,readonly',
            '--mount', f'type=bind,source={args.work / "tools"},target=/tools,readonly',
            '--mount', f'type=bind,source={rust},target=/work',
            '--entrypoint=/bin/sh', image, '/src/scripts/free2z/host-rust-build.sh', timeout=3600)
@@ -128,7 +180,7 @@ def assemble(args):
     reports.chmod(0o777)
     qualification_inputs = args.work / 'qualification-inputs'
     qualification_inputs.mkdir(mode=0o755)
-    (qualification_inputs / 'nsswitch.conf').write_bytes((ROOT / 'build/free2z/host-nsswitch.conf').read_bytes())
+    (qualification_inputs / 'nsswitch.conf').write_bytes((source / 'build/free2z/host-nsswitch.conf').read_bytes())
     (qualification_inputs / 'passwd').write_text('qualification:x:65532:65532:Qualification fixture:/nonexistent:/usr/sbin/nologin\n')
     (qualification_inputs / 'group').write_text('qualification:x:65532:\n')
     for path in qualification_inputs.iterdir():
@@ -144,7 +196,7 @@ def assemble(args):
                '--cpus=2', '--memory=2g', '--user=65532:65532', '--workdir=/tmp',
                '--tmpfs=/tmp:rw,noexec,nosuid,size=128m',
                '--mount', f'type=bind,source={payload},target={prefix},readonly',
-               '--mount', f'type=bind,source={ROOT / "scripts/free2z/host-runtime-qualify.py"},target=/qualification.py,readonly',
+               '--mount', f'type=bind,source={source / "scripts/free2z/host-runtime-qualify.py"},target=/qualification.py,readonly',
                '--mount', f'type=bind,source={reports},target=/reports',
                '--mount', f'type=bind,source={payload / "runtime/share/zoneinfo"},target=/usr/share/zoneinfo,readonly',
                '--mount', f'type=bind,source={qualification_inputs / "nsswitch.conf"},target=/etc/nsswitch.conf,readonly',
@@ -182,9 +234,9 @@ def assemble(args):
 
 def check(args):
     """Publisher check: data only, no imports or execution from the payload."""
-    commit = identity()
     value = manifest.check(read_json(args.output / 'host-release.json'))
-    if (value['source']['commit'] != commit or value['build']['run_id'] != os.environ['GITHUB_RUN_ID']
+    commit = identity(value['source']['commit'])
+    if (value['build']['run_id'] != os.environ['GITHUB_RUN_ID']
             or value['build']['run_attempt'] != int(os.environ['GITHUB_RUN_ATTEMPT'])):
         raise ValueError('host artifact does not match publishing invocation')
     archive = args.output / 'host-runtime.tar'
@@ -193,12 +245,12 @@ def check(args):
             or file_digest(args.output / 'host-files.json') != value['archive']['inventory_sha256']
             or file_digest(args.output / 'web-release/release.json') != value['web_release']['release_id']):
         raise ValueError('host artifact digest mismatch')
+    return commit
 
 
 def publish(args):
     """Upload data using the checked-out publisher, without installing a client."""
-    check(args)
-    commit = identity()
+    commit = check(args)
     tag = f"free2z-host-{commit}-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
     assets = {name: args.output / name for name in ('host-release.json', 'host-files.json',
               'host-runtime.tar', 'host-release.json.intoto.jsonl', 'host-runtime.tar.intoto.jsonl')}
