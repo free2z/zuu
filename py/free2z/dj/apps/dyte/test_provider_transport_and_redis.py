@@ -16,13 +16,17 @@ from dj.apps.dyte import client as provider
 def test_provider_failure_is_single_attempt_despite_retry_after(
     monkeypatch, settings, status,
 ):
+    # Retry-After is one second, not an hour, so a sleep path the patch misses
+    # cannot stall the shard. The socket timeout is two seconds.
+    settings.DYTE_CONNECT_TIMEOUT_SECONDS = 2
+    settings.DYTE_READ_TIMEOUT_SECONDS = 2
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             calls.append(self.path)
             self.send_response(status)
-            self.send_header('Retry-After', '3600')
+            self.send_header('Retry-After', '1')
             self.send_header('Content-Length', '0')
             self.end_headers()
 
@@ -32,7 +36,7 @@ def test_provider_failure_is_single_attempt_despite_retry_after(
     def forbidden_retry_sleep(*args, **kwargs):
         pytest.fail('provider response entered the transport retry sleep path')
 
-    # Fail immediately if retries return, rather than sleeping for an hour.
+    # Fail immediately if retries return. The short header is only the backstop.
     monkeypatch.setattr(Retry, 'sleep', forbidden_retry_sleep)
     monkeypatch.setattr(provider, '_SESSION_LOCAL', threading.local())
     session = provider._session()
@@ -72,6 +76,7 @@ def real_count_cache(monkeypatch):
     })
     monkeypatch.setattr(provider, 'cache', backend)
     keys = [*provider._count_cache_keys('test-room'),
+            provider._count_snapshot_key('test-room'),
             provider._count_generation_key('test-room'),
             provider._count_sequence_key()]
     try:
@@ -87,12 +92,17 @@ def test_real_redis_count_ttls_fallback_and_generation_fence(real_count_cache, m
     recent, stale = provider._count_cache_keys('test-room')
     old = provider._count_generation('test-room')
     current = provider._count_generation('test-room')
-    provider._write_count_if_current('test-room', current, 7)
+    observed = provider.timezone.now().isoformat()
+    snapshot = {"version": 1, "count": 7, "observed_at": observed,
+                "room_id": "test-room", "provider_session_id": "session-a"}
+    provider._write_count_if_current('test-room', current, 7, snapshot)
     assert backend.get(recent) == backend.get(stale) == 7
+    assert backend.get(provider._count_snapshot_key('test-room')) == snapshot
     assert 0 < raw.ttl(backend.make_key(recent)) <= 12
     assert 290 <= raw.ttl(backend.make_key(stale)) <= 300
     provider._write_count_if_current('test-room', old, 0)
     assert backend.get(recent) == backend.get(stale) == 7
+    assert backend.get(provider._count_snapshot_key('test-room')) == snapshot
 
     # Evict only the short snapshot: failed refresh must retain the real
     # Redis-backed fallback, never invent a confirmed empty room.

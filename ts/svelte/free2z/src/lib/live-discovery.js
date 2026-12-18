@@ -16,8 +16,7 @@ export function createLiveDiscoveryOptions(baseURL) {
 
 /**
  * Convert discovery rows into the subset of the live-status contract that
- * discovery can honestly provide. It deliberately has no participant count:
- * the public list does not query the provider for viewers.
+ * discovery can provide from its short-lived authoritative provider snapshot.
  *
  * @param {any[]} streams
  * @returns {{is_live: true, streams: any[]}}
@@ -25,13 +24,43 @@ export function createLiveDiscoveryOptions(baseURL) {
 export function liveStatusFromStreams(streams) {
   return {
     is_live: true,
-    streams: streams.map((stream) => ({
-      type: stream.meeting_type,
-      ...(stream.price_per_minute == null
-        ? {}
-        : { price_per_minute: Number(stream.price_per_minute) }),
-    })),
+    streams: streams.map((stream) => {
+      const participantCount = freshParticipantCount(stream);
+      return {
+        type: stream.meeting_type,
+        // An unknown count is absent. Publishing undefined or null makes a
+        // missing snapshot look like a counted stream.
+        ...(participantCount === undefined
+          ? {}
+          : {
+              participant_count: participantCount,
+              participant_count_as_of: stream.participant_count_as_of,
+            }),
+        ...(stream.price_per_minute == null
+          ? {}
+          : { price_per_minute: Number(stream.price_per_minute) }),
+      };
+    }),
   };
+}
+
+/** Counts older than the server cache window or with an invalid timestamp are unknown. */
+export function freshParticipantCount(
+  /** @type {any} */ stream,
+  now = Date.now(),
+) {
+  const count = stream?.participant_count;
+  const asOf = stream?.participant_count_as_of;
+  if (!Number.isSafeInteger(count) || count < 0 || typeof asOf !== "string")
+    return undefined;
+  const timestamp = Date.parse(asOf);
+  if (
+    !Number.isFinite(timestamp) ||
+    timestamp > now ||
+    now - timestamp > 90_000
+  )
+    return undefined;
+  return count;
 }
 
 /**

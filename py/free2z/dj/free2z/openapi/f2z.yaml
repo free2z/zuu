@@ -13578,9 +13578,20 @@ components:
           maxLength: 255
         e2ee:
           type: boolean
+        participant_count:
+          type: integer
+          nullable: true
+          readOnly: true
+        participant_count_as_of:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
       required:
       - creator
       - id
+      - participant_count
+      - participant_count_as_of
     CreatorPasswordChange:
       type: object
       properties:
@@ -18217,10 +18228,21 @@ components:
           type: integer
           nullable: true
           readOnly: true
+        participant_count:
+          type: integer
+          nullable: true
+          readOnly: true
+        participant_count_as_of:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
       required:
       - admission_minimum_tuzis
       - avatar
       - meeting_type
+      - participant_count
+      - participant_count_as_of
       - username
     PublicMeetingListMeetingTypeEnum:
       enum:
