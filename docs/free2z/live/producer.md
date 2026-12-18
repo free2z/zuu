@@ -173,7 +173,7 @@ end. This is **not** proof about final invoices, refunds, recording delivery,
 external RTMP outputs or production broadcast acceptance.
 
 Producer configuration is absent by default and comes from the deployment
-owner, outside Git. The producer app and existing compatibility viewer app must
+owner, outside Git. The producer app and the v4 viewer app (`RTK_APP_ID`) must
 be the same; missing configuration or failed provider reachability reports
 unready. Host preset permissions, token revocation, INACTIVE propagation and
 billing cessation need provider-backed acceptance before rollout. No live

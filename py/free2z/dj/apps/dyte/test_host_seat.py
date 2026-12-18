@@ -1341,11 +1341,9 @@ def test_registration_only_preserves_obligations_and_stops_task_retries(
 def test_eviction_catchup_rotates_past_manual_rows_and_bounds_each_tick(
     settings, mocker, creator_factory,
 ):
-    from django.core.cache import cache
-    from .tasks import _cursor_key, sweep_live_meetings
+    from .tasks import sweep_live_meetings
 
     settings.DYTE_HOST_EVICTION_JOBS_ENABLED = True
-    cache.delete(_cursor_key() + ':host_evictions')
     mocker.patch('dj.apps.dyte.tasks.HOST_EVICTION_CATCHUP_BATCH', 2)
     enqueue = mocker.patch('dj.apps.dyte.views._defer_host_evictions')
     rows = [CreatorMeeting.objects.create(
@@ -1531,7 +1529,7 @@ def test_provider_completion_preserves_concurrently_added_obligation(provider, h
 
 
 
-def test_eviction_catchup_cache_failure_preserves_obligation(settings, mocker, host, caplog, provider):
+def test_eviction_catchup_does_not_depend_on_a_raising_cache(settings, mocker, host, provider):
     from .tasks import sweep_live_meetings
 
     settings.DYTE_HOST_EVICTION_JOBS_ENABLED = True
@@ -1541,6 +1539,31 @@ def test_eviction_catchup_cache_failure_preserves_obligation(settings, mocker, h
         host_evictions=pending, live_now=True, last_seen_at=old_seen)
     provider.get_participants_count.return_value = 1
     mocker.patch('dj.apps.dyte.tasks.cache.get', side_effect=ConnectionError('fixture unavailable'))
+    mocker.patch('dj.apps.dyte.tasks.cache.set', side_effect=ConnectionError('fixture unavailable'))
+    sweep_live_meetings(0)
+    cm.refresh_from_db()
+    assert cm.host_evictions == pending
+    assert cm.last_seen_at > old_seen
+    provider.get_participants_count.assert_called_once_with('room')
+    assert ProcrastinateJob.objects.get(
+        task_name='dyte.retire_host_evictions').args == {
+            'creator_id': host.pk, 'meeting_id': cm.pk}
+
+
+def test_eviction_catchup_cursor_database_failure_preserves_obligation(
+    settings, mocker, host, caplog, provider,
+):
+    from django.db import DatabaseError
+    from .tasks import sweep_live_meetings
+
+    settings.DYTE_HOST_EVICTION_JOBS_ENABLED = True
+    pending = [{'meeting_id': 'room', 'participant_id': 'host'}]
+    old_seen = timezone.now() - timedelta(minutes=5)
+    cm = CreatorMeeting.objects.create(creator=host, meeting_id='room',
+        host_evictions=pending, live_now=True, last_seen_at=old_seen)
+    provider.get_participants_count.return_value = 1
+    mocker.patch('dj.apps.dyte.models.SweepCursor.objects.filter',
+                 side_effect=DatabaseError('fixture unavailable'))
     sweep_live_meetings(0)
     cm.refresh_from_db()
     assert cm.host_evictions == pending
@@ -1548,6 +1571,99 @@ def test_eviction_catchup_cache_failure_preserves_obligation(settings, mocker, h
     provider.get_participants_count.assert_called_once_with('room')
     assert not ProcrastinateJob.objects.filter(task_name='dyte.retire_host_evictions').exists()
     assert 'host eviction catch-up: could not read cursor' in caplog.text
+
+
+def _swallowing_redis_cache():
+    """CACHES['default'] as production configures it, pointed at no server.
+
+    django_redis with IGNORE_EXCEPTIONS=True: every get returns its default
+    and every set is discarded, without raising. This is the outage shape
+    that a ``side_effect=ConnectionError`` patch does not reproduce.
+    """
+    return {'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': 'redis://127.0.0.1:1/1',
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+            'IGNORE_EXCEPTIONS': True,
+            'SOCKET_CONNECT_TIMEOUT': 0.2,
+            'SOCKET_TIMEOUT': 0.2,
+        },
+    }}
+
+
+def test_eviction_catchup_progresses_through_swallowed_redis_outage(
+    settings, mocker, creator_factory, provider,
+):
+    """Redis down with errors swallowed, more than one batch of leading
+    manual-review rows, a five-minute cron and a live room: every actionable
+    obligation is still reached, and recovery keeps rotating."""
+    from django.core.cache import cache
+    from .tasks import sweep_live_meetings
+    from .views import _defer_host_evictions
+
+    settings.DYTE_HOST_EVICTION_JOBS_ENABLED = True
+    settings.DJANGO_REDIS_LOG_IGNORED_EXCEPTIONS = False
+    settings.CACHES = _swallowing_redis_cache()
+    cache.set('outage-probe', 'value')
+    assert cache.get('outage-probe', 'missing') == 'missing'  # really swallowed
+
+    batch = 2
+    mocker.patch('dj.apps.dyte.tasks.HOST_EVICTION_CATCHUP_BATCH', batch)
+    defer = mocker.patch('dj.apps.dyte.views._defer_host_evictions',
+                         wraps=_defer_host_evictions)
+    manual = [{'meeting_id': 'room', 'participant_id': 'gone',
+               'state': 'manual_review', 'attempts': 40}]
+    manual_rows = [CreatorMeeting.objects.create(
+        creator=creator_factory(), meeting_id=f'manual-{i}', live_now=False,
+        host_evictions=manual,
+    ) for i in range(2 * batch + 1)]
+    actionable = [CreatorMeeting.objects.create(
+        creator=creator_factory(), meeting_id=f'due-{i}', live_now=False,
+        host_evictions=[{'meeting_id': f'due-{i}', 'participant_id': 'old',
+                         'state': 'pending', 'attempts': 3}],
+    ) for i in range(3)]
+    old_seen = timezone.now() - timedelta(minutes=5)
+    live = CreatorMeeting.objects.create(
+        creator=creator_factory(), meeting_id='live-room', live_now=True,
+        last_seen_at=old_seen,
+        host_evictions=[{'meeting_id': 'live-room', 'participant_id': 'old',
+                         'state': 'pending', 'attempts': 0}],
+    )
+    actionable.append(live)
+    provider.get_participants_count.return_value = 1
+
+    def tick(timestamp):
+        defer.reset_mock()
+        provider.get_participants_count.reset_mock()
+        sweep_live_meetings(timestamp)
+        assert defer.call_count <= 1  # provider work stays bounded per tick
+        provider.get_participants_count.assert_called_once_with('live-room')
+        return {call.args[0].pk for call in defer.call_args_list}
+
+    # Five-minute cadence. Each tick inspects at most `batch` rows, so the
+    # leading manual rows take ceil(5 / 2) ticks, then one obligation per tick.
+    reached = set()
+    ticks = [300 * n + 7 for n in range(len(manual_rows) // batch + 1 + len(actionable))]
+    for timestamp in ticks:
+        reached |= tick(timestamp)
+    assert reached == {row.pk for row in actionable}
+    jobs = ProcrastinateJob.objects.filter(task_name='dyte.retire_host_evictions')
+    assert {job.args['meeting_id'] for job in jobs} == {row.pk for row in actionable}
+    for row in manual_rows:
+        row.refresh_from_db()
+        assert row.host_evictions == manual  # budgets and review state untouched
+    live.refresh_from_db()
+    assert live.last_seen_at > old_seen
+
+    # Redis recovers (here: a working local cache). The durable cursor keeps
+    # going from where the outage left it and wraps to the actionable rows.
+    settings.CACHES = {'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+    reached = set()
+    for timestamp in [ticks[-1] + 300 * n for n in range(1, len(ticks) + 1)]:
+        reached |= tick(timestamp)
+    assert reached == {row.pk for row in actionable}
 
 
 # ---------------------------------------------------------------------------

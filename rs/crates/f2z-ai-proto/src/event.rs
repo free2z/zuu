@@ -1,7 +1,7 @@
 //! The SSE event grammar of a streamed `POST /v1/chat`.
 //!
 //! ```text
-//! stream  = meta *(delta / tool_call_delta / tool_call) [usage] (done / error)
+//! stream  = meta *(delta / reasoning_delta / tool_call_delta / tool_call) [usage] (done / error)
 //!         / error                                  ; failed before meta
 //! ```
 //!
@@ -29,14 +29,15 @@ use alloc::string::String;
 use serde::{Deserialize, Serialize};
 
 use crate::amount::{Milli2z, Whole2z};
-use crate::chat::{FinishReason, ToolCall, Usage, UsageSource};
+use crate::chat::{FinishReason, ProviderState, ToolCall, Usage, UsageSource};
 use crate::error::ErrorCode;
 use crate::settlement::{self, NotFinal, Outcome, Settlement, SettlementError, double_option};
 
 /// Every event name this crate knows, in grammar order.
-pub const KNOWN_EVENTS: [&str; 7] = [
+pub const KNOWN_EVENTS: [&str; 8] = [
     "meta",
     "delta",
+    "reasoning_delta",
     "tool_call_delta",
     "tool_call",
     "usage",
@@ -53,6 +54,10 @@ pub enum Event {
     Meta(Meta),
     /// A chunk of assistant text.
     Delta(Delta),
+    /// A chunk of the model's reasoning, or the provider state that closes
+    /// one reasoning part (zuu#1151). A client older than this event skips
+    /// it by name.
+    ReasoningDelta(ReasoningDelta),
     /// A fragment of a tool call still being generated. Informational: the
     /// complete [`Event::ToolCall`] for the same call follows and is
     /// authoritative.
@@ -126,6 +131,23 @@ pub struct Delta {
     pub logprobs: Option<serde_json::Value>,
     /// Text to append to the assistant's reply.
     pub text: String,
+}
+
+/// The `reasoning_delta` event (zuu#1151): reasoning text to append to the
+/// current reasoning part, or — with `provider_state` — the end of that part
+/// and the opaque state to send back with it ([`crate::chat::ContentPart::Reasoning`]).
+///
+/// Reasoning is output: it is billed inside `usage.output_tokens` like the
+/// text it leads to, whether or not its text is shown (a provider may return
+/// only state, or a request may ask for `reasoning.summary: "none"`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReasoningDelta {
+    /// Text to append to the current reasoning part; may be empty.
+    #[serde(default)]
+    pub text: String,
+    /// The provider state that closes the current reasoning part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_state: Option<ProviderState>,
 }
 
 /// The `tool_call_delta` event: a fragment of a tool call, as the provider
@@ -457,6 +479,7 @@ impl Event {
         match self {
             Self::Meta(_) => "meta",
             Self::Delta(_) => "delta",
+            Self::ReasoningDelta(_) => "reasoning_delta",
             Self::ToolCallDelta(_) => "tool_call_delta",
             Self::ToolCall(_) => "tool_call",
             Self::Usage(_) => "usage",
@@ -480,6 +503,7 @@ impl Event {
         match self {
             Self::Meta(p) => serde_json::to_string(p),
             Self::Delta(p) => serde_json::to_string(p),
+            Self::ReasoningDelta(p) => serde_json::to_string(p),
             Self::ToolCallDelta(p) => serde_json::to_string(p),
             Self::ToolCall(p) => serde_json::to_string(p),
             Self::Usage(p) => serde_json::to_string(p),
@@ -535,6 +559,7 @@ impl Event {
         let parsed = match name {
             "meta" => serde_json::from_str(data).map(Self::Meta),
             "delta" => serde_json::from_str(data).map(Self::Delta),
+            "reasoning_delta" => serde_json::from_str(data).map(Self::ReasoningDelta),
             "tool_call_delta" => serde_json::from_str(data).map(Self::ToolCallDelta),
             "tool_call" => serde_json::from_str(data).map(Self::ToolCall),
             "usage" => serde_json::from_str(data).map(Self::Usage),

@@ -60,12 +60,27 @@ Reasoning effort (`reasoning_effort`: `minimal`/`low`/`medium`/`high`) is sent
 by the Chat Completions adapter as `reasoning_effort` (OpenAI and xAI) and by
 the Responses adapter as `reasoning.effort`, only to a model whose signed
 `capabilities.reasoning_effort` is `true` and, where the catalogue lists
-`controls.effort_levels`, only at a listed level. Anthropic Messages refuses
-it (its `thinking` takes a budget, not an effort). Everything else is refused
+`controls.effort_levels`, only at a listed level. Anthropic Messages takes it
+only through the signed `controls.effort_budgets` table (level → `thinking`
+budget; the gateway holds no constant). Everything else is refused
 with `400 invalid_request` (`reason: "reasoning_effort_unsupported"`) before
 any hold or provider I/O. The hold is unchanged: reasoning is output, and the
 hold reserves the whole output cap — which on OpenAI bounds reasoning and on
 xAI does not (`max_completion_tokens` there counts visible tokens only).
+
+The `reasoning` object (zuu#1151) adds `budget_tokens` (Anthropic Messages
+only, signed `capabilities.reasoning_budget`, sent as `thinking`) and
+`summary` (signed `capabilities.reasoning_summary`: Responses
+`reasoning.summary`; Anthropic `"auto"` only). A budget must sit below the
+output cap after clamping, or the plan refuses with the clamping bound's code
+and `reason: "reasoning_budget"` — never lowered. Shown reasoning streams as
+`reasoning_delta` (Anthropic thinking + signature, Responses summaries, Chat
+Completions `reasoning_content`) and returns as `reasoning` output parts with
+`provider_state`; an assistant turn's reasoning part is forwarded only to the
+provider that produced it (Anthropic `thinking` / `redacted_thinking`, first
+in the turn). Reasoning is metered as output — the provider's `output_tokens`
+already contain it — and a `reasoning_delta` counts as output produced, so a
+failure after thinking settles rather than releases.
 
 OpenAI-shaped tool controls (`tool_choice`, `parallel_tool_calls`) are
 translated by the Anthropic Messages adapter (`required` → `any`, a named

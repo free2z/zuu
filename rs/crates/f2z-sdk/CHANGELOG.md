@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Reasoning (zuu#1151): `Completion::reasoning_parts` (every `reasoning_delta`,
+  split where the provider closed a part with its state) and
+  `Completion::reasoning()`; `Completion::assistant_message` sends the
+  reasoning parts back first, as an Anthropic tool loop with thinking needs.
+  `Capabilities::{reasoning_budget, reasoning_summary}` and
+  `Controls::effort_budgets`. A `Completion` / `Capabilities` / `Controls`
+  struct literal must name them.
+
 ## 0.4.0 — 2026-10-16
 
 Apps don't sell 2Z. Tagged `sdk-v0.4.0` with the other Free2Z SDK packages.

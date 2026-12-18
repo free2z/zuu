@@ -284,6 +284,15 @@
     "ownership": "creator -> Creator or creator_meeting.creator -> Creator",
     "treatment": "omitted: provider delivery target and lifecycle state"
   },
+  "dyte.SweepCursor": {
+    "fields": {
+      "name": null,
+      "position": null,
+      "updated_at": null
+    },
+    "ownership": "system scan state; no Creator ownership field",
+    "treatment": "omitted: periodic sweep resume position"
+  },
   "dyte.WebhookDelivery": {
     "fields": {
       "business_event_key": null,
@@ -992,6 +1001,7 @@
   },
   "g12f.zPage": {
     "fields": {
+      "body_image": "uploads.GenericFile",
       "canonical_url": null,
       "category": null,
       "content": null,

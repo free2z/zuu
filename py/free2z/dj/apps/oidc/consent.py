@@ -311,6 +311,35 @@ def _lock_user_for_consent(user) -> bool:
         return row is not None and row[0]
 
 
+def lock_consenting_accounts(user, application):
+    """KEY SHARE the consenting account and the app's owner, in pk order.
+
+    Returns the owner id read before locking (``None`` for an unowned app).
+    Call inside the caller's transaction; the locks last until it ends.
+    Raises :class:`ConsentError` ``account_unavailable`` when either account
+    is gone or inactive.
+
+    This is the account half of :func:`record_consent`'s lock order, shared
+    so the authorization POST can take it FIRST and keep it through code
+    issuance: the consenting account's KEY SHARE conflicts with the FOR
+    UPDATE every TOTP enrolment, activation and disable takes
+    (``otp.utils.lock_factor``), so the factor read after it cannot change
+    before the code exists. Locking only the consenting account there would
+    invert this pk order whenever the owner sorts first.
+    """
+    from django.contrib.auth import get_user_model
+    from .models import F2ZApplication
+
+    owner_id = F2ZApplication.objects.filter(pk=application.pk).values_list("user_id", flat=True).first()
+    for account_id in sorted({user.pk, *([owner_id] if owner_id is not None else [])}):
+        account = get_user_model()._base_manager.filter(pk=account_id).first()
+        if account is None or not _lock_user_for_consent(account):
+            raise ConsentError(
+                "account_unavailable", "this account is no longer available",
+            )
+    return owner_id
+
+
 def record_consent(
     user,
     application,
@@ -357,15 +386,8 @@ def record_consent(
         # deterministic order as transfer before taking the application lock.
         # If ownership changes while we wait, reject and let the user retry
         # against the new registration instead of taking an out-of-order lock.
-        from django.contrib.auth import get_user_model
         from .models import F2ZApplication
-        owner_id = F2ZApplication.objects.filter(pk=application.pk).values_list("user_id", flat=True).first()
-        for account_id in sorted({user.pk, *([owner_id] if owner_id is not None else [])}):
-            account = get_user_model()._base_manager.filter(pk=account_id).first()
-            if account is None or not _lock_user_for_consent(account):
-                raise ConsentError(
-                    "account_unavailable", "this account is no longer available",
-                )
+        owner_id = lock_consenting_accounts(user, application)
 
         # Take the same KEY SHARE lock the deferred app FK would take at
         # COMMIT. A deletion that wins this lock observes no new grant; when
