@@ -65,6 +65,16 @@
 //      enumeration did not produce fails, which is what makes narrowing the
 //      enumeration red rather than quietly smaller.
 //
+//   7. MERGE QUEUE AND MAIN COVERAGE. A workflow whose gate publishes a
+//      branch-protected context must trigger on both `pull_request` and
+//      `merge_group`: once the merge queue is on, a required context that no
+//      merge_group run publishes leaves every queued PR pending until the
+//      queue times out. And its `changes` job may not diff against
+//      `github.event.before`: only pull_request and merge_group events may
+//      skip work, so a push to main always fails open into the full suite
+//      (#1785 made macOS/Windows/iOS jobs path-filtered on PRs; main is
+//      where that filter is never trusted).
+//
 // Usage:
 //   node scripts/check-workflow-gates.mjs             judge every workflow
 //   node scripts/check-workflow-gates.mjs --self-test negative controls first
@@ -198,7 +208,7 @@ const UNGATED_WORKFLOWS = new Map([
   ],
   [
     ".github/workflows/free2z-host-release.yml",
-    "Protected-main manual preparation publisher: requires the signed website release from its exact checkout, secretless native build and relocation qualification before separate opaque-file attestation. Data-only host tests also run in the required website gate's unittest discovery; this workflow has no deployment authority.",
+    "Protected-main manual preparation publisher: requires a signed website release whose commit is its checkout or an ancestor of it on main, secretless native build and relocation qualification before separate opaque-file attestation. Data-only host tests also run in the required website gate's unittest discovery; this workflow has no deployment authority.",
   ],
   [
     ".github/workflows/free2z-web-release.yml",
@@ -306,7 +316,8 @@ const UNGATED_WORKFLOWS = new Map([
       "manual dispatch. Like zuuli-release.yml it runs after a merge, never on the pull request " +
       "that produced it, so there is no verdict to gate. The tree it releases is gated: " +
       "wallet/e2e2z/** is selected by the ZUULI change detector into the required `gate`, and " +
-      "wallet-surfaces.yml runs the app's own suite and its release-identity contract.",
+      "zuuli.yml's `surfaces` job runs the app's own suite, which includes the release-path " +
+      "contract that reads this workflow (its push path is always a dry run, #969).",
   ],
   [
     ".github/workflows/zuuli-packaging.yml",
@@ -793,6 +804,64 @@ export function ungatedWorkflowFailures(
   return failures;
 }
 
+/// The event names a workflow triggers on: the keys of a block `on:` mapping,
+/// or the entries of an inline `on: event` / `on: [a, b]` value.
+function workflowTriggers(lines) {
+  const triggers = new Set();
+  const index = lines.findIndex((line) => /^(?:on|"on"|'on'):/.test(line));
+  if (index < 0) return triggers;
+  const inline = lines[index].replace(/^(?:on|"on"|'on'):/, "").split(" #", 1)[0].trim();
+  if (inline) {
+    for (const entry of inline.replace(/^\[|\]$/g, "").split(",")) {
+      const name = entry.trim().replace(/^['"]|['"]$/g, "");
+      if (name) triggers.add(name);
+    }
+    return triggers;
+  }
+  let keyIndent = null;
+  for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+    const line = lines[cursor];
+    if (isBlank(line)) continue;
+    const indent = indentOf(line);
+    if (indent === 0) break;
+    keyIndent ??= indent;
+    if (indent !== keyIndent) continue;
+    const match = /^\s*([A-Za-z_]+):/.exec(line);
+    if (match) triggers.add(match[1]);
+  }
+  return triggers;
+}
+
+/// Rule 7, for a workflow whose gate publishes a branch-protected context.
+export function mergeQueueFailures(relativeFile, lines, jobs) {
+  const failures = [];
+  const triggers = workflowTriggers(lines);
+  for (const event of ["pull_request", "merge_group"]) {
+    if (!triggers.has(event)) {
+      failures.push(
+        `${relativeFile}: publishes a required status-check context but does not trigger on ${event}; ` +
+          (event === "merge_group"
+            ? "a merge queue would wait on a context no merge_group run ever reports"
+            : "pull requests would wait on a context nothing reports"),
+      );
+    }
+  }
+  const changes = jobs.find((job) => job.name === CHANGE_DETECTOR);
+  if (changes) {
+    for (let index = changes.start; index < changes.end; index += 1) {
+      const line = lines[index];
+      if (isBlank(line)) continue;
+      if (/github\.event\.before\b/.test(line)) {
+        failures.push(
+          `${relativeFile}:${index + 1}: ${CHANGE_DETECTOR} diffs against github.event.before; ` +
+            "only pull_request and merge_group events may skip work, so a push to main must fail open into the full suite",
+        );
+      }
+    }
+  }
+  return failures;
+}
+
 export function scanRepository(root, options = {}) {
   const protectedContexts = options.protectedContexts ?? PROTECTED_CONTEXTS;
   const expectedContexts = options.expectedContexts ?? EXPECTED_JOB_CONTEXTS;
@@ -825,6 +894,9 @@ export function scanRepository(root, options = {}) {
       gates += 1;
       gateContexts.get(relativeFile).push(context);
       failures.push(...gateFailures(relativeFile, lines, job, siblings, exempt));
+      if (protectedContexts.has(context)) {
+        failures.push(...mergeQueueFailures(relativeFile, lines, jobs));
+      }
     }
   }
   if (enforceProductionConfiguration) {
@@ -866,6 +938,7 @@ const EXPLICIT_GATE = `name: fixture
 
 on:
   pull_request:
+  merge_group:
 
 jobs:
   changes:
@@ -906,6 +979,7 @@ const EXHAUSTIVE_GATE = `name: fixture
 
 on:
   pull_request:
+  merge_group:
 
 jobs:
   changes:
@@ -937,6 +1011,7 @@ const NAMED_GATE = `name: other fixture
 
 on:
   pull_request:
+  merge_group:
 
 jobs:
   changes:
@@ -1113,6 +1188,44 @@ function selfTest() {
 
   // The negative controls. Each is a one-line mutation of a fixture that
   // passes, which is the only way to know the detection is the thing detecting.
+  //
+  // Rule 7: merge queue and main coverage.
+  expectDetected(
+    "a required gate the merge queue never triggers",
+    EXHAUSTIVE_GATE.replace("  merge_group:\n", ""),
+    /does not trigger on merge_group; a merge queue would wait/,
+  );
+  expectDetected(
+    "a required gate pull requests never trigger",
+    EXPLICIT_GATE.replace("  pull_request:\n", ""),
+    /does not trigger on pull_request/,
+  );
+  expectDetected(
+    "an inline trigger list without merge_group",
+    EXHAUSTIVE_GATE.replace("on:\n  pull_request:\n  merge_group:\n", "on: [pull_request, push]\n"),
+    /does not trigger on merge_group/,
+  );
+  expectClean(
+    "an inline trigger list with merge_group",
+    EXHAUSTIVE_GATE.replace("on:\n  pull_request:\n  merge_group:\n", "on: [pull_request, merge_group]\n"),
+  );
+  expectDetected(
+    "a change detector that diffs pushes against github.event.before",
+    EXPLICIT_GATE.replace(
+      "      - run: echo selected=true >> \"$GITHUB_OUTPUT\"\n",
+      "      - env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n" +
+        "        run: echo selected=true >> \"$GITHUB_OUTPUT\"\n",
+    ),
+    /changes diffs against github\.event\.before; only pull_request and merge_group events may skip/,
+  );
+  expectClean(
+    "a change detector that diffs only pull_request and merge_group bases",
+    EXPLICIT_GATE.replace(
+      "      - run: echo selected=true >> \"$GITHUB_OUTPUT\"\n",
+      "      - env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n" +
+        "        run: echo selected=true >> \"$GITHUB_OUTPUT\"\n",
+    ),
+  );
   expectDetected(
     "a job awaited but never bound",
     EXPLICIT_GATE.replace("          BETA: ${{ needs.beta.result }}\n", ""),

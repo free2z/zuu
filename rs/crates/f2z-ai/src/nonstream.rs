@@ -88,6 +88,33 @@ impl Aggregate {
                         .push(OutputPart::Text { text: delta.text });
                 }
             }
+            // Reasoning text accumulates into the open reasoning part; a
+            // delta carrying provider state closes it (zuu#1151).
+            Event::ReasoningDelta(delta) if self.meta.is_some() && self.usage.is_none() => {
+                let open = match self.message.content.last_mut() {
+                    Some(OutputPart::Reasoning {
+                        text,
+                        provider_state: None,
+                    }) => Some(text),
+                    _ => None,
+                };
+                match open {
+                    Some(text) => {
+                        text.push_str(&delta.text);
+                        if let Some(state) = delta.provider_state
+                            && let Some(OutputPart::Reasoning { provider_state, .. }) =
+                                self.message.content.last_mut()
+                        {
+                            *provider_state = Some(state);
+                        }
+                    }
+                    None if delta.text.is_empty() && delta.provider_state.is_none() => {}
+                    None => self.message.content.push(OutputPart::Reasoning {
+                        text: delta.text,
+                        provider_state: delta.provider_state,
+                    }),
+                }
+            }
             // Fragments are for a stream; the complete `tool_call` that
             // follows them is what the response carries. (The backend does
             // not relay them on a `stream: false` call; one arriving anyway

@@ -143,7 +143,7 @@ bytes.
 The train pins Node `24.22.2`, Rust `1.97.1`, Java `21.0.12`, Xcode `26.6`,
 Android SDK/build tools `36`/`36.0.0`, Android NDK `27.0.12077973`, Gradle
 `8.14.3` with its distribution checksum, Bundletool `1.18.3` by its published
-SHA-256 digest, Fastlane `2.237.0` through a checksum-bearing Bundler `4.0.3`
+SHA-256 digest, Fastlane `2.243.0` through a checksum-bearing Bundler `4.0.3`
 lockfile, and Syft `1.50.0`. Action dependencies are commit-SHA pinned. Upgrade
 these together in a reviewed dependency PR.
 

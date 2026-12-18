@@ -9,6 +9,13 @@ description = "Receive-only Zcash Payment Hooks: shielded payments to durable JS
 repository = "https://github.com/free2z/zuu"
 
 [dependencies]
+# NU8 (ZIP 280) activates on Mainnet at 3,685,000 with branch 0x42E13092 and
+# v7 (ZIP 248) transactions, including every coinbase. The crates.io releases
+# we used (zcash_protocol 0.11 / zcash_primitives 0.31) neither schedule NU8 on
+# Mainnet nor parse v7, so the observer would halt at activation. Upstream sets
+# the Mainnet height in zcash/librustzcash e9a721412 (#3627); zcash_client_backend
+# and zcash_primitives with it are not on crates.io yet. Pin the exact reviewed
+# upstream revision until they are, then return to `=` crates.io versions.
 anyhow = "1"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive"] }
@@ -22,22 +29,22 @@ serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "signal", "time", "io-util"] }
 toml = "0.9"
-zcash_client_backend = { version = "=0.25.0", default-features = false, features = ["orchard"] }
-zcash_keys = { version = "=0.17.0", features = ["sapling", "orchard"] }
-zcash_primitives = "=0.31.0"
-zcash_protocol = "=0.11.0"
+zcash_client_backend = { version = "=0.25.0", git = "https://github.com/zcash/librustzcash", rev = "50a7db4472cfbcfd8fbbca504961bd83a5556902", default-features = false, features = ["orchard"] }
+zcash_keys = { version = "=0.18.0-pre.1", git = "https://github.com/zcash/librustzcash", rev = "50a7db4472cfbcfd8fbbca504961bd83a5556902", features = ["sapling", "orchard"] }
+zcash_primitives = { version = "=0.32.0-pre.1", git = "https://github.com/zcash/librustzcash", rev = "50a7db4472cfbcfd8fbbca504961bd83a5556902" }
+zcash_protocol = { version = "=0.12.0", git = "https://github.com/zcash/librustzcash", rev = "50a7db4472cfbcfd8fbbca504961bd83a5556902" }
 zip32 = "0.3"
 
 [dev-dependencies]
 tempfile = "3"
 rand = "0.10"
 nonempty = "0.11"
-orchard = { version = "0.16", default-features = false }
-sapling = { package = "sapling-crypto", version = "0.9", default-features = false }
+orchard = { version = "=0.17.0-pre.0", default-features = false }
+sapling = { package = "sapling-crypto", version = "0.10", default-features = false }
 zcash_note_encryption = "0.5.1"
-zcash_address = "=0.14.0"
-transparent = { package = "zcash_transparent", version = "0.11", default-features = false }
-zcash_script = "0.6"
+zcash_address = { version = "=0.15.0-pre.1", git = "https://github.com/zcash/librustzcash", rev = "50a7db4472cfbcfd8fbbca504961bd83a5556902" }
+transparent = { package = "zcash_transparent", version = "=0.13.0-pre.1", git = "https://github.com/zcash/librustzcash", rev = "50a7db4472cfbcfd8fbbca504961bd83a5556902", default-features = false }
+zcash_script = "=0.7.0-pre.0"
 
 [profile.dev]
 debug = 0

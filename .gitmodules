@@ -23,7 +23,7 @@
 	# TRANSIENT FORK (registered alongside the OpenMLS bridge). See
 	# AGENTS.md "It's a real upstream regression -> branch, PR, pin, resume".
 	#
-	# free2z/librustzcash `f2z/parameter-download-tls-nu7` is upstream `main`
+	# free2z/librustzcash `f2z/parameter-download-tls-nu8` is upstream `main`
 	# plus one commit: zcash_proofs parameter downloads move from minreq 2
 	# (rustls 0.21 and its obsolete certificate trust) to minreq 3 on the
 	# maintained rustls 0.23 line, with loopback tests for the lazy reader.
@@ -39,7 +39,7 @@
 	# Tracked as section 1 of docs/DEPENDENCIES.md;
 	# scripts/check-dependency-register.mjs enforces it.
 	url = https://github.com/free2z/librustzcash
-	branch = f2z/parameter-download-tls-nu7
+	branch = f2z/parameter-download-tls-nu8
 [submodule "z/zcash/orchard"]
 	path = z/zcash/orchard
 	url = https://github.com/zcash/orchard

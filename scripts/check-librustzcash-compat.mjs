@@ -21,7 +21,7 @@ const SUBMODULE_PATH = "z/zcash/librustzcash";
 // TLS path; verify all incident chains and shipping native builds before
 // dropping the bridge. See docs/DEPENDENCIES.md.
 const EXPECTED_LIBRUSTZCASH_SHA =
-  "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e";
+  "bc3105033ed6e2edb905b02dc49b64efa3372cb5";
 const SEND_SOURCE =
   "wallet/plugins/tauri-plugin-zcash/src/wallet/send.rs";
 const NATIVE_SEND_POLICY_SOURCE =
@@ -37,16 +37,16 @@ const LOCKFILES = [
 // They are deliberately literals rather than values read from one lockfile and
 // compared with the others; all three locks drifting together must still fail.
 const EXPECTED_PACKAGES = new Map([
-  ["orchard", "0.16.0"],
+  ["orchard", "0.17.0-pre.0"],
   ["pczt", "0.10.0"],
   ["zcash_client_backend", "0.25.0"],
   ["zcash_client_sqlite", "0.23.0"],
-  ["zcash_keys", "0.17.0"],
+  ["zcash_keys", "0.18.0-pre.1"],
   ["zcash_pool_migration", "0.2.0"],
-  ["zcash_primitives", "0.31.1"],
-  ["zcash_proofs", "0.31.0"],
-  ["zcash_protocol", "0.11.0"],
-  ["zcash_transparent", "0.12.0"],
+  ["zcash_primitives", "0.32.0-pre.1"],
+  ["zcash_proofs", "0.32.0"],
+  ["zcash_protocol", "0.12.0"],
+  ["zcash_transparent", "0.13.0-pre.1"],
   ["zip321", "0.10.0"],
 ]);
 // These independent literals make the guarded inventory fail closed. The
@@ -56,7 +56,7 @@ const EXPECTED_PACKAGES = new Map([
 const REVIEWED_LOCKFILE_COUNT = 3;
 const REVIEWED_PACKAGE_COUNT = 11;
 const REVIEWED_SCOPE_DIGEST =
-  "b7f3dfb1b3b35291b77c220f856964b53a361fc3fbafcffcdfb644035c563fd6";
+  "13c981f6266db17e68a925c54c230c6426f6b30274e985755482a02bb5a89330";
 
 export function reviewedCompatibilityScope() {
   return {
@@ -1038,8 +1038,8 @@ function runSelfTest() {
       mutated(
         snapshot,
         lockfile,
-        'name = "orchard"\nversion = "0.16.0"',
-        'name = "orchard"\nversion = "0.16.1"',
+        'name = "orchard"\nversion = "0.17.0-pre.0"',
+        'name = "orchard"\nversion = "0.17.0-pre.1"',
         `all locks drift together (${lockfile})`,
       ),
     baseline,
@@ -1060,8 +1060,8 @@ function runSelfTest() {
   const missingPackage = mutated(
     baseline,
     LOCKFILES[0],
-    'name = "orchard"\nversion = "0.16.0"',
-    'name = "orchard-missing"\nversion = "0.16.0"',
+    'name = "orchard"\nversion = "0.17.0-pre.0"',
+    'name = "orchard-missing"\nversion = "0.17.0-pre.0"',
     "representative package missing",
   );
   const duplicatePackage = {
@@ -1070,7 +1070,7 @@ function runSelfTest() {
       ...baseline.files,
       [LOCKFILES[0]]:
         `${baseline.files[LOCKFILES[0]].trimEnd()}\n\n` +
-        '[[package]]\nname = "orchard"\nversion = "0.16.0"\n',
+        '[[package]]\nname = "orchard"\nversion = "0.17.0-pre.0"\n',
     },
   };
   const scopeMutants = [
@@ -1917,7 +1917,7 @@ function runSelfTest() {
     [
       "all locks drift together",
       allLocksDrift,
-      "orchard must occur once at reviewed version 0.16.0",
+      "orchard must occur once at reviewed version 0.17.0-pre.0",
     ],
     [
       "representative package missing",

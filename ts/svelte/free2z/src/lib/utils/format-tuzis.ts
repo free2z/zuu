@@ -145,6 +145,34 @@ export function formatTuzis(value: unknown, locale?: string): string {
 }
 
 /**
+ * An exact 2Z AMOUNT already spent or charged — every fraction digit the
+ * server sent, grouped, trailing zeros trimmed: "0.750" reads as "0.75",
+ * "0.125" as "0.125", "3.000" as "3".
+ *
+ * `formatTuzis` truncates to cents because a balance must never be overstated.
+ * A usage counter has the opposite duty: truncating "0.125" to "0.12" would
+ * understate what the creator has been charged. So nothing is dropped here,
+ * and it is still text all the way through — no `Number()`, no rounding.
+ */
+export function formatTuzisExact(value: unknown, locale?: string): string {
+  let text: string | null = null;
+  if (typeof value === "number") {
+    text = Number.isFinite(value) ? PLAIN_DECIMAL.format(value) : null;
+  } else if (typeof value === "string") {
+    text = value.trim();
+  }
+  if (!text) return NO_VALUE;
+
+  const parts = parseDecimalText(text);
+  if (!parts) return NO_VALUE;
+
+  const fraction = parts.fraction.replace(/0+$/, "");
+  const negative = parts.negativeSign && /[1-9]/.test(parts.whole + fraction);
+  const whole = groupInteger(parts.whole, negative, locale);
+  return fraction ? `${whole}${decimalSeparator(locale)}${fraction}` : whole;
+}
+
+/**
  * A DEFICIT, formatted as the whole number of 2Z that clears it.
  *
  * `formatTuzis` truncates toward zero, which is right for a balance — never
