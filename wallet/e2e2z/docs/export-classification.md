@@ -111,7 +111,7 @@ derivation. Not confidentiality.
 | `ring` | 0.17.14 | `rustls` | rustls's default crypto provider — AES-GCM, ChaCha20-Poly1305, ECDHE, ECDSA/RSA verification, SHA-2, HMAC/HKDF |
 | `rustls-webpki` | 0.103.15 | `rustls` | X.509 path validation |
 | `rustls-platform-verifier` | 0.7.0 | `ureq` | Delegates certificate trust to the **OS** trust store (`security-framework` on Apple) |
-| `webpki-roots` | 0.26.11, 1.0.9 | `tokio-tungstenite` (`rustls-tls-webpki-roots`) | **Bundled** Mozilla root store for the relay WebSocket |
+| `webpki-roots` | 0.26.11, 1.0.12 | `tokio-tungstenite` (`rustls-tls-webpki-roots`) | **Bundled** Mozilla root store for the relay WebSocket |
 | `tokio-tungstenite` / `tungstenite` | 0.30.0 | `tauri-plugin-f2zmsg` | RFC 6455 WebSocket to the relay |
 
 **Purpose:** transport confidentiality to the relay and to the key-transparency

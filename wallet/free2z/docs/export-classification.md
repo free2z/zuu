@@ -54,7 +54,7 @@ cryptographic library.
 | `rustls` | 0.23.43 | `reqwest` 0.12.28 → `tauri-plugin-http` 2.6.0 | **TLS 1.2/1.3** (RFC 8446 / RFC 5246) client |
 | `ring` | 0.17.14 | `rustls`, `rustls-webpki` | rustls's default crypto provider: **AES-GCM**, **ChaCha20-Poly1305**, ECDHE (X25519, P-256/384), ECDSA and RSA signature *verification*, **SHA-2**, **HMAC/HKDF** |
 | `rustls-webpki` | 0.103.15 | `rustls` | X.509 certificate path validation |
-| `webpki-roots` | 1.0.9 | `reqwest`, `hyper-rustls` | **Bundled** Mozilla root store — trust anchors ship in the binary rather than coming from the OS |
+| `webpki-roots` | 1.0.12 | `reqwest`, `hyper-rustls` | **Bundled** Mozilla root store — trust anchors ship in the binary rather than coming from the OS |
 | `hyper-rustls` | 0.27.9 | `reqwest` | TLS glue for the HTTP client |
 | `tokio-rustls` | 0.26.5 | `reqwest`, `hyper-rustls` | Async TLS glue |
 | `subtle` | 2.6.1 | `rustls` | Constant-time comparison |

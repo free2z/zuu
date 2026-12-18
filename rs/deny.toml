@@ -325,6 +325,18 @@ version = "<0.13.0"
 name = "akd_mysql"
 
 [[bans.deny]]
+# Floor on the bundled Mozilla root store. webpki-roots 1.0.12 is the first
+# release that drops six anchors Mozilla NSS no longer trusts for TLS server
+# auth (Buypass Class 2/3, Certigna, DigiCert Trusted Root G4, QuoVadis Root CA
+# 1 G3 / 3 G3). A static bundle has no revocation or distrust-after data, so a
+# lockfile that slides back to an older 1.x silently re-trusts them and nothing
+# else would notice: there is no advisory to trip `cargo deny advisories`.
+# The 0.26.x line is a semver-trick shim that re-exports the 1.x parent, which
+# this floor already covers, so it is not banned. Raise this; do not remove it.
+name = "webpki-roots"
+version = ">=1.0.0, <1.0.12"
+
+[[bans.deny]]
 # The floor carries **two** defects now, and it is raised rather than replaced.
 #
 #   * openmls < 0.8.1 carries a High-severity MAC authentication defect
