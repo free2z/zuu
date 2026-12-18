@@ -83,7 +83,7 @@ django-storages[google]==1.14.6
 django_taggit==6.1.0
 django_extensions==4.1
 django-filter==26.2
-django-ninja==1.7.1
+django-ninja==1.8.0
 # dj-rest-auth 3.x moved all settings under REST_AUTH; keep the pin aligned
 # with settings.py so the custom login serializer is actually resolved.
 dj-rest-auth==7.2.0
