@@ -561,6 +561,7 @@ jobs:
           - 7
           - 8
           - 9
+          - 10
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # packages: read lets the ledger pooler fixture pull its public ghcr.io
@@ -582,8 +583,8 @@ jobs:
       CHANNEL_REDIS_PORT: '6379'
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: '6379'
-      BACKEND_TEST_COMMAND: python -m pytest --durations=25 --durations-path .test_durations --splits 9 --group ${{ matrix.group }} --splitting-algorithm least_duration
-      BACKEND_TEST_LABEL: Backend pytest shard ${{ matrix.group }}/9
+      BACKEND_TEST_COMMAND: python -m pytest --durations=25 --durations-path .test_durations --splits 10 --group ${{ matrix.group }} --splitting-algorithm least_duration
+      BACKEND_TEST_LABEL: Backend pytest shard ${{ matrix.group }}/10
       BACKEND_BUDGET_SECONDS: 600
       BACKEND_WARN_PERCENT: 85
     steps:

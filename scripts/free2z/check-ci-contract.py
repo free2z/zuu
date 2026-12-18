@@ -69,10 +69,10 @@ def validate(ci, release, dockerfile, ruff):
         if name=='backend':
             command=env['BACKEND_TEST_COMMAND']
             total=int(re.search(r'--splits\s+(\d+)', command)[1])
-            # Shard 8/8 exceeded the 600s budget. Nine duration splits keep each
-            # group inside that budget. Do not raise the budget instead.
-            if total != 9:
-                raise ValueError('backend must use 9 duration splits; an 8-way shard exceeded the 600s budget')
+            # Shard 1/9 ran 10m10s against the 600s budget. Ten duration splits
+            # keep each group inside that budget. Do not raise the budget instead.
+            if total < 10:
+                raise ValueError('backend must use at least 10 duration splits; shard 1/9 exceeded the 600s budget')
             if '--group ${{ matrix.group }}' not in command or '--durations-path .test_durations' not in command:
                 raise ValueError('backend must bind its matrix and committed durations')
         else:
