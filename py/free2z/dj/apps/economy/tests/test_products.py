@@ -360,7 +360,6 @@ def test_ppv_endpoint_does_not_repeat_provider_post_after_ambiguous_timeout(
     from rest_framework.test import APIClient
     from dj.apps.dyte.models import CreatorMeeting, PAY_PER_VIEW, LIFECYCLE_LIVE
 
-    settings.RTK_API_MODE = 'v4'
     settings.RTK_APP_ID = str(uuid.uuid4())
     host, viewer = creator_factory(tuzis=0), creator_factory(tuzis=0)
     fund_viewer(viewer, 500_000, 'ppv-endpoint-timeout-viewer')

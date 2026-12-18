@@ -110,8 +110,18 @@ export interface AuthenticatedSession {
 export interface TuziTransaction {
   id: number;
   amount: number; // cents paid
+  /**
+   * Nominal 2Z recorded on the card purchase. Not proof of issuance: historical
+   * backfilled rows carry a nominal amount without a proven ledger credit. Use
+   * `status`/`credited`/`credited_m2z` (see `provenIssuedM2z`) for display.
+   */
   tuzis_credited: number;
   timestamp: string;
+  /** "credited" only where original issuance is proven; otherwise "unavailable". */
+  status?: string;
+  credited?: boolean;
+  /** Exact original issued m2Z as a digit string; null when unproved. */
+  credited_m2z?: string | null;
   /**
    * Historical ledger kinds. "subscribe" / "ai" / "ppv" can still appear on
    * past rows even though ZUULI no longer initiates those spends — see
@@ -119,6 +129,16 @@ export interface TuziTransaction {
    */
   kind?: string;
   counterparty?: string;
+}
+
+/**
+ * One page of the card-purchase ledger (`/api/stripe/transactions/`), newest
+ * first. `count` is the account's total card purchases, which can exceed the
+ * rows loaded here.
+ */
+export interface TuziTransactionPage {
+  results: TuziTransaction[];
+  count: number;
 }
 
 export interface Paginated<T> {

@@ -4,6 +4,10 @@
 Only trusted default-branch code runs here. Release bytes, application modules,
 package installers and build artifacts never execute with the Actions token.
 The host producer independently verifies all release signatures and contents.
+
+A website release keeps its host half even when main has advanced since it was
+built: any commit reachable from protected main qualifies, so a merge during a
+release never strands that release's source.
 """
 import http.client
 import json
@@ -56,32 +60,58 @@ def trusted_run(run):
     return run['id'], run['run_attempt'], run['head_sha']
 
 
-def current(commit, request):
+def reachable(commit, request):
+    """True only for a commit in protected main's history (the head or an ancestor)."""
     branch = request('GET', PREFIX + '/branches/main')
-    if branch.get('name') != 'main' or branch.get('protected') is not True:
+    head = branch.get('commit', {}).get('sha', '')
+    if branch.get('name') != 'main' or branch.get('protected') is not True or not re.fullmatch('[0-9a-f]{40}', head):
         raise ValueError('main must be protected')
-    return branch.get('commit', {}).get('sha') == commit
+    if head == commit:
+        return True
+    comparison = request('GET', PREFIX + f'/compare/{commit}...{head}?per_page=1')
+    return (comparison.get('status') == 'ahead'
+            and comparison.get('base_commit', {}).get('sha') == commit
+            and comparison.get('merge_base_commit', {}).get('sha') == commit)
+
+
+def selected_run(event, environment, request):
+    """The website run attempt named by a completion event or an operator dispatch."""
+    if environment.get('GITHUB_EVENT_NAME') == 'workflow_run':
+        if event.get('action') != 'completed':
+            raise ValueError('dispatcher requires a completed website run')
+        identifier, attempt, commit = trusted_run(event['workflow_run'])
+    else:
+        inputs = event.get('inputs') or {}
+        identifier, attempt = inputs.get('web_run_id', ''), inputs.get('web_run_attempt', '')
+        if (not isinstance(identifier, str) or not re.fullmatch('[1-9][0-9]{0,15}', identifier)
+                or not isinstance(attempt, str) or not re.fullmatch('[1-9][0-9]{0,3}', attempt)):
+            raise ValueError('operator dispatch must name one website run id and attempt')
+        identifier, attempt, commit = int(identifier), int(attempt), None
+    # Re-read the immutable attempt; a newer failed rerun cannot borrow its success.
+    run = request('GET', PREFIX + f'/actions/runs/{identifier}/attempts/{attempt}')
+    live = trusted_run(run)
+    if live[:2] != (identifier, attempt) or commit not in (None, live[2]):
+        raise ValueError('website invocation differs from completion event')
+    created = run.get('created_at')
+    if not isinstance(created, str) or not re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z', created):
+        raise ValueError('website run has no creation time')
+    return live + (created,)
 
 
 def dispatch(event, environment, checkout, request=api):
     if (environment.get('GITHUB_REPOSITORY') != REPOSITORY
-            or environment.get('GITHUB_EVENT_NAME') != 'workflow_run'
+            or environment.get('GITHUB_EVENT_NAME') not in ('workflow_run', 'workflow_dispatch')
             or environment.get('GITHUB_REF') != 'refs/heads/main'
             or environment.get('GITHUB_REF_PROTECTED') != 'true'
             or environment.get('GITHUB_WORKFLOW_REF') != REPOSITORY + '/' + DISPATCH + '@refs/heads/main'
             or environment.get('GITHUB_SHA') != checkout
             or not re.fullmatch('[0-9a-f]{40}', checkout)
-            or event.get('action') != 'completed'
             or event.get('repository', {}).get('full_name') != REPOSITORY
             or event.get('repository', {}).get('default_branch') != 'main'):
         raise ValueError('dispatcher requires its trusted protected-default-branch checkout')
-    identifier, attempt, commit = trusted_run(event['workflow_run'])
-    # Re-read the immutable attempt; a newer failed rerun cannot borrow its success.
-    run = request('GET', PREFIX + f'/actions/runs/{identifier}/attempts/{attempt}')
-    if trusted_run(run) != (identifier, attempt, commit):
-        raise ValueError('website invocation differs from completion event')
-    if checkout != commit or not current(commit, request):
-        return 'Superseded website source; publish a complete website/host pair from current main.'
+    identifier, attempt, commit, created = selected_run(event, environment, request)
+    if not reachable(commit, request):
+        raise ValueError('website source is not in protected main history')
     tag = f'free2z-web-{commit}-{identifier}-{attempt}'
     release = request('GET', PREFIX + '/releases/tags/' + tag)
     assets = release.get('assets', [])
@@ -106,24 +136,25 @@ def dispatch(event, environment, checkout, request=api):
         raise ValueError('website invocation artifact is missing or mismatched')
     # The run title binds the exact web attempt, including on retries. Failed runs
     # also retain this identity: recovery explicitly re-runs that entire host run.
+    # Host runs execute at main's head when dispatched, which can be newer than the
+    # website commit, so duplicates are found by title among runs created since the
+    # website run (none can name its tag earlier).
     runs = request('GET', PREFIX + '/actions/workflows/free2z-host-release.yml/runs'
-                   + f'?event=workflow_dispatch&branch=main&head_sha={commit}&per_page=100')
+                   + f'?event=workflow_dispatch&branch=main&created=%3E%3D{created}&per_page=100')
     if type(runs.get('total_count')) is not int or not 0 <= runs['total_count'] <= 100:
         raise ValueError('host history exceeds bounded duplicate inspection')
     for run in runs['workflow_runs']:
         if run.get('display_title') != 'Free2Z host preparation ' + tag:
             continue
         if (run.get('path') != HOST or run.get('event') != 'workflow_dispatch'
-                or run.get('head_sha') != commit or run.get('head_branch') != 'main'
+                or not re.fullmatch('[0-9a-f]{40}', run.get('head_sha', '')) or run.get('head_branch') != 'main'
                 or run.get('repository', {}).get('full_name') != REPOSITORY
                 or run.get('head_repository', {}).get('full_name') != REPOSITORY
                 or not positive(run.get('id'))):
             raise ValueError('host run identity is inconsistent')
         return f"Host run {run['id']} already owns this website release; inspect it and re-run all jobs if recovery is needed."
-    # Recheck after API reads. A move after this check fails the host's independent
-    # exact-source check; it cannot create a mixed-source preparation.
-    if not current(commit, request):
-        return 'Main advanced before dispatch; publish a complete pair from current main.'
+    # The host producer independently proves the website commit is an ancestor of
+    # its own protected-main checkout before reading that commit's tree.
     accepted = request('POST', PREFIX + '/actions/workflows/free2z-host-release.yml/dispatches',
                        {'ref': 'main', 'inputs': {'web_release_tag': tag}})
     # API 2026-03-10 returns HTTP 200 plus the accepted run identity, not 204.

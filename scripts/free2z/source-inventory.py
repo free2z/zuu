@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""Check Free2Z's source census and preserve independently recorded triage."""
+"""Check Free2Z's source census and the human triage recorded against it.
+
+The census (file list, kinds, sha256, AST facts, counts) is derived from the
+checkout every time this runs and is never committed: committing it made every
+pull request conflict and let a stale count land on main. Only human decisions
+are committed, in source-triage.json, one record per triaged file, pinned to the
+sha256/kind/subsystem that was reviewed. Every other in-scope file is implicitly
+`work-remaining`/`unreviewed-source`.
+"""
 import argparse
 import ast
 from collections import Counter
@@ -11,8 +19,13 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / 'docs/free2z/modernization/source-inventory.json'
+LEDGER = ROOT / 'docs/free2z/modernization/source-triage.json'
+# The former committed census. It must not come back via a stale branch.
+LEGACY = ROOT / 'docs/free2z/modernization/source-inventory.json'
 SCOPE = ROOT / 'scripts/free2z/source-inventory-scope.json'
+DEFAULT_TRIAGE = {'owner': 'free2z', 'disposition': 'work-remaining', 'evidence': 'unreviewed-source', 'issue': ''}
+RECORD_FIELDS = {'sha256', 'kind', 'subsystem', 'triage'}
+FIX = 'python3 scripts/free2z/source-inventory.py --write'
 
 
 def validate_scope(scope):
@@ -84,24 +97,14 @@ def validate_triage(t):
         raise ValueError('invalid downstream issue link')
 
 
-def inventory(root, paths, scope, previous):
+def scan(root, paths, scope):
+    """Derive the census from source. Nothing here is committed."""
     validate_scope(scope)
-    old = {}
-    for row in previous.get('rows', []):
-        if row['path'] in old:
-            raise ValueError('duplicate inventory path')
-        # Migrate the former generated product/subsystem label without changing
-        # any disposition, evidence, issue, or independently assigned owner.
-        triage = dict(row['triage'])
-        if triage.get('owner') == 'free2z' + '/' + row['subsystem']:
-            triage['owner'] = 'free2z'
-        validate_triage(triage)
-        old[row['path']] = {**row, 'triage': triage}
     rows, census = [], Counter()
     root_resolved = root.resolve()
     for path in sorted(set(paths)):
         raw = Path(path)
-        # git paths are relative, but inventory() also accepts explicit paths.
+        # git paths are relative, but scan() also accepts explicit paths.
         # An absolute path or a ".." segment would make `root / path` leave
         # this worktree; never read or hash that target.
         if raw.is_absolute() or '..' in raw.parts:
@@ -121,35 +124,143 @@ def inventory(root, paths, scope, previous):
         content = target.read_bytes()
         row['sha256'] = hashlib.sha256(content).hexdigest()
         row['facts'] = facts(path, row['kind'], content)
-        prior = old.get(path, {})
-        default = {'owner': 'free2z', 'disposition': 'work-remaining', 'evidence': 'unreviewed-source', 'issue': ''}
-        row['triage'] = prior.get('triage', default) if prior.get('sha256') == row['sha256'] and prior.get('kind') == row['kind'] and prior.get('subsystem') == row['subsystem'] else default
         rows.append(row)
         census[row['kind']] += 1
-    return {'version': 2, 'granularity': 'source-file', 'census': dict(sorted(census.items())), 'rows': rows}
+    return rows, dict(sorted(census.items()))
+
+
+def load_ledger(data):
+    """Validate the committed triage ledger; return {path: record}."""
+    if not isinstance(data, dict) or set(data) != {'version', 'reviewed'} or data['version'] != 1 or not isinstance(data['reviewed'], dict):
+        raise ValueError('invalid triage ledger: expected {"version": 1, "reviewed": {path: record}}')
+    for path, record in data['reviewed'].items():
+        if not isinstance(record, dict) or set(record) != RECORD_FIELDS:
+            raise ValueError(f'invalid triage record fields: {path}')
+        if not isinstance(record['sha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', record['sha256']):
+            raise ValueError(f'invalid triage record sha256: {path}')
+        if not isinstance(record['triage'], dict):
+            raise ValueError(f'invalid triage fields: {path}')
+        try:
+            validate_triage(record['triage'])
+        except ValueError as exc:
+            raise ValueError(f'{exc}: {path}') from None
+        if record['triage'] == DEFAULT_TRIAGE:
+            raise ValueError(f'redundant triage record (default triage is implicit; remove it): {path}')
+    return data['reviewed']
+
+
+def render_ledger(reviewed):
+    return json.dumps({'version': 1, 'reviewed': reviewed}, indent=2, sort_keys=True, ensure_ascii=False) + '\n'
+
+
+def reconcile(rows, reviewed):
+    """Apply ledger triage to derived rows. Return (rows, current, stale).
+
+    A record is current only while its file is still inventoried with the same
+    sha256, kind and subsystem; otherwise it is stale and the file counts as
+    unreviewed, exactly as a changed source reset triage before.
+    """
+    by_path = {row['path']: row for row in rows}
+    current, stale = {}, []
+    for path, record in sorted(reviewed.items()):
+        row = by_path.get(path)
+        if row is None:
+            stale.append((path, 'no longer an inventoried source file'))
+        elif (record['sha256'], record['kind'], record['subsystem']) != (row['sha256'], row['kind'], row['subsystem']):
+            stale.append((path, 'source or classification changed since triage was recorded'))
+        else:
+            current[path] = record
+    out = [{**row, 'triage': dict(current[row['path']]['triage']) if row['path'] in current else dict(DEFAULT_TRIAGE)} for row in rows]
+    return out, current, stale
+
+
+def inventory(root, paths, scope, reviewed):
+    """The full derived inventory document (the former committed format)."""
+    rows, census = scan(root, paths, scope)
+    rows, _, stale = reconcile(rows, reviewed)
+    return {'version': 2, 'granularity': 'source-file', 'census': census, 'rows': rows}, stale
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--write', action='store_true')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--write', action='store_true', help='normalize the triage ledger and drop stale records (their files revert to unreviewed)')
+    parser.add_argument('--emit', metavar='PATH', help="write the full derived inventory JSON to PATH ('-' for stdout)")
+    parser.add_argument('--set', metavar='SOURCE', help='record triage for one inventoried source file at its current sha256 (the default triage clears its record)')
+    parser.add_argument('--owner')
+    parser.add_argument('--disposition')
+    parser.add_argument('--evidence')
+    parser.add_argument('--issue', default='')
     args = parser.parse_args()
+    triage_args = (args.owner, args.disposition, args.evidence)
+    if args.set and None in triage_args or not args.set and (any(x is not None for x in triage_args) or args.issue):
+        parser.error('--set requires --owner, --disposition and --evidence (and optionally --issue); they are only valid with --set')
+    if args.emit and (args.set or args.write):
+        parser.error('--emit only reports; it cannot be combined with --set or --write')
+    if args.emit and args.emit != '-' and Path(args.emit).resolve() in (LEDGER.resolve(), LEGACY.resolve()):
+        parser.error(f'--emit must not overwrite {LEDGER.relative_to(ROOT)} or {LEGACY.relative_to(ROOT)}')
     try:
+        if LEGACY.exists() or LEGACY.is_symlink():
+            print(f'inventory error: {LEGACY.relative_to(ROOT)} is no longer committed; the census is derived at check time. '
+                  f'Delete it (git rm {LEGACY.relative_to(ROOT)}) and keep any non-default triage in {LEDGER.relative_to(ROOT)}.', file=sys.stderr)
+            return 1
         scope = json.loads(SCOPE.read_text())
-        previous = json.loads(OUTPUT.read_text()) if OUTPUT.exists() else {}
-        if previous.get('version') == 1:
-            previous = {}  # one-time migration from the original unreviewed seed
+        if LEDGER.exists():
+            text = LEDGER.read_text()
+            reviewed = load_ledger(json.loads(text))
+        elif args.write or args.set:
+            text, reviewed = None, {}
+        else:
+            print(f'inventory error: missing {LEDGER.relative_to(ROOT)}; run {FIX}', file=sys.stderr)
+            return 1
         paths = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT).decode().split('\0')
         paths = [p for p in paths if p and ((ROOT / p).exists() or (ROOT / p).is_symlink())]
-        data = json.dumps(inventory(ROOT, paths, scope, previous), indent=2, ensure_ascii=False) + '\n'
+        rows, census = scan(ROOT, paths, scope)
+        rows, current, stale = reconcile(rows, reviewed)
+        report = sys.stdout
+        if args.emit:
+            # Report only: the verdict below still decides the exit status.
+            data = json.dumps({'version': 2, 'granularity': 'source-file', 'census': census, 'rows': rows}, indent=2, ensure_ascii=False) + '\n'
+            if args.emit == '-':
+                sys.stdout.write(data)
+                report = sys.stderr
+            else:
+                Path(args.emit).write_text(data)
+        if args.set:
+            row = next((r for r in rows if r['path'] == args.set), None)
+            if row is None:
+                raise ValueError(f'not an inventoried source file: {args.set}')
+            triage = {'owner': args.owner, 'disposition': args.disposition, 'evidence': args.evidence, 'issue': args.issue}
+            validate_triage(triage)
+            # Touch only this file's record. Other stale records stay and keep
+            # failing the check until each is re-recorded or reset by --write.
+            records = {k: v for k, v in reviewed.items() if k != args.set}
+            if triage != DEFAULT_TRIAGE:  # the default clears the record
+                records[args.set] = {'sha256': row['sha256'], 'kind': row['kind'], 'subsystem': row['subsystem'], 'triage': triage}
+            rendered = render_ledger(records)
+            if rendered != text:
+                LEDGER.write_text(rendered)
+                print(f'wrote {LEDGER.relative_to(ROOT)}')
+            return 0
         if args.write:
-            OUTPUT.write_text(data)
-            print(f'wrote {OUTPUT.relative_to(ROOT)}')
-        elif not OUTPUT.exists() or OUTPUT.read_text() != data:
-            print('Inventory differs from source; inspect changes and run --write.', file=sys.stderr)
+            for path, reason in stale:
+                print(f'reset to unreviewed: {path} ({reason})')
+            rendered = render_ledger(current)
+            if rendered != text:
+                LEDGER.write_text(rendered)
+                print(f'wrote {LEDGER.relative_to(ROOT)}')
+            return 0
+        problems = [f'{path}: {reason}' for path, reason in stale]
+        if text != render_ledger(reviewed):
+            problems.append(f'{LEDGER.relative_to(ROOT)} is not in canonical form')
+        if problems:
+            print('Free2Z source triage ledger is out of date:', file=sys.stderr)
+            for problem in problems:
+                print(f'  - {problem}', file=sys.stderr)
+            print(f'Re-review a changed file and re-record it with --set, or run `{FIX}` to reset stale records to unreviewed.', file=sys.stderr)
             return 1
-        else:
-            print('Free2Z source inventory matches source')
-    except (ValueError, KeyError, SyntaxError, OSError) as exc:
+        summary = ', '.join(f'{k}={v}' for k, v in census.items())
+        print(f'Free2Z source inventory: {len(rows)} source files ({summary}); {len(current)} triage records current', file=report)
+    except (ValueError, KeyError, SyntaxError, OSError, subprocess.CalledProcessError) as exc:
         print(f'inventory error: {exc}', file=sys.stderr)
         return 1
     return 0
