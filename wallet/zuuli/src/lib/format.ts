@@ -297,3 +297,5 @@ export function initials(name: string): string {
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
 }
+
+// PROBE(#1782): pixel-neutral render-input change; reverted before merge.

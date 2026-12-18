@@ -69,6 +69,12 @@ It fails on stale app, shared-package or native-configuration inputs. This
 check validates provenance without launching a browser; the two-pass commands
 above additionally prove the current render's reproducibility.
 
+The ZUULI catalog is additionally guarded on every pull request by
+`node scripts/store-render-equivalence.mjs` (#1782): a stale source digest passes only if the
+current tree, rendered in the pinned container, reproduces the committed ZUULI
+PNG and rendered-text digests exactly. See `wallet/zuuli/store/README.md`. The
+Free2Z and E2E2Z surface catalogs have no such per-PR render check yet.
+
 Each run renders two passes using fresh browser contexts, fixed time, locale,
 fonts and safe areas. Both screenshot bytes and rendered-text hashes must
 match. The record requires the complete six-image matrix per app, distinct

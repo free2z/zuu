@@ -486,6 +486,17 @@ jobs:
       - name: Build production frontend
         run: npm run build
 
+      # The committed store screenshots must show what this code renders
+      # (#1782). When the capture's source provenance is still current this is
+      # instant; otherwise the pinned capture container renders the current
+      # tree and every PNG and rendered-text digest must equal the committed
+      # record. A render-affecting change therefore still fails here and needs
+      # "ZUULI store capture once"; a pixel-neutral source change does not.
+      # Listing review and publication keep the exact-provenance rule
+      # (`store:validate -- --current-source` / `--publish`).
+      - name: Verify store screenshots match the current render
+        run: node scripts/store-render-equivalence.mjs
+
   # The two delegated surfaces of the three-app split (#904/#906) — wallet/free2z
   # and wallet/e2e2z — run their OWN unit and browser suites here, inside the
   # required gate, rather than in wallet-surfaces.yml where they could not fail a

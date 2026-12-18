@@ -880,6 +880,8 @@ const REQUIRED_FRONTEND_JOB_LINES = [
   "          npm --prefix ../zuuallet run test:sensitive-entry",
   "      - name: Build production frontend",
   "        run: npm run build",
+  "      - name: Verify store screenshots match the current render",
+  "        run: node scripts/store-render-equivalence.mjs",
 ];
 // Environment inheritance can alter Bash and Node before an exact `run:` block
 // begins. Required jobs therefore accept only these reviewed data inputs; every
