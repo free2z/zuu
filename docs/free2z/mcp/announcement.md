@@ -31,7 +31,27 @@ per-kind override. A zero cap disables posting for that kind at that limit.
 |---|---|---|---|---|
 | First zPage publication | `F2ZP2P_ZPAGE_FIRST_PUBLISHED_ENABLED` | `F2ZP2P_ZPAGE_FIRST_PUBLISHED_HOURLY_CAP` | `F2ZP2P_ZPAGE_FIRST_PUBLISHED_DAILY_CAP` | `F2ZP2P_ZPAGE_FIRST_PUBLISHED_AUTHOR_HOURLY_CAP` |
 | New comment | `F2ZP2P_COMMENT_CREATED_ENABLED` | `F2ZP2P_COMMENT_CREATED_HOURLY_CAP` | `F2ZP2P_COMMENT_CREATED_DAILY_CAP` | `F2ZP2P_COMMENT_CREATED_AUTHOR_HOURLY_CAP` |
+| Original AI art | `F2ZP2P_AI_ART_ENABLED` (default off) | `F2ZP2P_AI_ART_HOURLY_CAP` (1) | `F2ZP2P_AI_ART_DAILY_CAP` (2) | `F2ZP2P_AI_ART_AUTHOR_HOURLY_CAP` (1) |
 
 The owner diagnostic canary (`force_live`) intentionally bypasses both kind
 switches and rate caps; it remains an explicitly privileged operator path.
-No account-welcome or generated-art producer is included in this controls change.
+No account-welcome producer exists yet.
+
+### Original AI art (`ai_art`)
+
+Off unless `F2ZP2P_AI_ART_ENABLED` is set. The announcement sweep records at
+most one `ai-art:{interval}h:{slot}` row for the current slot
+(`F2ZP2P_AI_ART_INTERVAL_HOURS`, default 24, shifted by
+`F2ZP2P_AI_ART_OFFSET_HOURS`, default 15 UTC); a slot no sweep saw is never
+backfilled. A piece is themed on the newest public zPage whose own
+announcement was posted with model-written copy that quotes the page's
+current title, in the last `F2ZP2P_AI_ART_SOURCE_DAYS` days, and that has not
+been used for art before; otherwise it uses a Free2Z/Zcash motif. A page
+renamed after that post is no longer eligible, and a row already themed on it
+is suppressed (`title_unreviewed`). The style changes every slot and the
+motif every full round of styles. The copy is a fixed template, so no
+language model is called. An art post always carries its generated image:
+when no image can be produced it is retried and then suppressed (`no_image`),
+never posted as text alone. It links to the themed page (or the home page)
+only when `F2ZP2P_AI_ART_LINKS` is set; the default is a plain post. A themed
+row is suppressed if its page stops being public before posting.

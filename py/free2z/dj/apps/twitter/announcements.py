@@ -6,7 +6,9 @@ PRODUCERS (inside the transaction that creates the event):
   ``g12f.publication.zpage_first_published``, which both publication paths
   send exactly on the first draft -> public transition;
 *func:`on_comment_created` -- called from the comment ``post_save``
-  receiver for a newly created comment.
+  receiver for a newly created comment;
+*func:`record_ai_art_if_due` -- called by the periodic :func:`sweep`, it
+  records the CURRENT original-art slot (never a past one).
 
 Each writes ONE:class:`~dj.apps.twitter.models.Announcement` under its
 unique ``event_key`` (a duplicate is a no-op INSERT) and defers the job on
@@ -78,6 +80,7 @@ _CAP_LOCK_KEY = 0x1865F2
 _KIND_SETTING_PREFIX = {
     Announcement.ZPAGE_FIRST_PUBLISHED: "F2ZP2P_ZPAGE_FIRST_PUBLISHED",
     Announcement.COMMENT_CREATED: "F2ZP2P_COMMENT_CREATED",
+    Announcement.AI_ART: "F2ZP2P_AI_ART",
 }
 
 
@@ -119,6 +122,15 @@ def zpage_event_key(zpage_id) -> str:
 
 def comment_event_key(comment_uuid) -> str:
     return f"comment:created:{comment_uuid}"
+
+
+def ai_art_event_key(slot, interval_hours) -> str:
+    return f"ai-art:{interval_hours}h:{slot}"
+
+
+def ai_art_slot(ann) -> int:
+    """The slot number an ``ai_art`` row was recorded for (from its key)."""
+    return int(ann.event_key.rsplit(":", 1)[1])
 
 
 def _record(event_key, kind, *, using, **fields):
@@ -208,6 +220,100 @@ def on_comment_created(comment, using="default"):
         comment_event_key(comment.pk), Announcement.COMMENT_CREATED,
         using=using, comment_id=comment.pk, subject_user_id=comment.author_id,
     )
+
+
+def current_ai_art_slot(now=None) -> int:
+    """The slot ``now`` falls in: ``INTERVAL_HOURS``-hour windows starting
+    ``OFFSET_HOURS`` after midnight UTC (offset taken modulo the interval)."""
+    now = now or timezone.now()
+    interval = settings.F2ZP2P_AI_ART_INTERVAL_HOURS * 3600
+    offset = (settings.F2ZP2P_AI_ART_OFFSET_HOURS * 3600) % interval
+    return (int(now.timestamp()) - offset) // interval
+
+
+def ai_art_candidates(now=None, using="default"):
+    """Recent zPages an art post may be themed on, newest first.
+
+    Only pages whose OWN first-publication announcement was POSTED with
+    model-written copy (``copy_source="llm"``); the caller further requires
+    :func:`ai_art_title_already_posted`. A page already used for art is never
+    used again. Visibility is re-checked by the caller and again at
+    execution.
+    """
+    from dj.apps.g12f.models import zPage
+
+    now = now or timezone.now()
+    since = now - timedelta(days=settings.F2ZP2P_AI_ART_SOURCE_DAYS)
+    announced = Announcement.objects.using(using).filter(
+        kind=Announcement.ZPAGE_FIRST_PUBLISHED, status=Announcement.POSTED,
+        copy_source="llm", posted_at__gte=since, zpage__isnull=False,
+    ).values("zpage_id")
+    used = Announcement.objects.using(using).filter(
+        kind=Announcement.AI_ART, zpage__isnull=False,
+    ).values("zpage_id")
+    return zPage._base_manager.using(using).select_related("creator").filter(
+        pk__in=announced,
+    ).exclude(pk__in=used).order_by("-published_at", "-pk")
+
+
+def _normalized(text):
+    from dj.apps.twitter.announcement_content import sanitize_post
+
+    return " ".join(sanitize_post(text or "").split()).casefold()
+
+
+AI_ART_MIN_TITLE_CHARS = 6
+
+
+def ai_art_title_already_posted(page, using="default") -> bool:
+    """Has the account ALREADY posted this page's CURRENT title?
+
+    The art copy quotes the title and the image prompt is built from it, so
+    it must not be unreviewed text. ``copy_source="llm"`` alone is not that
+    proof: the model answers hostile content with an in-band neutral note
+    (still "llm"), and the creator can rename the page after the post. A
+    title the model itself chose to put in the page's posted announcement
+    has been reviewed AND is already public on the account; anything else
+    (a paraphrase, a neutral note, a later rename) does not qualify.
+    """
+    title = _normalized(page.title)
+    if len(title) < AI_ART_MIN_TITLE_CHARS:
+        return False  # too short to be evidence of anything
+    texts = Announcement.objects.using(using).filter(
+        kind=Announcement.ZPAGE_FIRST_PUBLISHED, zpage_id=page.pk,
+        status=Announcement.POSTED, copy_source="llm",
+    ).values_list("text", flat=True)
+    return any(title in _normalized(text) for text in texts)
+
+
+#How many of the newest reviewed pages are checked for current visibility.
+AI_ART_CANDIDATE_SCAN = 200
+
+
+@_never_block(Announcement.AI_ART)
+def record_ai_art_if_due(now=None, using="default"):
+    """Record the current slot's art post once (a duplicate is a no-op).
+
+    Themed on the newest still-public candidate page, else on a house
+    motif. No backfill: a slot no sweep saw is simply skipped.
+    """
+    interval = settings.F2ZP2P_AI_ART_INTERVAL_HOURS
+    slot = current_ai_art_slot(now)
+    key = ai_art_event_key(slot, interval)
+    existing = Announcement.objects.using(using).filter(event_key=key).first()
+    if existing is not None:
+        return existing
+    page = next(
+        (candidate for candidate
+         in ai_art_candidates(now, using)[:AI_ART_CANDIDATE_SCAN]
+         if zpage_suppression_reason(candidate) is None
+         and ai_art_title_already_posted(candidate, using)),
+        None,
+    )
+    fields = {}
+    if page is not None:
+        fields = {"zpage_id": page.pk, "subject_user_id": page.creator_id}
+    return _record(key, Announcement.AI_ART, using=using, **fields)
 
 
 # --------------------------------------------------------------------------- #
@@ -391,6 +497,42 @@ def _og_card_url(page):
     return f"{_origin()}/og/zpage/{page.free2zaddr}.png?v={version}"
 
 
+def _ai_art_facts(ann):
+    """Facts for an ``ai_art`` row. Themed rows follow their page's
+    visibility exactly like a page announcement; a house-themed row has no
+    source to lose."""
+    from dj.apps.g12f.models import zPage
+    from dj.apps.twitter.announcement_content import Facts, art_theme
+
+    include_link = settings.F2ZP2P_AI_ART_LINKS
+    title, creator, handle, url = "", "", "", f"{_origin()}/"
+    if ann.zpage_id is not None or ann.subject_user_id is not None:
+        # Recorded with a theme page: it must still exist and be public
+        # (a deleted page nulls zpage_id but leaves subject_user_id).
+        page = zPage._base_manager.select_related("creator").filter(
+            pk=ann.zpage_id,
+        ).first() if ann.zpage_id else None
+        reason = zpage_suppression_reason(page)
+        if reason:
+            return None, reason
+        path = page.get_public_url()
+        if not path:
+            return None, "no_public_url"
+        if not ai_art_title_already_posted(page):
+            # Renamed since its announcement went out.
+            return None, "title_unreviewed"
+        title = page.title or ""
+        creator = page.creator.username
+        handle = _public_x_handle(page.creator)
+        url = f"{_origin()}{path}"
+    caption, prompt = art_theme(ai_art_slot(ann), title)
+    return Facts(
+        kind=ann.kind, url=url, title=title, creator=creator,
+        x_handle=handle, include_link=include_link,
+        art_caption=caption, art_prompt=prompt,
+    ), None
+
+
 def build_facts(ann):
     """``(Facts, None)`` for a still-public event, else ``(None, reason)``."""
     from dj.apps.comments.models import Comment
@@ -399,6 +541,8 @@ def build_facts(ann):
         EXCERPT_CHARS, Facts, plain_text,
     )
 
+    if ann.kind == Announcement.AI_ART:
+        return _ai_art_facts(ann)
     if ann.kind == Announcement.ZPAGE_FIRST_PUBLISHED:
         page = zPage._base_manager.select_related("creator").filter(
             pk=ann.zpage_id,
@@ -420,6 +564,8 @@ def build_facts(ann):
             og_card_url=_og_card_url(page),
         ), None
 
+    if ann.kind != Announcement.COMMENT_CREATED:
+        return None, "unknown_kind"
     comment = Comment._base_manager.select_related("author").filter(
         pk=ann.comment_id,
     ).first() if ann.comment_id else None
@@ -733,6 +879,12 @@ def _execute(ann, *, force_live):
                 ann, Announcement.FAILED, "not_configured",
                 alert="provider_auth", last_error=str(exc),
             )
+        if ann.kind == Announcement.AI_ART and not ann.image_data and (
+            not settings.F2ZP2P_IMAGE_ENABLED
+            or ann.image_generations >= settings.F2ZP2P_MAX_IMAGE_GENERATIONS
+        ):
+            # An art post IS its image; without one there is nothing to post.
+            return _finish(ann, Announcement.SUPPRESSED, "no_image")
 
     if not force_live:
         cap = _reserve_capacity(ann, dry_run=(mode == DRY_RUN))
@@ -770,11 +922,18 @@ def _execute(ann, *, force_live):
         )
         theme = copy.image_prompt
     else:
-        theme = facts.title or "a lively online conversation"
+        theme = (facts.art_prompt or facts.title
+                 or "a lively online conversation")
 
     media_id = _ensure_media(ann, facts, theme)
     if media_id is None:  # a terminal/retry outcome was already recorded
         return ann.status
+    if not media_id and ann.kind == Announcement.AI_ART:
+        # Lose the post, never post the art without the art. A failed
+        # generation is retried (bounded by F2ZP2P_MAX_IMAGE_GENERATIONS,
+        # which the pre-check above turns into a suppression).
+        return _schedule_retry(ann, "no image for an art post",
+                               reason="no_image")
 
     # Generation and upload take minutes. The creator may have unpublished
     # the page, or a moderator banned the comment, in the meantime: look
@@ -1131,6 +1290,8 @@ def sweep() -> dict:
     ).update(image_data=None)
 
     retired_fenced = fence_retired_comment_tweeter(now)
+    # No-op unless F2ZP2P_AI_ART_ENABLED (and the kill switch) allow it.
+    ai_art = record_ai_art_if_due(now)
 
     due = list(Announcement.objects.filter(
         status=Announcement.PENDING,
@@ -1184,6 +1345,7 @@ def sweep() -> dict:
         "deferred": len(due),
         "requeued_generating": requeued,
         "retired_tweeter_fenced": retired_fenced,
+        "ai_art_recorded": ai_art is not None and ai_art.created_at >= now,
         "stuck_posting": stuck_posting,
         "backlog": backlog,
         "unreconciled": unreconciled,
