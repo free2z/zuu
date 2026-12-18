@@ -1378,6 +1378,7 @@
         "cardTab": "Card",
         "description": "Purchase 2Z to share usage credits, subscribe, and boost content.",
         "returnToApp": "When you're done, go back to your app. It will pick up your new balance once your payment is credited.",
+        "returnToNamedApp": "When you're done, go back to “{app}”. The app will pick up your new balance once your payment is credited.",
         "title": "Top Up Balance",
         "zcashTab": "Zcash"
       },
@@ -1754,6 +1755,29 @@
         "partial": "Partial · updated {time}",
         "rateNow": "Rate: about {rate} 2Z/min now (1 2Z per 2 min per viewer)",
         "rate": "Rate: 1 2Z per 2 min per viewer"
+      },
+      "videoEffects": {
+        "toggle": "Camera preview & background",
+        "title": "Camera preview and background",
+        "previewStarting": "Waiting for your camera…",
+        "cameraOff": "Your camera is off. Turn it on to preview what viewers see.",
+        "previewCaption": "Preview of the video you are sending",
+        "legend": "Background",
+        "off": "No effect",
+        "blur": "Blur background",
+        "presetStudio": "Studio",
+        "presetDusk": "Dusk",
+        "presetForest": "Forest",
+        "image": "Your image",
+        "upload": "Use your own image (PNG, JPEG or WebP, up to 15 MB). It stays on this device.",
+        "imageError": "That image could not be used. Choose a PNG, JPEG or WebP file under 15 MB.",
+        "loading": "Loading background effects. The first time downloads about 11 MB.",
+        "active": "Background effect is on for the video you send.",
+        "inactive": "No background effect. Viewers see your camera as it is.",
+        "unsupportedLowPower": "Background effects are not available on this device because it may not have enough processing power. Your preview still works.",
+        "unsupportedBrowser": "Background effects are not available in this browser. Try a recent desktop Chrome, Edge or Firefox. Your preview still works.",
+        "failedClosed": "The background effect stopped working. To keep your background hidden, your whole picture is blurred. Choose No effect to send your camera as it is.",
+        "failedOpen": "The background effect could not start. Your camera is being sent without an effect."
       }
     },
     "kyc": {
@@ -2373,7 +2397,11 @@
       "choose": "Choose a shared screen",
       "you": "You",
       "subscribeError": "A shared screen is available, but this device could not subscribe to its video.",
-      "unsubscribeError": "A screen share ended, but its video subscription could not be released."
+      "unsubscribeError": "A screen share ended, but its video subscription could not be released.",
+      "overflow": "Showing {visible} of {total} shared screens. Choose a name to switch screens.",
+      "unsupported": "This browser cannot share a screen. You can still watch shared screens here.",
+      "limitReached": "This room allows {max} shared screens at once, and all are in use. You can share when someone stops.",
+      "dismiss": "Dismiss"
     },
     "backToProfile": "Back to Profile",
     "isLive": "{name} is live",

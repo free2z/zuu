@@ -551,25 +551,31 @@ def _probe_order(queryset, tick: int):
 
 
 HOST_EVICTION_CATCHUP_BATCH = 100
+HOST_EVICTION_CATCHUP_CURSOR = 'dyte.host_evictions'
 
 
 def _enqueue_deferred_host_evictions():
     """Inspect at most 100 rows and enqueue at most one retirement per tick.
 
-    A shared, database-scoped primary-key cursor advances by rows actually
-    inspected, independently of cron cadence. Manual-review rows cannot hide
-    later obligations. Cache loss restarts a cycle; cache failure is logged and
-    leaves durable obligations for a later tick, without failing live probes.
+    A database-backed primary-key cursor advances by rows actually inspected,
+    independently of cron cadence, so manual-review rows cannot hide later
+    obligations. The cursor lives in Postgres, not the shared cache: the
+    production cache swallows Redis errors, so a cache cursor would silently
+    read as "start over" and drop every write during an outage, and a prefix
+    of more than one batch of manual-review rows would then be revisited on
+    every tick. A database failure is logged and leaves durable obligations
+    for a later tick, without failing live probes.
     """
     if not settings.DYTE_HOST_EVICTION_JOBS_ENABLED:
         return
-    from .models import CreatorMeeting
+    from .models import CreatorMeeting, SweepCursor
     from .views import _defer_host_evictions
 
-    key = _cursor_key() + ':host_evictions'
     try:
-        cursor = cache.get(key, 0)
-    except Exception:
+        cursor = SweepCursor.objects.filter(
+            name=HOST_EVICTION_CATCHUP_CURSOR,
+        ).values_list('position', flat=True).first()
+    except DatabaseError:
         logger.warning('host eviction catch-up: could not read cursor', exc_info=True)
         return
     if type(cursor) is not int or cursor < 0:
@@ -589,8 +595,17 @@ def _enqueue_deferred_host_evictions():
             break
     if inspected:
         try:
-            cache.set(key, inspected[-1].pk, timeout=None)
-        except Exception:
+            # One-statement upsert: concurrent ticks cannot collide on the
+            # first insert, and the last writer wins (the position is only
+            # a resume point; obligations live on CreatorMeeting).
+            SweepCursor.objects.bulk_create(
+                [SweepCursor(name=HOST_EVICTION_CATCHUP_CURSOR,
+                             position=inspected[-1].pk,
+                             updated_at=timezone.now())],
+                update_conflicts=True, unique_fields=['name'],
+                update_fields=['position', 'updated_at'],
+            )
+        except DatabaseError:
             logger.warning('host eviction catch-up: could not store cursor', exc_info=True)
 
 

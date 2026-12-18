@@ -15,7 +15,9 @@
       "value": 1023,
       "fixtures": [
         "anthropic_budget_thinking",
-        "anthropic_effort_budget_table"
+        "anthropic_effort_budget_table",
+        "anthropic_compat_tool_loop_round1",
+        "anthropic_compat_tool_loop_round2"
       ]
     },
     {
@@ -40,7 +42,35 @@
       "path": "/2/provider_state",
       "fixtures": [
         "anthropic_budget_thinking",
-        "anthropic_effort_budget_table"
+        "anthropic_effort_budget_table",
+        "anthropic_compat_tool_loop_round1"
+      ]
+    },
+    {
+      "name": "drop the echoed thinking block",
+      "target": "provider_request",
+      "op": "remove",
+      "path": "/messages/1/content/0",
+      "fixtures": [
+        "anthropic_compat_tool_loop_round2"
+      ]
+    },
+    {
+      "name": "drop the echoed signature",
+      "target": "provider_request",
+      "op": "remove",
+      "path": "/messages/1/content/0/signature",
+      "fixtures": [
+        "anthropic_compat_tool_loop_round2"
+      ]
+    },
+    {
+      "name": "send the tool call before its thinking",
+      "target": "provider_request",
+      "op": "reverse",
+      "path": "/messages/1/content",
+      "fixtures": [
+        "anthropic_compat_tool_loop_round2"
       ]
     },
     {

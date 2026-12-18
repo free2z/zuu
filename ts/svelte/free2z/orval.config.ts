@@ -46,6 +46,7 @@ export default defineConfig({
           economy_payments_list: { query: { useQuery: false } },
           economy_payment_status: { query: { useQuery: false } },
           economy_funding_resolutions: { query: { useQuery: false } },
+          economy_credit_activity: { query: { useQuery: false } },
           economy_usage_purchase_quote: { query: { useQuery: false } },
         },
         mutator: {

@@ -2163,6 +2163,234 @@ export interface CreatorRelationshipState {
   active: boolean;
 }
 
+/**
+ * * `ai` - ai
+ * * `livestream` - livestream
+ * * `translation` - translation
+ * * `comment` - comment
+ * * `page` - page
+ * * `message` - message
+ * * `donation` - donation
+ * * `subscription` - subscription
+ * * `other` - other
+ */
+export type CreditActivityActionEnum = typeof CreditActivityActionEnum[keyof typeof CreditActivityActionEnum];
+
+
+export const CreditActivityActionEnum = {
+  ai: 'ai',
+  livestream: 'livestream',
+  translation: 'translation',
+  comment: 'comment',
+  page: 'page',
+  message: 'message',
+  donation: 'donation',
+  subscription: 'subscription',
+  other: 'other',
+} as const;
+
+/**
+ * * `cent` - cent
+ * * `zatoshi` - zatoshi
+ */
+export type CreditActivityAmountUnitEnum = typeof CreditActivityAmountUnitEnum[keyof typeof CreditActivityAmountUnitEnum];
+
+
+export const CreditActivityAmountUnitEnum = {
+  cent: 'cent',
+  zatoshi: 'zatoshi',
+} as const;
+
+/**
+ * * `USD` - USD
+ * * `ZEC` - ZEC
+ */
+export type CreditActivityCurrencyEnum = typeof CreditActivityCurrencyEnum[keyof typeof CreditActivityCurrencyEnum];
+
+
+export const CreditActivityCurrencyEnum = {
+  USD: 'USD',
+  ZEC: 'ZEC',
+} as const;
+
+/**
+ * * `in` - in
+ * * `out` - out
+ */
+export type CreditActivityDirectionEnum = typeof CreditActivityDirectionEnum[keyof typeof CreditActivityDirectionEnum];
+
+
+export const CreditActivityDirectionEnum = {
+  in: 'in',
+  out: 'out',
+} as const;
+
+/**
+ * * `purchase` - purchase
+ * * `sharing` - sharing
+ * * `membership` - membership
+ * * `usage` - usage
+ * * `grant` - grant
+ * * `refund` - refund
+ * * `reversal` - reversal
+ * * `adjustment` - adjustment
+ * * `other` - other
+ */
+export type CreditActivityKindEnum = typeof CreditActivityKindEnum[keyof typeof CreditActivityKindEnum];
+
+
+export const CreditActivityKindEnum = {
+  purchase: 'purchase',
+  sharing: 'sharing',
+  membership: 'membership',
+  usage: 'usage',
+  grant: 'grant',
+  refund: 'refund',
+  reversal: 'reversal',
+  adjustment: 'adjustment',
+  other: 'other',
+} as const;
+
+export type NullEnum = null;
+
+/**
+ * * `m2Z` - m2Z
+ */
+export type CreditActivityUnitEnum = typeof CreditActivityUnitEnum[keyof typeof CreditActivityUnitEnum];
+
+
+export const CreditActivityUnitEnum = {
+  m2Z: 'm2Z',
+} as const;
+
+/**
+ * * `apple` - apple
+ * * `card` - card
+ * * `google` - google
+ * * `zcash` - zcash
+ */
+export type CreditActivityRailEnum = typeof CreditActivityRailEnum[keyof typeof CreditActivityRailEnum];
+
+
+export const CreditActivityRailEnum = {
+  apple: 'apple',
+  card: 'card',
+  google: 'google',
+  zcash: 'zcash',
+} as const;
+
+/**
+ * * `credited` - credited
+ * * `unavailable` - unavailable
+ */
+export type CreditActivityIssuanceStatusEnum = typeof CreditActivityIssuanceStatusEnum[keyof typeof CreditActivityIssuanceStatusEnum];
+
+
+export const CreditActivityIssuanceStatusEnum = {
+  credited: 'credited',
+  unavailable: 'unavailable',
+} as const;
+
+export interface CreditActivityIssuance {
+  /**
+     * credited only when the receipt cursor and its posted journal legs prove the split; otherwise unavailable, never zero.
+     *
+     * * `credited` - credited
+     * * `unavailable` - unavailable
+     */
+  status: CreditActivityIssuanceStatusEnum;
+  /**
+     * Total fulfilled in m2Z (digit string); equals usage_credited_m2z + usage_debt_repaid_m2z.
+     * @nullable
+     */
+  credited_m2z: string | null;
+  /**
+     * m2Z added to the usage balance.
+     * @nullable
+     */
+  usage_credited_m2z: string | null;
+  /**
+     * m2Z applied to a previously owed usage balance.
+     * @nullable
+     */
+  usage_debt_repaid_m2z: string | null;
+}
+
+export interface CreditActivityReceived {
+  currency: CreditActivityCurrencyEnum;
+  /** Digit string in the minor unit named by unit. */
+  amount_minor: string;
+  unit: CreditActivityAmountUnitEnum;
+}
+
+export interface CreditActivityEntry {
+  /** Opaque, viewer-scoped activity ID. */
+  id: string;
+  /** When the journal entry was posted. */
+  occurred_at: string;
+  kind: CreditActivityKindEnum;
+  /**
+     * Coarse category for sharing, membership, usage and refund rows.
+     *
+     * * `ai` - ai
+     * * `livestream` - livestream
+     * * `translation` - translation
+     * * `comment` - comment
+     * * `page` - page
+     * * `message` - message
+     * * `donation` - donation
+     * * `subscription` - subscription
+     * * `other` - other
+     */
+  action: CreditActivityActionEnum | NullEnum | null;
+  /**
+     * in raises the usage-credit position; out lowers it.
+     *
+     * * `in` - in
+     * * `out` - out
+     */
+  direction: CreditActivityDirectionEnum;
+  /** Posted usage-credit amount in m2Z (1 2Z = 1000 m2Z), a digit string. Usage credits have no cash value. */
+  amount_m2z: string;
+  unit: CreditActivityUnitEnum;
+  /** True when this entry moved an owed (negative) usage balance rather than spendable credits. */
+  owed_balance: boolean;
+  /**
+     * Purchase rail; null for non-purchases.
+     *
+     * * `apple` - apple
+     * * `card` - card
+     * * `google` - google
+     * * `zcash` - zcash
+     */
+  rail: CreditActivityRailEnum | NullEnum | null;
+  /** Purchases only. */
+  issuance: CreditActivityIssuance | null;
+  /** What the payment provider received for this purchase; null when the owner-checked receipt is unavailable. */
+  received: CreditActivityReceived | null;
+  /**
+     * Username of the other member, only for credits you sent and for membership charges, and only while that account is active. Incoming senders are never shown.
+     * @nullable
+     */
+  counterparty: string | null;
+}
+
+export interface CreditActivityPage {
+  actor_id: number;
+  results: CreditActivityEntry[];
+  /**
+     * Opaque keyset cursor for the next (older) page; null on the last page.
+     * @nullable
+     */
+  next_cursor: string | null;
+  page_size: number;
+  /**
+     * Journal coverage is reliable from this time; earlier history may appear only as opening or adjustment entries.
+     * @nullable
+     */
+  coverage_since: string | null;
+}
+
 export interface CreditError {
   code: string;
   error: string;
@@ -2864,8 +3092,6 @@ export const SourceEnum = {
   username: 'username',
   claimed: 'claimed',
 } as const;
-
-export type NullEnum = null;
 
 /**
  * * `punctuation` - punctuation
@@ -6667,6 +6893,15 @@ export type DytePublicListParams = {
   /** A page number within the paginated result set. */
   page?: number;
   /** Number of results to return per page. */
+  page_size?: number;
+};
+
+export type EconomyCreditActivityParams = {
+  /** Opaque next_cursor from the previous page. */
+  cursor?: string;
+  /** Original displayed account ID. A mismatch refuses the private read with actor_changed; successful responses identify the authenticated actor. */
+  expected_actor_id?: number;
+  /** 1-50; default 25. */
   page_size?: number;
 };
 

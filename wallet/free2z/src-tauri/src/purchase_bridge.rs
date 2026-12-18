@@ -68,7 +68,12 @@ impl<R: Runtime, P: Plugin<R>> Plugin<R> for Restricted<R, P> {
             };
             let blocked = match (self.name(), invoke.message.command()) {
                 ("http", "fetch") => {
-                    let config = body.and_then(|body| body.get("clientConfig"));
+                    // tauri-plugin-http >= 2.9 takes its options ONLY from the
+                    // percent-encoded JSON `client-config` IPC header; the body
+                    // is the raw request payload. Judge exactly what the plugin
+                    // will execute, and refuse anything unreadable.
+                    let config = client_config(invoke.message.headers());
+                    let config = config.as_ref();
                     let url = config
                         .and_then(|c| c.get("url"))
                         .and_then(|u| u.as_str())
@@ -109,4 +114,14 @@ impl<R: Runtime, P: Plugin<R>> Plugin<R> for Restricted<R, P> {
         }
         self.inner.extend_api(invoke)
     }
+}
+
+/// The options `tauri-plugin-http`'s `fetch` will act on: the first
+/// `client-config` header, percent-decoded with the same
+/// `percent_encoding::percent_decode` the plugin uses and parsed as JSON.
+/// `None` (no header, or unparseable) means the request is refused.
+fn client_config(headers: &tauri::http::HeaderMap) -> Option<serde_json::Value> {
+    let raw = headers.get("client-config")?.as_bytes();
+    let decoded: std::borrow::Cow<'_, [u8]> = percent_encoding::percent_decode(raw).into();
+    serde_json::from_slice(&decoded).ok()
 }

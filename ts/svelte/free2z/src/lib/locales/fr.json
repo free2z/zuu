@@ -1378,6 +1378,7 @@
         "cardTab": "Carte",
         "description": "Achetez des 2Z pour partager des crédits, vous abonner et promouvoir des contenus.",
         "returnToApp": "Une fois terminé, revenez à votre application. Elle affichera votre nouveau solde dès que votre paiement sera crédité.",
+        "returnToNamedApp": "Une fois terminé, revenez à « {app} ». L'application affichera votre nouveau solde dès que votre paiement sera crédité.",
         "title": "Recharger le solde",
         "zcashTab": "Zcash"
       },
@@ -1754,6 +1755,29 @@
         "partial": "Partiel · mis à jour {time}",
         "rateNow": "Tarif : environ {rate} 2Z/min actuellement (1 2Z toutes les 2 min par spectateur)",
         "rate": "Tarif : 1 2Z toutes les 2 min par spectateur"
+      },
+      "videoEffects": {
+        "toggle": "Aperçu de la caméra et arrière-plan",
+        "title": "Aperçu de la caméra et arrière-plan",
+        "previewStarting": "En attente de votre caméra…",
+        "cameraOff": "Votre caméra est éteinte. Activez-la pour voir ce que voient les spectateurs.",
+        "previewCaption": "Aperçu de la vidéo que vous envoyez",
+        "legend": "Arrière-plan",
+        "off": "Aucun effet",
+        "blur": "Flouter l’arrière-plan",
+        "presetStudio": "Studio",
+        "presetDusk": "Crépuscule",
+        "presetForest": "Forêt",
+        "image": "Votre image",
+        "upload": "Utilisez votre propre image (PNG, JPEG ou WebP, 15 Mo maximum). Elle reste sur cet appareil.",
+        "imageError": "Cette image ne peut pas être utilisée. Choisissez un fichier PNG, JPEG ou WebP de moins de 15 Mo.",
+        "loading": "Chargement des effets d’arrière-plan. La première fois, environ 11 Mo sont téléchargés.",
+        "active": "L’effet d’arrière-plan est appliqué à la vidéo que vous envoyez.",
+        "inactive": "Aucun effet d’arrière-plan. Les spectateurs voient votre caméra telle quelle.",
+        "unsupportedLowPower": "Les effets d’arrière-plan ne sont pas disponibles sur cet appareil, car sa puissance de calcul risque d’être insuffisante. L’aperçu fonctionne toujours.",
+        "unsupportedBrowser": "Les effets d’arrière-plan ne sont pas disponibles dans ce navigateur. Essayez une version récente de Chrome, Edge ou Firefox sur ordinateur. L’aperçu fonctionne toujours.",
+        "failedClosed": "L’effet d’arrière-plan a cessé de fonctionner. Pour que votre arrière-plan reste masqué, toute l’image est floutée. Choisissez Aucun effet pour envoyer votre caméra telle quelle.",
+        "failedOpen": "L’effet d’arrière-plan n’a pas pu démarrer. Votre caméra est envoyée sans effet."
       }
     },
     "kyc": {
@@ -2373,7 +2397,11 @@
       "choose": "Choisir un écran partagé",
       "you": "Vous",
       "subscribeError": "Un écran est partagé, mais cet appareil n’a pas pu recevoir sa vidéo.",
-      "unsubscribeError": "Un partage d’écran a pris fin, mais son abonnement vidéo n’a pas pu être fermé."
+      "unsubscribeError": "Un partage d’écran a pris fin, mais son abonnement vidéo n’a pas pu être fermé.",
+      "overflow": "{visible} écrans partagés affichés sur {total}. Choisissez un nom pour changer d’écran.",
+      "unsupported": "Ce navigateur ne peut pas partager l’écran. Vous pouvez toujours regarder les écrans partagés ici.",
+      "limitReached": "Cette salle autorise {max} écrans partagés à la fois, et tous sont utilisés. Vous pourrez partager quand quelqu’un arrêtera.",
+      "dismiss": "Fermer"
     },
     "backToProfile": "Retour au profil",
     "isLive": "{name} est en direct",

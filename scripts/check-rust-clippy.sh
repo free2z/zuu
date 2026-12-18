@@ -36,6 +36,15 @@
 #   scripts/check-rust-clippy.sh --self-test <target-os>
 #   scripts/check-rust-clippy.sh --root DIR   lint a different Rust tree (default: wallet)
 #   scripts/check-rust-clippy.sh --fix    apply clippy's machine-applicable fixes
+#   scripts/check-rust-clippy.sh --prune-target
+#   scripts/check-rust-clippy.sh --report-target <cache-hit>
+#
+# CI lints every wallet workspace into one shared CARGO_TARGET_DIR and caches
+# that directory whole. --prune-target drops per-unit artifacts that no
+# build has written for PRUNE_AFTER_DAYS; CI runs it only before main refreshes
+# its cache from an older entry, so superseded dependency versions do not pile
+# up until the next toolchain bump. --report-target prints the restore result,
+# save decision and footprint, so a cache miss leaves evidence in the log.
 #
 # After --fix, read every edit before committing it and run
 # scripts/check-rust-fmt.sh --fix: clippy's rewrites are usually right, but
@@ -71,6 +80,12 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --fix) mode=fix ;;
+    --prune-target) mode='prune-target' ;;
+    --report-target)
+      mode='report-target'
+      cache_hit=${2-}
+      shift
+      ;;
     --root)
       root=${2-}
       if [[ -z $root ]]; then
@@ -126,6 +141,84 @@ manifests_need_submodule() {
   done
   return 1
 }
+
+# Same bound Swatinem/rust-cache applies to its own targets on a partial
+# restore: an artifact nothing has written for a week is dropped.
+PRUNE_AFTER_DAYS=7
+
+# Remove every top-level entry of DIR with no file or directory under it
+# modified within DAYS. A directory's own mtime is not trusted: Cargo rewrites
+# a unit's fingerprint files in place, which leaves the directory mtime at its
+# creation time, so an entry is kept if anything inside it is recent. One find
+# per directory rather than per entry — deps/ holds thousands of files and
+# process creation is slow on the Windows lane.
+prune_stale_entries() {
+  local dir=$1 days=$2 all fresh name
+  all=$(cd "$dir" && find . -mindepth 1 -maxdepth 1 | cut -d/ -f2 | LC_ALL=C sort -u)
+  fresh=$(cd "$dir" && find . -mindepth 1 -mtime "-$days" | cut -d/ -f2 | LC_ALL=C sort -u)
+  while IFS= read -r name; do
+    if [[ -n $name ]]; then
+      rm -rf -- "${dir:?}/$name"
+    fi
+  done < <(LC_ALL=C comm -23 <(printf '%s\n' "$all") <(printf '%s\n' "$fresh"))
+}
+
+# Only Cargo's per-unit stores are pruned, in every profile directory of the
+# target (debug/, release/, <triple>/debug/ ...). Lock files and other
+# top-level bookkeeping are left to Cargo.
+prune_target() {
+  local target=$1 days=$2 profile kind
+  [[ -d $target ]] || return 0
+  for profile in "$target"/*/ "$target"/*/*/; do
+    for kind in deps build .fingerprint; do
+      if [[ -d $profile$kind ]]; then
+        prune_stale_entries "$profile$kind" "$days"
+      fi
+    done
+  done
+}
+
+target_size() {
+  if [[ -d $1 ]]; then
+    du -sk "$1" | awk '{ printf "%.1f MiB", $1 / 1024 }'
+  else
+    printf 'absent'
+  fi
+}
+
+if [[ $mode == prune-target ]]; then
+  target=${CARGO_TARGET_DIR:?--prune-target needs CARGO_TARGET_DIR}
+  printf 'shared clippy target before pruning: %s\n' "$(target_size "$target")"
+  prune_target "$target" "$PRUNE_AFTER_DAYS"
+  printf 'shared clippy target after dropping artifacts older than %d days: %s\n' \
+    "$PRUNE_AFTER_DAYS" "$(target_size "$target")"
+  exit 0
+fi
+
+if [[ $mode == report-target ]]; then
+  target=${CARGO_TARGET_DIR:?--report-target needs CARGO_TARGET_DIR}
+  # Mirrors the save-if / cache-hit pair in .github/workflows/zuuli.yml:
+  # rust-cache saves only on main, and never over an exact hit.
+  if [[ ${GITHUB_REF-} != refs/heads/main ]]; then
+    save='no (only refs/heads/main saves)'
+  elif [[ ${cache_hit-} == true ]]; then
+    save='no (exact key already cached)'
+  else
+    save='yes (main, key not yet cached)'
+  fi
+  printf 'ref:            %s\n' "${GITHUB_REF:-<local>}"
+  printf 'exact key hit:  %s\n' "${cache_hit:-<none>}"
+  printf 'saves an entry: %s\n' "$save"
+  printf 'target dir:     %s (%s)\n' "$target" "$(target_size "$target")"
+  if [[ -d $target ]]; then
+    for profile in "$target"/*/; do
+      if [[ -d ${profile}deps ]]; then
+        printf '  %s: %s\n' "${profile%/}" "$(target_size "$profile")"
+      fi
+    done
+  fi
+  exit 0
+fi
 
 if [[ ! -f $TOOLCHAIN_FILE ]]; then
   printf '%s/rust-toolchain.toml is missing; it decides which clippy this check trusts.\n' "$LABEL" >&2
@@ -244,6 +337,43 @@ EOF
     exit 1
   fi
   printf 'self-test: --root accepts a clippy-clean second tree.\n'
+
+  # --prune-target must drop only what is stale, judged by the newest thing
+  # inside each entry rather than by the entry's own mtime.
+  prune=$fixture/prune-target
+  for kind in deps build .fingerprint; do
+    mkdir -p "$prune/debug/$kind" "$prune/x86_64-unknown-linux-gnu/debug/$kind"
+  done
+  stale=200001010000
+  mkdir -p "$prune/debug/.fingerprint/rewritten-89ab" "$prune/debug/build/stale-cdef/out"
+  : > "$prune/debug/deps/libstale-0123.rmeta"
+  : > "$prune/debug/deps/libfresh-4567.rmeta"
+  : > "$prune/debug/.fingerprint/rewritten-89ab/lib-rewritten"
+  : > "$prune/debug/build/stale-cdef/out/generated.rs"
+  : > "$prune/x86_64-unknown-linux-gnu/debug/deps/libstale-0123.rmeta"
+  : > "$prune/.rustc_info.json"
+  touch -t "$stale" "$prune/debug/deps/libstale-0123.rmeta" \
+    "$prune/debug/.fingerprint/rewritten-89ab" \
+    "$prune/debug/build/stale-cdef/out/generated.rs" "$prune/debug/build/stale-cdef/out" \
+    "$prune/debug/build/stale-cdef" \
+    "$prune/x86_64-unknown-linux-gnu/debug/deps/libstale-0123.rmeta" \
+    "$prune/.rustc_info.json"
+  CARGO_TARGET_DIR=$prune "$SELF" --prune-target >/dev/null
+  for gone in debug/deps/libstale-0123.rmeta debug/build/stale-cdef \
+    x86_64-unknown-linux-gnu/debug/deps/libstale-0123.rmeta; do
+    if [[ -e $prune/$gone ]]; then
+      printf 'self-test FAILED: --prune-target kept stale %s.\n' "$gone" >&2
+      exit 1
+    fi
+  done
+  for kept in debug/deps/libfresh-4567.rmeta debug/.fingerprint/rewritten-89ab/lib-rewritten \
+    debug/deps debug/build .rustc_info.json; do
+    if [[ ! -e $prune/$kept ]]; then
+      printf 'self-test FAILED: --prune-target removed %s.\n' "$kept" >&2
+      exit 1
+    fi
+  done
+  printf 'self-test: --prune-target drops only week-old per-unit artifacts.\n'
   exit 0
 fi
 

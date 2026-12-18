@@ -11,5 +11,6 @@ urlpatterns = [
     path('payments/<uuid:payment_id>/', views.PaymentDetailView.as_view(), name='economy-payment-status'),
     path('usage-purchase-quote/', views.UsageQuoteView.as_view(), name='economy-usage-purchase-quote'),
     path('usage-purchases/', views.UsagePurchasesView.as_view(), name='economy-usage-purchases'),
+    path('credit-activity/', views.CreditActivityView.as_view(), name='economy-credit-activity'),
     path('funding-resolutions/', views.FundingResolutionsView.as_view(), name='economy-funding-resolutions'),
 ]
