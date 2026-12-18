@@ -2,6 +2,21 @@
 
 The fractions are the audited policy on the current rate-card seed. Keep them
 as exact integer ratios so admission can compare rates without float rounding.
+
+Each tuple is (cache read, 5-minute write, 1-hour write) as a fraction of the
+model's input price. Every fraction was re-checked on 2026-12-14 (#1291)
+against the providers' official pages; docs/free2z/ai-provider-catalog.md has
+the per-model table and sources. The (1, 1) write entries are PUBLISHED facts,
+not placeholders:
+
+* OpenAI: the adapter uses the default 30-minute retention. GPT-5.6 and later
+  publish a 30m write at 1.25x input (both write columns carry it; the 12h
+  premium retention is never requested). Older rows publish no write price,
+  so written tokens are ordinary input.
+* xAI: caching is automatic and "Prompt tokens (non-cached)" are billed at the
+  "Full prompt token price"; there is no write surcharge and no TTL tier.
+* Kimi: K3 publishes 5m writes at 1x and 1h writes at 2x input. K2 publishes
+  only a cache-hit price; K3 is the only series with separate write billing.
 """
 from fractions import Fraction
 

@@ -112,7 +112,6 @@ def test_a_failed_go_live_retry_keeps_the_fresh_meeting_id(
 
 
 def test_a_successful_go_live_is_unchanged(creator_factory, mocker, settings):
-    settings.RTK_API_MODE = 'v4'
     settings.RTK_APP_ID = str(uuid.uuid4())
     streamer = creator_factory(tuzis=Decimal("1000"))
     client_stub = mocker.MagicMock()

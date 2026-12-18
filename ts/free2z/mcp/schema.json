@@ -13102,7 +13102,7 @@
     "/api/token/password/": {
       "post": {
         "operationId": "token_password_login",
-        "description": "Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.\n\nFor native clients without a browser session. An account with\ntwo-factor authentication answers 401 with `code: otp_required` until\nthe request also carries a valid `otp_token`; no token is issued before\nthen. Every error body has a machine-readable `code`.",
+        "description": "Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.\n\nFor native clients without a browser session. An account with\ntwo-factor authentication answers 401 with `code: otp_required` until\nthe request also carries a valid `otp_token`; no token is issued before\nthen. Every error body has a machine-readable `code`. Repeated failed\npasswords for one username answer 429 `password_attempts_exhausted`\nuntil the window passes, and a sustained failure rate across all\naccounts pauses this route (503 `temporarily_unavailable`).",
         "tags": [
           "token"
         ],
@@ -14197,7 +14197,15 @@
             "schema": {
               "type": "string"
             },
-            "description": "Opaque continuation token returned in `next`; use only with `pagination=cursor`."
+            "description": "Opaque continuation token returned in `next`; use only with `pagination=cursor` or `following=true`."
+          },
+          {
+            "in": "query",
+            "name": "following",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "The caller's following feed: published zPages from creators the caller follows (`PUT /api/creator/{username}/follow/`) or holds an active paid membership with, newest publication first. Requires authentication (anonymous is rejected like `mine=true`) and cannot be combined with `mine`. Always keyset-paginated: the response is the `pagination=cursor` shape whether or not that parameter is sent, and `page` is refused; continue with the `cursor` in `next`. The usual public rules still apply -- unpublished and scheduled pages, deactivated or deletion-pending creators and creators the caller blocked are omitted, and subscriber-only pages appear with the same teaser excerpt every public list shows."
           },
           {
             "in": "query",
@@ -23706,11 +23714,14 @@
           "otp_required",
           "invalid_otp",
           "otp_attempts_exhausted",
+          "password_attempts_exhausted",
+          "rate_limited",
+          "token_limit_reached",
           "account_inactive",
           "temporarily_unavailable"
         ],
         "type": "string",
-        "description": "* `invalid_request` - invalid_request\n* `invalid_credentials` - invalid_credentials\n* `otp_required` - otp_required\n* `invalid_otp` - invalid_otp\n* `otp_attempts_exhausted` - otp_attempts_exhausted\n* `account_inactive` - account_inactive\n* `temporarily_unavailable` - temporarily_unavailable"
+        "description": "* `invalid_request` - invalid_request\n* `invalid_credentials` - invalid_credentials\n* `otp_required` - otp_required\n* `invalid_otp` - invalid_otp\n* `otp_attempts_exhausted` - otp_attempts_exhausted\n* `password_attempts_exhausted` - password_attempts_exhausted\n* `rate_limited` - rate_limited\n* `token_limit_reached` - token_limit_reached\n* `account_inactive` - account_inactive\n* `temporarily_unavailable` - temporarily_unavailable"
       },
       "PasswordTokenLogin": {
         "type": "object",
@@ -29190,6 +29201,16 @@
           "featured_image": {
             "$ref": "#/components/schemas/FeaturedImage"
           },
+          "preview_image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeaturedImage"
+              }
+            ],
+            "nullable": true,
+            "readOnly": true,
+            "description": "The image to show for this page in a card, list or social preview: `featured_image` when the creator set one, otherwise the first image in the article body that is the creator's own PUBLIC upload, otherwise `null` (render the default card image). Never a third-party URL, and never derived from the body of a subscriber-only page. Read-only; editors must keep round-tripping `featured_image`, not this."
+          },
           "description": {
             "type": "string",
             "description": "Description for meta tag, AI if blank",
@@ -29370,6 +29391,7 @@
           "origin",
           "p2paddr",
           "p2paddr_override",
+          "preview_image",
           "published_at",
           "requested_language",
           "tags",
@@ -29435,6 +29457,16 @@
           },
           "featured_image": {
             "$ref": "#/components/schemas/FeaturedImage"
+          },
+          "preview_image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeaturedImage"
+              }
+            ],
+            "nullable": true,
+            "readOnly": true,
+            "description": "The image to show for this page in a card, list or social preview: `featured_image` when the creator set one, otherwise the first image in the article body that is the creator's own PUBLIC upload, otherwise `null` (render the default card image). Never a third-party URL, and never derived from the body of a subscriber-only page. Read-only; editors must keep round-tripping `featured_image`, not this."
           },
           "description": {
             "type": "string",
@@ -29584,6 +29616,7 @@
           "language_source",
           "origin",
           "p2paddr",
+          "preview_image",
           "publish_at",
           "published_at",
           "requested_language",

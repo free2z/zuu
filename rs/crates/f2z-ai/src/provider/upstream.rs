@@ -448,6 +448,12 @@ impl ProviderUpstream {
                     text,
                     logprobs: None,
                 }),
+                Content::Reasoning { text, state } => {
+                    Event::ReasoningDelta(f2z_ai_proto::event::ReasoningDelta {
+                        text,
+                        provider_state: state.map(|s| s.tagged(&self.handle.name)),
+                    })
+                }
                 Content::ToolCallDelta(fragment) => Event::ToolCallDelta(fragment),
                 Content::ToolCall(call) => {
                     self.function_tool_calls = self.function_tool_calls.saturating_add(1);

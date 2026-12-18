@@ -468,33 +468,84 @@ def test_adapter_official_transport_is_bounded_and_disable_requires_confirmation
 ):
     from .producer_provider import ProducerProvider
 
-    settings.RTK_PRODUCER_ACCOUNT_ID = "a" * 32
-    settings.RTK_PRODUCER_APP_ID = settings.DYTE_ORG = "fixture-app"
+    settings.RTK_PRODUCER_ACCOUNT_ID = "b" * 32
+    settings.RTK_PRODUCER_APP_ID = settings.RTK_APP_ID
     settings.RTK_PRODUCER_API_TOKEN = "fixture-not-a-live-token"
     settings.RTK_PRODUCER_HOST_PRESET = "fixture-preset"
-    settings.DYTE_KEY = "fixture-compatibility-key"
-    request = mocker.patch("dj.apps.dyte.producer_provider.requests.request")
-    request.return_value.status_code = 200
-    request.return_value.json.return_value = {
+    request = mocker.MagicMock()
+    request.request.return_value.status_code = 200
+    request.request.return_value.json.return_value = {
         "success": True,
         "data": {"status": "ACTIVE"},
     }
-    adapter = ProducerProvider()
+    adapter = ProducerProvider(transport=request)
     with pytest.raises(ProviderUnavailable):
         adapter.disable(str(uuid.uuid4()))
-    request.return_value.json.return_value = {
+    request.request.return_value.json.return_value = {
         "success": True,
         "data": {"status": "INACTIVE"},
     }
     room = str(uuid.uuid4())
     adapter.disable(room)
-    assert request.call_args.args[0] == "PATCH"
-    assert request.call_args.args[1].endswith(f"/meetings/{room}")
-    assert request.call_args.kwargs["json"] == {"status": "INACTIVE"}
-    assert request.call_args.kwargs["timeout"] == (
+    call = request.request.call_args
+    assert call.args == (
+        "PATCH",
+        f"https://api.cloudflare.com/client/v4/accounts/{'b' * 32}"
+        f"/realtime/kit/{settings.RTK_APP_ID}/meetings/{room}",
+    )
+    assert call.kwargs["headers"]["Authorization"] == (
+        "Bearer fixture-not-a-live-token"
+    )
+    assert call.kwargs["json"] == {"status": "INACTIVE"}
+    assert call.kwargs["allow_redirects"] is False
+    assert call.kwargs["timeout"] == (
         settings.DYTE_CONNECT_TIMEOUT_SECONDS,
         settings.DYTE_READ_TIMEOUT_SECONDS,
     )
+
+
+def test_producer_requires_the_v4_viewer_app_not_the_retired_dyte_org(settings):
+    from .producer_provider import configured
+
+    settings.RTK_PRODUCER_ACCOUNT_ID = "b" * 32
+    settings.RTK_PRODUCER_API_TOKEN = "fixture-not-a-live-token"
+    settings.RTK_PRODUCER_HOST_PRESET = "fixture-preset"
+    settings.RTK_PRODUCER_APP_ID = settings.DYTE_ORG = str(uuid.uuid4())
+    settings.DYTE_KEY = "fixture-compatibility-key"
+    assert configured() is False
+    settings.RTK_PRODUCER_APP_ID = settings.RTK_APP_ID
+    assert configured() is True
+    settings.RTK_API_TOKEN = ""
+    assert configured() is False
+
+
+def test_producer_adapter_maps_typed_client_errors(settings, mocker):
+    from types import SimpleNamespace
+
+    from .producer_provider import ProducerProvider
+
+    settings.RTK_PRODUCER_ACCOUNT_ID = "b" * 32
+    settings.RTK_PRODUCER_APP_ID = settings.RTK_APP_ID
+    settings.RTK_PRODUCER_API_TOKEN = "fixture-not-a-live-token"
+    settings.RTK_PRODUCER_HOST_PRESET = "fixture-preset"
+    not_found = SimpleNamespace(
+        status_code=404,
+        json=lambda: {"success": False, "error": {"code": 404, "message": "gone"}},
+    )
+    refused = SimpleNamespace(
+        status_code=401,
+        json=lambda: {"success": False, "error": {"code": 401, "message": "no"}},
+    )
+    transport = mocker.MagicMock()
+    transport.request.side_effect = [not_found, not_found, refused]
+    adapter = ProducerProvider(transport=transport)
+    room, participant = str(uuid.uuid4()), str(uuid.uuid4())
+    adapter.retire(room, participant)
+    with pytest.raises(ProviderUnavailable):
+        adapter.check()
+    assert [c.args[0] for c in transport.request.call_args_list] == [
+        "POST", "DELETE", "GET",
+    ]
 
 
 def test_host_token_replay_after_reauthentication_is_refused(host, provider):

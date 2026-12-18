@@ -17,13 +17,14 @@ class PairedPublication(unittest.TestCase):
         self.tag = f'free2z-web-{self.commit}-123-2'
         self.run = dict(id=123, run_attempt=2, status='completed', conclusion='success',
                         path=paired.WEB, event='push', head_branch='main', head_sha=self.commit,
-                        repository={'full_name': paired.REPOSITORY},
+                        created_at='2026-12-15T02:13:35Z', repository={'full_name': paired.REPOSITORY},
                         head_repository={'full_name': paired.REPOSITORY, 'fork': False})
         self.event = dict(action='completed', workflow_run=copy.deepcopy(self.run),
                           repository={'full_name': paired.REPOSITORY, 'default_branch': 'main'})
+        self.checkout = self.commit
         self.environment = dict(GITHUB_REPOSITORY=paired.REPOSITORY,
                                 GITHUB_EVENT_NAME='workflow_run', GITHUB_REF='refs/heads/main',
-                                GITHUB_REF_PROTECTED='true', GITHUB_SHA=self.commit,
+                                GITHUB_REF_PROTECTED='true', GITHUB_SHA=self.checkout,
                                 GITHUB_WORKFLOW_REF=paired.REPOSITORY + '/' + paired.DISPATCH + '@refs/heads/main')
         self.branch = dict(name='main', protected=True, commit={'sha': self.commit})
         self.release = dict(tag_name=self.tag, target_commitish=self.commit, draft=False,
@@ -39,17 +40,19 @@ class PairedPublication(unittest.TestCase):
         self.accepted = dict(workflow_run_id=456,
                              run_url='https://api.github.com' + paired.PREFIX + '/actions/runs/456',
                              html_url='https://github.com/' + paired.REPOSITORY + '/actions/runs/456')
+        # Main advanced after the website build: the release commit is now an ancestor.
+        self.comparison = dict(status='ahead', base_commit={'sha': self.commit},
+                               merge_base_commit={'sha': self.commit})
         self.calls = []
-        self.advance_on_final_check = False
 
     def request(self, method, path, body=None):
         self.calls.append((method, path, body))
         if method == 'POST':
             return self.accepted
         if path.endswith('/branches/main'):
-            if self.advance_on_final_check and sum(p.endswith('/branches/main') for _, p, _ in self.calls) > 1:
-                return {**self.branch, 'commit': {'sha': 'b' * 40}}
             return self.branch
+        if '/compare/' in path:
+            return self.comparison
         if '/attempts/' in path:
             return self.run
         if '/releases/tags/' in path:
@@ -63,7 +66,16 @@ class PairedPublication(unittest.TestCase):
         raise AssertionError(path)
 
     def invoke(self):
-        return paired.dispatch(self.event, self.environment, self.commit, self.request)
+        return paired.dispatch(self.event, self.environment, self.checkout, self.request)
+
+    def advance_main(self):
+        self.checkout = self.environment['GITHUB_SHA'] = 'c' * 40
+        self.branch['commit']['sha'] = 'd' * 40
+
+    def operator(self, run_id='123', attempt='2'):
+        self.environment['GITHUB_EVENT_NAME'] = 'workflow_dispatch'
+        self.event = dict(inputs=dict(web_run_id=run_id, web_run_attempt=attempt),
+                          repository={'full_name': paired.REPOSITORY, 'default_branch': 'main'})
 
     def posts(self):
         return [c for c in self.calls if c[0] == 'POST']
@@ -140,26 +152,67 @@ class PairedPublication(unittest.TestCase):
             self.invoke()
         self.assertFalse(self.posts())
 
-    def test_superseded_main_is_skipped_before_and_after_reads(self):
-        self.branch['commit']['sha'] = 'b' * 40
-        self.assertIn('Superseded', self.invoke())
-        self.assertFalse(self.posts())
-        self.setUp()
-        self.advance_on_final_check = True
-        self.assertIn('advanced', self.invoke())
-        self.assertFalse(self.posts())
+    def test_release_merged_before_main_advanced_still_gets_its_host(self):
+        self.advance_main()
+        self.assertIn('Dispatched', self.invoke())
+        self.assertEqual(self.posts()[0][2], {'ref': 'main', 'inputs': {'web_release_tag': self.tag}})
+        self.assertIn(('GET', paired.PREFIX + f'/compare/{self.commit}...{"d" * 40}?per_page=1', None), self.calls)
+
+    def test_source_outside_main_history_is_rejected(self):
+        for comparison in (dict(status='diverged', base_commit={'sha': self.commit}, merge_base_commit={'sha': 'e' * 40}),
+                           dict(status='behind', base_commit={'sha': self.commit}, merge_base_commit={'sha': 'd' * 40}),
+                           dict(status='ahead', base_commit={'sha': 'e' * 40}, merge_base_commit={'sha': 'e' * 40}),
+                           dict(status='ahead', base_commit={'sha': self.commit}, merge_base_commit={'sha': 'e' * 40}),
+                           dict(status='identical', base_commit={'sha': self.commit}, merge_base_commit={'sha': self.commit}),
+                           {}):
+            with self.subTest(comparison=comparison):
+                self.setUp()
+                self.advance_main()
+                self.comparison = comparison
+                with self.assertRaises(ValueError):
+                    self.invoke()
+                self.assertFalse(self.posts())
+
+    def test_operator_can_pair_a_named_website_run(self):
+        self.advance_main()
+        self.operator()
+        self.assertIn('Dispatched', self.invoke())
+        self.assertEqual(self.posts()[0][2], {'ref': 'main', 'inputs': {'web_release_tag': self.tag}})
+
+    def test_operator_input_and_failed_or_unsigned_runs_never_dispatch(self):
+        for run_id, attempt in (('0', '1'), ('12a', '1'), ('123', '0'), ('123', ''), ('', '1'), ('1' * 17, '1')):
+            with self.subTest(run_id=run_id, attempt=attempt):
+                self.setUp()
+                self.operator(run_id, attempt)
+                with self.assertRaises(ValueError):
+                    self.invoke()
+                self.assertFalse(self.calls)
+        for mutation in (lambda: self.run.update(conclusion='failure'), lambda: self.run.update(event='pull_request'),
+                         lambda: self.run.update(id=999), lambda: self.release.update(assets=[]),
+                         lambda: self.release.update(draft=True), lambda: self.artifacts.update(artifacts=[])):
+            with self.subTest(mutation=mutation):
+                self.setUp()
+                self.operator()
+                mutation()
+                with self.assertRaises(ValueError):
+                    self.invoke()
+                self.assertFalse(self.posts())
 
     def test_duplicate_retry_reuses_existing_run_including_failed_runs(self):
         for status, conclusion in [('queued', None), ('in_progress', None), ('completed', 'success'),
                                    ('completed', 'failure'), ('completed', 'cancelled')]:
             with self.subTest(status=status, conclusion=conclusion):
                 self.setUp()
+                # The host run executes at main's later head, not the website commit.
                 host = {**self.run, 'id': 456, 'event': 'workflow_dispatch', 'path': paired.HOST,
-                        'display_title': 'Free2Z host preparation ' + self.tag,
+                        'head_sha': 'd' * 40, 'display_title': 'Free2Z host preparation ' + self.tag,
                         'status': status, 'conclusion': conclusion}
                 self.runs = dict(total_count=1, workflow_runs=[host])
                 self.assertIn('456 already owns', self.invoke())
                 self.assertFalse(self.posts())
+                query = [path for _, path, _ in self.calls if '/free2z-host-release.yml/runs?' in path]
+                self.assertEqual(query, [paired.PREFIX + '/actions/workflows/free2z-host-release.yml/runs'
+                                         '?event=workflow_dispatch&branch=main&created=%3E%3D2026-12-15T02:13:35Z&per_page=100'])
 
     def test_different_web_attempt_does_not_suppress_fresh_pair(self):
         self.runs = dict(total_count=1, workflow_runs=[dict(display_title='Free2Z host preparation ' + self.tag[:-1] + '1')])
@@ -220,7 +273,9 @@ class PairedPublication(unittest.TestCase):
     def test_workflow_privilege_and_source_boundary(self):
         workflow = (ROOT / paired.DISPATCH).read_text()
         self.assertIn('types: [completed]', workflow)
-        self.assertIn('group: free2z-paired-publication-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}', workflow)
+        self.assertIn('group: free2z-paired-publication-${{ github.event.workflow_run.id || inputs.web_run_id }}-'
+                      '${{ github.event.workflow_run.run_attempt || inputs.web_run_attempt }}', workflow)
+        self.assertIn('  workflow_dispatch:\n    inputs:\n      web_run_id:', workflow)
         self.assertIn('ref: ${{ github.sha }}', workflow)
         self.assertIn('persist-credentials: false', workflow)
         self.assertEqual(workflow.count('actions: write'), 1)
@@ -231,6 +286,9 @@ class PairedPublication(unittest.TestCase):
             self.assertIn('      - ' + path + '\n', release)
         host = (ROOT / paired.HOST).read_text()
         self.assertIn('run-name: Free2Z host preparation ${{ inputs.web_release_tag || github.ref }}', host)
+        # Ancestry is proven from full protected-main history in both privileged jobs.
+        self.assertEqual(host.count('          fetch-depth: 0\n'), 2)
+        self.assertIn('group: free2z-host-preparation-${{ github.event.pull_request.number || inputs.web_release_tag || github.ref }}', host)
 
 
 if __name__ == '__main__':
