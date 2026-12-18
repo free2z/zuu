@@ -1378,6 +1378,7 @@
         "cardTab": "Cartão",
         "description": "Compre 2Z para compartilhar créditos, assinar e impulsionar conteúdo.",
         "returnToApp": "Quando terminar, volte ao seu aplicativo. Ele mostrará seu novo saldo assim que o pagamento for creditado.",
+        "returnToNamedApp": "Quando terminar, volte para “{app}”. O aplicativo mostrará seu novo saldo assim que o pagamento for creditado.",
         "title": "Adicionar saldo",
         "zcashTab": "Zcash"
       },
@@ -1754,6 +1755,29 @@
         "partial": "Parcial · atualizado {time}",
         "rateNow": "Taxa: cerca de {rate} 2Z/min agora (1 2Z a cada 2 min por espectador)",
         "rate": "Taxa: 1 2Z a cada 2 min por espectador"
+      },
+      "videoEffects": {
+        "toggle": "Prévia da câmera e fundo",
+        "title": "Prévia da câmera e fundo",
+        "previewStarting": "Aguardando sua câmera…",
+        "cameraOff": "Sua câmera está desligada. Ligue-a para ver o que os espectadores veem.",
+        "previewCaption": "Prévia do vídeo que você está enviando",
+        "legend": "Fundo",
+        "off": "Sem efeito",
+        "blur": "Desfocar fundo",
+        "presetStudio": "Estúdio",
+        "presetDusk": "Entardecer",
+        "presetForest": "Floresta",
+        "image": "Sua imagem",
+        "upload": "Use sua própria imagem (PNG, JPEG ou WebP, até 15 MB). Ela fica neste dispositivo.",
+        "imageError": "Não foi possível usar essa imagem. Escolha um arquivo PNG, JPEG ou WebP com menos de 15 MB.",
+        "loading": "Carregando os efeitos de fundo. Na primeira vez, são baixados cerca de 11 MB.",
+        "active": "O efeito de fundo está ativo no vídeo que você envia.",
+        "inactive": "Sem efeito de fundo. Os espectadores veem sua câmera como ela é.",
+        "unsupportedLowPower": "Os efeitos de fundo não estão disponíveis neste dispositivo porque ele pode não ter capacidade de processamento suficiente. A prévia continua funcionando.",
+        "unsupportedBrowser": "Os efeitos de fundo não estão disponíveis neste navegador. Experimente uma versão recente do Chrome, Edge ou Firefox para computador. A prévia continua funcionando.",
+        "failedClosed": "O efeito de fundo parou de funcionar. Para manter seu fundo oculto, toda a imagem está desfocada. Escolha Sem efeito para enviar sua câmera como ela é.",
+        "failedOpen": "Não foi possível iniciar o efeito de fundo. Sua câmera está sendo enviada sem efeito."
       }
     },
     "kyc": {

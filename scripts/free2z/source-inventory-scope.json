@@ -24,7 +24,8 @@
     ".js",
     ".ts",
     ".md",
-    ".html"
+    ".html",
+    ".tflite"
   ],
   "excluded_names": [
     "LICENSE",

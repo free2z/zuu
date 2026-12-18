@@ -105,13 +105,13 @@ class CIContract(unittest.TestCase):
 
     def test_eight_way_backend_split_is_rejected(self):
         command = self.ci['jobs']['backend']['env']['BACKEND_TEST_COMMAND']
-        self.assertIn('--splits 9', command)
+        self.assertIn('--splits 10', command)
         self.assertEqual(self.ci['jobs']['backend']['env']['BACKEND_BUDGET_SECONDS'], 600)
-        self.assertEqual(self.ci['jobs']['backend']['strategy']['matrix']['group'], list(range(1, 10)))
-        self.ci['jobs']['backend']['env']['BACKEND_TEST_COMMAND'] = command.replace('--splits 9', '--splits 8')
-        self.ci['jobs']['backend']['strategy']['matrix']['group'] = list(range(1, 9))
-        self.ci['jobs']['backend']['env']['BACKEND_TEST_LABEL'] = 'Backend pytest shard ${{ matrix.group }}/8'
-        with self.assertRaisesRegex(ValueError, '9 duration splits'):
+        self.assertEqual(self.ci['jobs']['backend']['strategy']['matrix']['group'], list(range(1, 11)))
+        self.ci['jobs']['backend']['env']['BACKEND_TEST_COMMAND'] = command.replace('--splits 10', '--splits 9')
+        self.ci['jobs']['backend']['strategy']['matrix']['group'] = list(range(1, 10))
+        self.ci['jobs']['backend']['env']['BACKEND_TEST_LABEL'] = 'Backend pytest shard ${{ matrix.group }}/9'
+        with self.assertRaisesRegex(ValueError, 'at least 10 duration splits'):
             self.check()
 
     def test_omitted_shard_fails(self):
