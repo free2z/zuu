@@ -86,6 +86,31 @@ def real_count_cache(monkeypatch):
         backend.close()
 
 
+def test_count_generation_returns_none_when_redis_refuses(settings):
+    """The raw Redis generation path must swallow a refused server.
+
+    django-redis IGNORE_EXCEPTIONS covers cache.get and cache.set. The sweep
+    allocates its fence with redis.eval, which does not, and a connection
+    error there used to abort host-eviction catch-up.
+    """
+    from django.core.cache import cache
+
+    settings.DJANGO_REDIS_LOG_IGNORED_EXCEPTIONS = False
+    settings.CACHES = {'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': 'redis://127.0.0.1:1/1',
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+            'IGNORE_EXCEPTIONS': True,
+            'SOCKET_CONNECT_TIMEOUT': 0.2,
+            'SOCKET_TIMEOUT': 0.2,
+        },
+    }}
+    cache.set('outage-probe', 'value')
+    assert cache.get('outage-probe', 'missing') == 'missing'
+    assert provider._count_generation('refused-room') is None
+
+
 def test_real_redis_count_ttls_fallback_and_generation_fence(real_count_cache, monkeypatch):
     backend = real_count_cache
     raw = backend.client.get_client(write=True)
