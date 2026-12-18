@@ -23,6 +23,7 @@
     ShieldCheck,
     SquarePen,
     Radio,
+    Rss,
   } from "@lucide/svelte";
   import GitHubBrandIcon from "$lib/components/GitHubBrandIcon.svelte";
   import { goto } from "$app/navigation";
@@ -127,6 +128,15 @@
       >
         <Radio class="mr-2 h-4 w-4" />
         <span>{$t("dashboard.pages.goLive", "Go live")}</span>
+      </DropdownMenuItem>
+
+      <DropdownMenuItem
+        class={navItemIconClass}
+        data-testid="user-menu-following"
+        onSelect={() => goto("/following")}
+      >
+        <Rss class="mr-2 h-4 w-4" />
+        <span>{$t("following.title", "Following")}</span>
       </DropdownMenuItem>
 
       <DropdownMenuSeparator />

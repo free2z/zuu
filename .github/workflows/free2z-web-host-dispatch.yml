@@ -4,10 +4,23 @@ on:
     workflows: [Free2Z website release]
     types: [completed]
     branches: [main]
+  # Operator path: pair a host preparation with a named successful website run whose
+  # commit is current main or already merged into it. Same checks, same duplicate guard.
+  workflow_dispatch:
+    inputs:
+      web_run_id:
+        description: Successful Free2Z website release run id (its commit must be reachable from main)
+        required: true
+        type: string
+      web_run_attempt:
+        description: Website run attempt that published the release
+        required: true
+        type: string
+        default: '1'
 permissions:
   contents: read
 concurrency:
-  group: free2z-paired-publication-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+  group: free2z-paired-publication-${{ github.event.workflow_run.id || inputs.web_run_id }}-${{ github.event.workflow_run.run_attempt || inputs.web_run_attempt }}
   cancel-in-progress: false
 env:
   NODE_OPTIONS: --use-openssl-ca
@@ -15,9 +28,10 @@ jobs:
   dispatch:
     if: >-
       github.repository == 'free2z/zuu' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'workflow_dispatch' || (
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == 'free2z/zuu' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -47,7 +61,7 @@ jobs:
               output.write(data)
           subprocess.run([sys.executable, '-I', str(path), '--source-commit', '086efd078bf7179df466449f194d716916e11305'] + (['--clients-only'] if mode == '1' else []), check=True)
           PY
-      # workflow_run's SHA is trusted default-branch code, never the triggering checkout.
+      # workflow_run's and workflow_dispatch's SHA is trusted default-branch code, never the website checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # reviewed immutable repository pin
         with:
           ref: ${{ github.sha }}
