@@ -143,17 +143,26 @@ def _encode_snapshot(snapshot):
 
 
 def _count_generation(meeting_id):
-    """Allocate a never-reused Redis generation and its unique probe token."""
+    """Allocate a never-reused Redis generation and its unique probe token.
+
+    A refused or unreachable Redis returns None. The raw client bypasses
+    django-redis IGNORE_EXCEPTIONS, and a missing generation must not abort a
+    sweep that still has to preserve host-eviction obligations.
+    """
     token = uuid.uuid4().hex
     current_key = _count_generation_key(meeting_id)
-    redis = _raw_redis()
-    if redis is not None:
-        generation = redis.eval(
-            _COUNT_BEGIN_LUA, 3, _cache_key(_count_sequence_key()),
-            _cache_key(current_key), _cache_key(_count_snapshot_key(meeting_id)),
-            token, PARTICIPANT_COUNT_STALE_TTL,
-        )
-        return f"{generation}:{token}"
+    try:
+        redis = _raw_redis()
+        if redis is not None:
+            generation = redis.eval(
+                _COUNT_BEGIN_LUA, 3, _cache_key(_count_sequence_key()),
+                _cache_key(current_key), _cache_key(_count_snapshot_key(meeting_id)),
+                token, PARTICIPANT_COUNT_STALE_TTL,
+            )
+            return f"{generation}:{token}"
+    except Exception:
+        logger.warning("participant count generation unavailable", exc_info=True)
+        return None
     # The declared non-production backend is LocMemCache: one process and
     # _count_lock serializes its entire miss/probe/write path. Never expire or
     # recycle its counter while that process is alive.
