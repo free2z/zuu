@@ -102,7 +102,7 @@ const ALLOWED_JOB_SECRETS = new Map([
 // semantic checks below explain the major boundaries, while the digest closes
 // all unenumerated execution paths. Update only after reviewing the full job.
 const CREDENTIAL_JOB_SHA256 = new Map([
-  ["android-sign-upload", "d69bc2c1ad6bc6b05e4bcc5fb04d65fd561111f9a4ed70f48b35c11b3a943cdd"],
+  ["android-sign-upload", "5275fbad6a2236cd5555075823654624438d2be70f5187bdefb2f959665b2eb9"],
   ["ios-sign", "64bacb62bf27cd0fd345acf41c38fd5612af437b55199b3e7bf126dcf798e65b"],
   ["ios-upload", "dfdb8da4f3a887b164e26c6723661747bb22337d5cf2e0edb6c2ecd0dce7ca4c"],
   ["macos-sign", "3d0ade74f940cd514595134421a7729fe5614d6c6154a1871893cfaf5cd36e51"],

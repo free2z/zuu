@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- ZUULI holds the master seed, so this file declares the smallest set
          that still lets it reach a lightwalletd server: INTERNET, and nothing
          else (#945). CAMERA, RECORD_AUDIO and MODIFY_AUDIO_SETTINGS were here
@@ -12,7 +13,7 @@
          there is nothing left to override.
 
          This file is not the shipped set. Manifest merge adds the biometric
-         permissions, the notify plugin's POST_NOTIFICATIONS, and the three
+         permission, the notify plugin's POST_NOTIFICATIONS, and the three
          firebase-messaging:26.0.2 permissions below. All of them are reviewed
          and allowlisted against the *merged* manifest in
          .github/workflows/zuuli-{packaging,release}.yml:
@@ -20,11 +21,6 @@
            USE_BIOMETRIC    tauri-plugin-zcash's own manifest. ZcashPlugin.kt
                             authenticates a BiometricPrompt.CryptoObject over
                             the seed cipher, so this unlocks the wallet.
-           USE_FINGERPRINT  androidx.biometric:1.1.0's manifest, for its
-                            pre-API-28 FingerprintManager path. minSdk is 29,
-                            so it is unreachable; it is allowlisted rather
-                            than removed because it sits on the unlock path
-                            and removal needs a device check (#958).
            POST_NOTIFICATIONS
                             tauri-plugin-notify's manifest. Android 13+
                             requires it before a notification can be posted.
@@ -46,6 +42,16 @@
          ProfileInstallReceiver. That restricts the receiver to shell; it is
          not a grant, and the CI assertion requires it to stay a guard. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Not a grant: a merge instruction that strips the USE_FINGERPRINT that
+         androidx.biometric:1.1.0's own manifest declares (#958). It is for the
+         library's pre-API-28 FingerprintManager path, and minSdk is 29. From
+         API 28 every biometric/fingerprint service call this app can reach
+         accepts USE_BIOMETRIC alone, and USE_BIOMETRIC stays (above). The
+         merged-manifest assertion in zuuli-{packaging,release}.yml fails if
+         it comes back. -->
+    <uses-permission android:name="android.permission.USE_FINGERPRINT"
+        tools:node="remove" />
 
     <!-- Android implies a required touchscreen. Override it so Google Play
          keeps non-touch ChromeOS devices. -->
