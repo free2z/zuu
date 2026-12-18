@@ -21,7 +21,7 @@ from dj.apps.g12f.validators import validate_zcash_address
 from dj.apps.ktauth.authentication import AccountEpochTokenAuthentication
 from dj.apps.ledger.models import Config
 from dj.free2z.throttling import POLLING_THROTTLES
-from . import contracts, serializers as wire, services
+from . import activity, contracts, serializers as wire, services
 from .models import CompensationAgreement, CompensationSchedule, CreatorPayable, EconomicPolicy, FundingReservation, LegacyClaim, PayableJournal, PaymentRequest
 
 
@@ -356,3 +356,37 @@ class FundingResolutionsView(SelfView):
         rows = FundingReservation.objects.filter(recipient=request.user, purchaser=request.user, state='resolution').order_by('-created_at', '-pk')[:50]
         return Response({'actor_id': request.user.pk, 'zec_funding_capacity': services.funding_capacity_preview(request.user.pk), 'results': [{'status': 'pending_resolution', 'credited': False, 'resolution_id': f'funding:{row.pk}',
             'reason': 'funding_requires_review', 'created_at': row.created_at} for row in rows]})
+
+
+class CreditActivityView(SelfView):
+    """Posted 2Z usage-credit journal activity for the signed-in account (#1300).
+
+    Read-only: GET, retry and error paths never resolve receipts, release
+    holds or write any financial table. USD earnings and payouts stay in
+    their own endpoints."""
+
+    @extend_schema(parameters=[EXPECTED_ACTOR_QUERY,
+            OpenApiParameter('cursor', str, required=False, description='Opaque next_cursor from the previous page.'),
+            OpenApiParameter('page_size', int, required=False, description=f'1-{activity.MAX_PAGE_SIZE}; default {activity.PAGE_SIZE}.')],
+        responses={200: wire.CreditActivityPageSerializer, 400: wire.EconomyErrorSerializer, 409: wire.EconomyErrorSerializer, 503: wire.EconomyErrorSerializer},
+        operation_id='economy_credit_activity', tags=['economy'])
+    def get(self, request):
+        refusal = self.read_actor_refusal(request)
+        if refusal is not None:
+            return refusal
+        sizes = request.query_params.getlist('page_size')
+        cursors = request.query_params.getlist('cursor')
+        if (len(sizes) > 1 or len(cursors) > 1
+                or (sizes and not re.fullmatch(r'[1-9][0-9]?', sizes[0]))
+                or (sizes and int(sizes[0]) > activity.MAX_PAGE_SIZE)
+                or (cursors and not 0 < len(cursors[0]) <= 1024)):
+            return error('invalid_request', f'Use one page_size from 1 to {activity.MAX_PAGE_SIZE} and at most one cursor.', 400)
+        try:
+            with transaction.atomic():
+                result = activity.page(actor_id=request.user.pk, cursor=cursors[0] if cursors else None,
+                    page_size=int(sizes[0]) if sizes else activity.PAGE_SIZE)
+        except activity.InvalidActivityCursor:
+            return error('invalid_cursor', 'This cursor is not valid for the signed-in account. Start again from the first page.', 400)
+        except DatabaseError:
+            return error('activity_unavailable', 'Credit activity is temporarily unavailable. Nothing was changed; retry later.', 503)
+        return Response({'actor_id': request.user.pk, **result})
