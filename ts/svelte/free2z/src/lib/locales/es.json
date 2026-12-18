@@ -129,6 +129,17 @@
     "unavailable": "Las páginas en tendencia no están disponibles en este momento. Inténtalo de nuevo en unos minutos.",
     "backHome": "Volver a la página de inicio"
   },
+  "following": {
+    "title": "Siguiendo",
+    "subtitle": "Páginas nuevas de los creadores que sigues y apoyas.",
+    "pagination": "Paginación de Siguiendo",
+    "newest": "← Más recientes",
+    "older": "Anteriores →",
+    "unavailable": "Tu feed no está disponible en este momento. Inténtalo de nuevo en breve.",
+    "end": "Ya estás al día.",
+    "empty": "Aún no hay nada. Sigue a creadores o hazte miembro, y sus páginas nuevas aparecerán aquí.",
+    "findCreators": "Buscar creadores"
+  },
   "tag": {
     "pageCount": "{count} páginas",
     "alsoSpelled": "también escrito",

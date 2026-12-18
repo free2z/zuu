@@ -136,8 +136,20 @@ execute a qualified bundle carrying CPython 3.12 because the bundle supplies
 that interpreter and its dependencies. Consumers must reject unknown fields
 and protocols rather than inferring compatibility from a version string.
 
-The release producer requires a successful signed website release from the
-same commit as its trusted protected-main workflow. The preparation build has
+The release producer requires a successful signed website release whose commit
+is its trusted protected-main workflow commit or an ancestor of it. The workflow,
+website verifier and publisher always run from the protected-main dispatch
+checkout, fetched with full history. Before reading anything from the selected
+commit, the producer proves `git merge-base --is-ancestor <commit> <checkout>`
+with replacement refs disabled; a shallow checkout fails closed. It then
+extracts that commit's tree (`git archive`, no `.git`) and builds and qualifies
+the native code from it: every recorded build input must equal its blob at the
+selected commit. Pull request, fork and unmerged commits are rejected even when
+GitHub can serve their objects. The manifest `source.commit` and the host
+release tag name the application commit. The signing certificate's source
+digest is the workflow checkout, so consumers verifying an older application
+commit must accept a workflow digest that descends from it on `main`.
+The preparation build has
 read-only permissions. A separate publishing job may attest and upload the
 opaque archive and manifest; it must never execute the artifact, application,
 or a dependency installer. Publication does not activate a service: promotion
@@ -148,7 +160,8 @@ requires an independent consumer that verifies the signed evidence.
 A successful **Free2Z website release** on protected `main` triggers **Free2Z
 paired publication** after the website workflow completes. The dispatcher
 checks the exact successful run attempt, published release asset, source tag,
-retained Actions artifact, and current protected `main`. It dispatches
+retained Actions artifact, and that the source commit is protected `main` or
+already merged into it. It dispatches
 `free2z-host-release.yml` on `main` with the immutable
 `free2z-web-<commit>-<run>-<attempt>` tag. Changes to the payment daemon, Rust
 toolchain, root license, and host publisher also trigger website publication so both halves
@@ -164,25 +177,33 @@ requires Actions write permission. The host producer retains its protected-main
 `workflow_dispatch` identity and independently verifies website signatures,
 image provenance, and exact source before image use.
 
-If `main` advances before dispatch, the dispatcher skips the stale release.
-An advance after its final check is rejected by the host's source comparison.
-Publish a complete pair from current `main` by running **Free2Z website release**
-on `main`; do not combine an older website release with a newer host checkout.
-The completion workflow does not retry itself or follow advancing commits in a
-loop. Changes outside the website publisher's path filters may require this
-manual full publication.
+A merge to `main` while a website release is building no longer strands that
+release: the dispatcher still pairs it, and the host build compiles the website's
+own commit with the current protected-main producer. Each website invocation
+has its own host concurrency group, so preparations for successive merges do not
+cancel each other's pending runs. Changes outside the website publisher's path
+filters may still require a manual full publication.
 
 For a dispatcher retry, an existing host run with the exact website tag in its
 run title suppresses another dispatch, whether queued, running, successful, or
 failed. Recover a failed host preparation with **Re-run all jobs** on that host
-run. The dispatcher inspects at most 100 artifacts and 100 host runs for the
-source; larger histories fail closed. GitHub's dispatch API has no idempotency
+run. The dispatcher inspects at most 100 artifacts and the host runs created
+since the website run started (at most 100); larger histories fail closed. GitHub's dispatch API has no idempotency
 key: a transport failure can occur after acceptance. Inspect host runs before
 retrying an uncertain dispatch; the helper never retries its POST automatically.
 
-To prepare manually, select a successful website release whose commit is
-current protected `main`, then dispatch `free2z-host-release.yml` on `main` with
-that tag as `web_release_tag`. The host release publishes the manifest, archive,
+To pair a host with a named website release (for example one that finished
+after another merge, or whose automatic dispatch was skipped), run **Free2Z
+paired publication** on `main` with the website `web_run_id` and
+`web_run_attempt`. It applies the same evidence and duplicate checks:
+
+```sh
+gh workflow run free2z-web-host-dispatch.yml --repo free2z/zuu --ref main \
+  -f web_run_id=<website run id> -f web_run_attempt=<attempt>
+```
+
+Dispatching `free2z-host-release.yml` on `main` directly with the tag as
+`web_release_tag` also works, without the duplicate check. The host release publishes the manifest, archive,
 inventory, separate attestation bundles, and retained website evidence as
 `website-*` assets. The Actions artifact preserves website evidence under
 `web-release/`.

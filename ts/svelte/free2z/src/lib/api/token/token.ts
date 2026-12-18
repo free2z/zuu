@@ -219,7 +219,10 @@ export const createTokenLogoutallCreate = <TError = unknown,
  * For native clients without a browser session. An account with
  * two-factor authentication answers 401 with `code: otp_required` until
  * the request also carries a valid `otp_token`; no token is issued before
- * then. Every error body has a machine-readable `code`.
+ * then. Every error body has a machine-readable `code`. Repeated failed
+ * passwords for one username answer 429 `password_attempts_exhausted`
+ * until the window passes, and a sustained failure rate across all
+ * accounts pauses this route (503 `temporarily_unavailable`).
  */
 export const tokenPasswordLogin = (
     passwordTokenLogin: PasswordTokenLogin,
@@ -278,7 +281,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * For native clients without a browser session. An account with
  * two-factor authentication answers 401 with `code: otp_required` until
  * the request also carries a valid `otp_token`; no token is issued before
- * then. Every error body has a machine-readable `code`.
+ * then. Every error body has a machine-readable `code`. Repeated failed
+ * passwords for one username answer 429 `password_attempts_exhausted`
+ * until the window passes, and a sustained failure rate across all
+ * accounts pauses this route (503 `temporarily_unavailable`).
  */
 export const createTokenPasswordLogin = <TError = PasswordTokenError | void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof tokenPasswordLogin>>, TError,TokenPasswordLoginMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
