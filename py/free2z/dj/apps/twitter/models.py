@@ -77,6 +77,8 @@ class Announcement(models.Model):
 
     * ``zpage:first-published:{zpage_id}``
     * ``comment:created:{comment_uuid}``
+    * ``ai-art:{interval_hours}h:{slot}`` -- one scheduled original-art post
+      per slot; ``zpage`` is the recent public page it is themed on, if any
 
     State machine (``status``)::
 
@@ -97,9 +99,11 @@ class Announcement(models.Model):
 
     ZPAGE_FIRST_PUBLISHED = "zpage_first_published"
     COMMENT_CREATED = "comment_created"
+    AI_ART = "ai_art"
     KIND_CHOICES = [
         (ZPAGE_FIRST_PUBLISHED, "zPage first published"),
         (COMMENT_CREATED, "Comment created"),
+        (AI_ART, "Original AI art"),
     ]
 
     PENDING = "pending"
