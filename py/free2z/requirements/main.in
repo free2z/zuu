@@ -23,7 +23,7 @@ certifi==2026.10.23
 # `uploads.video_utils.ALLOWED_VIDEO_CODECS`, which refuses to hand a frame to
 # any of FFmpeg's ~200 decoders except the handful a browser can play.
 av==19.0.2
-Django==5.2.18
+Django==5.2.20
 # Official MCP protocol transport, hosted through the Django request boundary.
 mcp==2.3.0
 # Uvicorn's CLI dependency also belongs to the isolated lock compiler. Keep

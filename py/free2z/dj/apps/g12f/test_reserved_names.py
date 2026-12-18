@@ -30,6 +30,7 @@ from dj.apps.g12f.serializers.zpage import zPageUpdateSerializer
 
 ROUTE_NAMESPACE_NAMES = [
     "trending",
+    "following",
     "oauth",
     "account",
     "developers",

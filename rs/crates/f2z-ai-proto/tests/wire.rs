@@ -883,3 +883,173 @@ fn sampling_catalogue_members_are_strict_and_legacy_safe() {
         assert!(serde_json::from_str::<ModelControls>(&format!("{{\"{field}\":null}}")).is_err());
     }
 }
+
+// zuu#1151: the reasoning object, the reasoning part and `reasoning_delta`.
+#[test]
+fn the_reasoning_object_is_opt_in_strict_and_pinned() {
+    use f2z_ai_proto::chat::{Reasoning, ReasoningEffort, ReasoningSummary};
+
+    let base = r#"{"model":"m","messages":[],"stream":true}"#;
+    let absent: ChatRequest = serde_json::from_str(base).unwrap();
+    assert_eq!(absent.reasoning, None);
+    assert_eq!(serde_json::to_string(&absent).unwrap(), base);
+
+    let body = r#"{"model":"m","messages":[],"stream":true,"reasoning":{"effort":"high","budget_tokens":2048,"summary":"auto"}}"#;
+    let on: ChatRequest = serde_json::from_str(body).unwrap();
+    let want = Reasoning {
+        effort: Some(ReasoningEffort::High),
+        budget_tokens: Some(2048),
+        summary: Some(ReasoningSummary::Auto),
+    };
+    assert_eq!(on.reasoning, Some(want));
+    assert_eq!(serde_json::to_string(&on).unwrap(), body);
+    assert_eq!(ChatRequest::new("m", vec![]).with_reasoning(want), on);
+    assert_eq!(on.effort(), Some(ReasoningEffort::High));
+    let none: ChatRequest =
+        serde_json::from_str(r#"{"model":"m","messages":[],"reasoning":{"summary":"none"}}"#)
+            .unwrap();
+    assert_eq!(
+        none.reasoning.unwrap().summary,
+        Some(ReasoningSummary::None)
+    );
+
+    for bad in [
+        "null",
+        "1",
+        r#"{"effort":"High"}"#,
+        r#"{"budget_tokens":-1}"#,
+        r#"{"budget_tokens":"1024"}"#,
+        r#"{"summary":"detailed"}"#,
+        r#"{"summary":null}"#,
+        r#"{"mode":"x"}"#,
+    ] {
+        let body = format!(r#"{{"model":"m","messages":[],"reasoning":{bad}}}"#);
+        assert!(
+            serde_json::from_str::<ChatRequest>(&body).is_err(),
+            "accepted reasoning {bad}"
+        );
+    }
+    let error = serde_json::from_str::<ChatRequest>(
+        r#"{"model":"m","messages":[],"reasoning":{"summary":"CANARY-VALUE"}}"#,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(!error.contains("CANARY"), "{error}");
+}
+
+#[test]
+fn a_reasoning_part_round_trips_its_provider_state() {
+    use f2z_ai_proto::ProviderState;
+
+    let wire = r#"{"type":"reasoning","text":"Halve it.","provider_state":{"provider":"anthropic","signature":"c2ln"}}"#;
+    let part: ContentPart = serde_json::from_str(wire).unwrap();
+    assert_eq!(
+        part,
+        ContentPart::Reasoning {
+            text: "Halve it.".into(),
+            provider_state: Some(ProviderState {
+                provider: "anthropic".into(),
+                signature: Some("c2ln".into()),
+                redacted_data: None,
+            }),
+        }
+    );
+    assert_eq!(serde_json::to_string(&part).unwrap(), wire);
+    // A redacted block: no text on the wire.
+    let redacted = r#"{"type":"reasoning","provider_state":{"provider":"anthropic","redacted_data":"ZGF0YQ=="}}"#;
+    let part: ContentPart = serde_json::from_str(redacted).unwrap();
+    assert_eq!(serde_json::to_string(&part).unwrap(), redacted);
+    // The request side is strict about the state it forwards.
+    for bad in [
+        r#"{"type":"reasoning","provider_state":{"signature":"x"}}"#,
+        r#"{"type":"reasoning","provider_state":{"provider":"anthropic","extra":1}}"#,
+    ] {
+        assert!(serde_json::from_str::<ContentPart>(bad).is_err(), "{bad}");
+    }
+    // A response part tolerates members a newer gateway adds.
+    let out: OutputPart = serde_json::from_str(
+        r#"{"type":"reasoning","text":"t","provider_state":{"provider":"openai","encrypted_content":"e"},"x":1}"#,
+    )
+    .unwrap();
+    assert!(matches!(out, OutputPart::Reasoning { ref text, .. } if text == "t"));
+    let reply = AssistantMessage {
+        logprobs: vec![],
+        content: vec![out.clone(), OutputPart::Text { text: "1/2".into() }],
+        tool_calls: vec![],
+    };
+    assert_eq!(reply.text(), "1/2");
+    assert_eq!(reply.reasoning(), "t");
+    assert!(matches!(
+        reply.into_message().content[0],
+        ContentPart::Reasoning { .. }
+    ));
+}
+
+#[test]
+fn a_reasoning_delta_frame_is_pinned_and_skippable_by_an_old_reader() {
+    use f2z_ai_proto::ProviderState;
+    use f2z_ai_proto::event::ReasoningDelta;
+
+    let text = Event::ReasoningDelta(ReasoningDelta {
+        text: "Halve ".into(),
+        provider_state: None,
+    });
+    assert_eq!(
+        text.to_sse().unwrap(),
+        "event: reasoning_delta\ndata: {\"text\":\"Halve \"}\n\n"
+    );
+    let closing = Event::from_sse(
+        "reasoning_delta",
+        r#"{"text":"","provider_state":{"provider":"anthropic","signature":"c2ln"}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        closing,
+        Event::ReasoningDelta(ReasoningDelta {
+            text: String::new(),
+            provider_state: Some(ProviderState {
+                provider: "anthropic".into(),
+                signature: Some("c2ln".into()),
+                redacted_data: None,
+            }),
+        })
+    );
+    assert!(f2z_ai_proto::event::KNOWN_EVENTS.contains(&"reasoning_delta"));
+    // An old reader sees `reasoning_delta` the way this one sees an event
+    // it does not know: a typed UnknownEvent to skip, not a broken stream.
+    assert!(matches!(
+        Event::from_sse("reasoning_delta_v2", r#"{"text":"x"}"#),
+        Err(EventError::UnknownEvent(name)) if name == "reasoning_delta_v2"
+    ));
+}
+
+#[test]
+fn reasoning_budget_and_summary_are_signed_members() {
+    use f2z_ai_proto::catalog::{ModelCapabilities, ModelControls};
+
+    let caps: ModelCapabilities = serde_json::from_str(r#"{"reasoning":true}"#).unwrap();
+    assert!(!caps.reasoning_budget && !caps.reasoning_summary);
+    assert_eq!(
+        serde_json::to_string(&caps).unwrap(),
+        r#"{"vision":false,"tools":false,"reasoning":true}"#
+    );
+    let caps: ModelCapabilities = serde_json::from_str(
+        r#"{"reasoning":true,"reasoning_budget":true,"reasoning_summary":true}"#,
+    )
+    .unwrap();
+    assert!(caps.reasoning_budget && caps.reasoning_summary);
+    let controls: ModelControls =
+        serde_json::from_str(r#"{"effort_budgets":{"low":1024,"high":8192}}"#).unwrap();
+    let table = controls.effort_budgets.as_ref().unwrap();
+    assert_eq!((table["low"], table["high"]), (1024, 8192));
+    assert_eq!(
+        serde_json::to_string(&controls).unwrap(),
+        r#"{"effort_budgets":{"high":8192,"low":1024}}"#
+    );
+    for bad in [
+        r#"{"effort_budgets":{"low":-1}}"#,
+        r#"{"effort_budgets":[1024]}"#,
+    ] {
+        assert!(serde_json::from_str::<ModelControls>(bad).is_err(), "{bad}");
+    }
+}

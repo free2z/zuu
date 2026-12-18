@@ -136,7 +136,10 @@ class IdempotencyKey(models.Model):
                 name="idempotency_scope_user_key_uniq",
             ),
         ]
-        indexes = [models.Index(fields=["created_at"])]
+        indexes = [
+            models.Index(fields=["created_at"]),
+            models.Index(fields=["user", "key"], name="tuzis_idem_user_key_idx"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.scope}:{self.user_id}:{self.key}"
