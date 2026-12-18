@@ -2396,6 +2396,23 @@ PUBSUB = {
     },
 }
 
+# COMMENT_TAGGING_TRANSPORT -- which path AI-tags a new comment (#1264).
+#   pubsub  (CODE DEFAULT) the resident `tag_comments` Pub/Sub listener tags
+#           it, exactly as before. Nothing enqueues `comments.tag_comment`.
+#   task    the comment post_save enqueues `comments.tag_comment` (queue
+#           `detect`) in the creating transaction, and the listener stops
+#           tagging: it forwards each delivery to the same task and acks.
+# Both paths claim CommentConsumerClaim(consumer="tag_comments") before the
+# paid call, so a rollout where some pods read one value and some the other
+# still buys at most one tagging completion per comment.
+# Register first, produce second: the task ships with this default, and the
+# switch is flipped only once every worker runs a release that registers it.
+# Read by the web pods (enqueue) and the listener; a typo falls back to
+# `pubsub`, the path that already works.
+COMMENT_TAGGING_TRANSPORT = _lenient_choice_env(
+    "COMMENT_TAGGING_TRANSPORT", {"pubsub", "task"}, "pubsub",
+)
+
 # Where django_redis logs the exceptions it SWALLOWS.
 #
 # prod sets IGNORE_EXCEPTIONS: True, so an ordinary Redis outage is absorbed
