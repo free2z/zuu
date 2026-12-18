@@ -1,7 +1,7 @@
 {
   "name": "refused_anthropic_declared",
   "feature": "reasoning_effort",
-  "source": "provider::REASONING_EFFORT_STYLES: Anthropic Messages has no effort control (thinking takes budget_tokens, docs.anthropic.com extended thinking), so it refuses whatever is signed.",
+  "source": "provider::REASONING_EFFORT_STYLES: Anthropic Messages has no effort control (thinking takes budget_tokens, docs.anthropic.com extended thinking), so with reasoning_effort signed but no signed controls.effort_budgets table (zuu#1151) it refuses the effort.",
   "api_style": "anthropic_messages",
   "provider": "anthropic",
   "catalog_model": {

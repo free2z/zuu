@@ -8256,6 +8256,69 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/token/password/:
+    post:
+      operationId: token_password_login
+      description: |-
+        Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.
+
+        For native clients without a browser session. An account with
+        two-factor authentication answers 401 with `code: otp_required` until
+        the request also carries a valid `otp_token`; no token is issued before
+        then. Every error body has a machine-readable `code`. Repeated failed
+        passwords for one username answer 429 `password_attempts_exhausted`
+        until the window passes, and a sustained failure rate across all
+        accounts pauses this route (503 `temporarily_unavailable`).
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordTokenLogin'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '409':
+          description: The account is in its deletion grace period; the body carries
+            a keep token instead of a credential.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordTokenError'
+          description: ''
   /api/tuzis/donate-idempotent/{username}:
     post:
       operationId: tuzis_donate_idempotent_create
@@ -9086,7 +9149,22 @@ paths:
         name: cursor
         schema:
           type: string
-        description: Opaque continuation token returned in `next`; use only with `pagination=cursor`.
+        description: Opaque continuation token returned in `next`; use only with `pagination=cursor`
+          or `following=true`.
+      - in: query
+        name: following
+        schema:
+          type: boolean
+        description: 'The caller''s following feed: published zPages from creators
+          the caller follows (`PUT /api/creator/{username}/follow/`) or holds an active
+          paid membership with, newest publication first. Requires authentication
+          (anonymous is rejected like `mine=true`) and cannot be combined with `mine`.
+          Always keyset-paginated: the response is the `pagination=cursor` shape whether
+          or not that parameter is sent, and `page` is refused; continue with the
+          `cursor` in `next`. The usual public rules still apply -- unpublished and
+          scheduled pages, deactivated or deletion-pending creators and creators the
+          caller blocked are omitted, and subscriber-only pages appear with the same
+          teaser excerpt every public list shows.'
       - in: query
         name: homeSort
         schema:
@@ -15068,8 +15146,12 @@ components:
       description: Usage settled for the current provider session; never historical.
       properties:
         amount_2z:
-          type: integer
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,3})?$
           nullable: true
+          description: 2Z settled so far for the current provider session, as a decimal
+            string with milli-2Z precision; null when unavailable.
         complete:
           type: boolean
         as_of:
@@ -16532,6 +16614,74 @@ components:
         draft_count:
           type: integer
           example: 3
+    PasswordTokenError:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/PasswordTokenErrorCodeEnum'
+        detail:
+          type: string
+      required:
+      - code
+      - detail
+    PasswordTokenErrorCodeEnum:
+      enum:
+      - invalid_request
+      - invalid_credentials
+      - otp_required
+      - invalid_otp
+      - otp_attempts_exhausted
+      - password_attempts_exhausted
+      - rate_limited
+      - token_limit_reached
+      - account_inactive
+      - temporarily_unavailable
+      type: string
+      description: |-
+        * `invalid_request` - invalid_request
+        * `invalid_credentials` - invalid_credentials
+        * `otp_required` - otp_required
+        * `invalid_otp` - invalid_otp
+        * `otp_attempts_exhausted` - otp_attempts_exhausted
+        * `password_attempts_exhausted` - password_attempts_exhausted
+        * `rate_limited` - rate_limited
+        * `token_limit_reached` - token_limit_reached
+        * `account_inactive` - account_inactive
+        * `temporarily_unavailable` - temporarily_unavailable
+    PasswordTokenLogin:
+      type: object
+      description: Request body of ``POST /api/token/password/``.
+      properties:
+        username:
+          type: string
+          maxLength: 150
+        password:
+          type: string
+          maxLength: 4096
+        otp_token:
+          type: string
+          description: The current six-digit TOTP code. Required only for an account
+            with two-factor authentication enabled; send it after a 401 whose `code`
+            is `otp_required`.
+          maxLength: 10
+      required:
+      - password
+      - username
+    PasswordTokenResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        expiry:
+          type: string
+          format: date-time
+          nullable: true
+        username:
+          type: string
+      required:
+      - expiry
+      - token
+      - username
     PatchedAIPersonality:
       type: object
       properties:
@@ -21095,6 +21245,17 @@ components:
           readOnly: true
         featured_image:
           $ref: '#/components/schemas/FeaturedImage'
+        preview_image:
+          allOf:
+          - $ref: '#/components/schemas/FeaturedImage'
+          nullable: true
+          readOnly: true
+          description: 'The image to show for this page in a card, list or social
+            preview: `featured_image` when the creator set one, otherwise the first
+            image in the article body that is the creator''s own PUBLIC upload, otherwise
+            `null` (render the default card image). Never a third-party URL, and never
+            derived from the body of a subscriber-only page. Read-only; editors must
+            keep round-tripping `featured_image`, not this.'
         description:
           type: string
           description: Description for meta tag, AI if blank
@@ -21246,6 +21407,7 @@ components:
       - origin
       - p2paddr
       - p2paddr_override
+      - preview_image
       - published_at
       - requested_language
       - tags
@@ -21291,6 +21453,17 @@ components:
           nullable: true
         featured_image:
           $ref: '#/components/schemas/FeaturedImage'
+        preview_image:
+          allOf:
+          - $ref: '#/components/schemas/FeaturedImage'
+          nullable: true
+          readOnly: true
+          description: 'The image to show for this page in a card, list or social
+            preview: `featured_image` when the creator set one, otherwise the first
+            image in the article body that is the creator''s own PUBLIC upload, otherwise
+            `null` (render the default card image). Never a third-party URL, and never
+            derived from the body of a subscriber-only page. Read-only; editors must
+            keep round-tripping `featured_image`, not this.'
         description:
           type: string
           description: Description for meta tag, AI if blank
@@ -21419,6 +21592,7 @@ components:
       - language_source
       - origin
       - p2paddr
+      - preview_image
       - publish_at
       - published_at
       - requested_language

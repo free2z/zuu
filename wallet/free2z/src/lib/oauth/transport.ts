@@ -244,6 +244,11 @@ export async function captureOAuthCode(
   buildStart: (
     redirectUri: string,
     codeChallenge?: string,
+    /** The exact initiating knox token, present only when associating. The
+     * backend binds the transaction to whoever starts it and completes it
+     * only for that same token, so an association must start authenticated
+     * (#380); a login starts and completes anonymously. */
+    initiatingToken?: string,
   ) => Promise<OAuthStartResponse>,
 ): Promise<OAuthCapture> {
   const lease = watchTokenSnapshot(getTokenSnapshot());
@@ -260,7 +265,14 @@ export async function captureOAuthCode(
     // refusal for any caller that reaches the API directly.
     if (transport !== "web") throw new Error(SOCIAL_SIGN_IN_UNAVAILABLE);
     const redirectUri = window.location.origin;
-    const start = await abortable(buildStart(redirectUri), lease.signal);
+    const start = await abortable(
+      buildStart(
+        redirectUri,
+        undefined,
+        associate ? (lease.initiatingToken ?? undefined) : undefined,
+      ),
+      lease.signal,
+    );
     lease.assertCurrent();
     // `return await` is intentional: a bare returned promise executes this
     // function's finally immediately and silently removes the session watch.

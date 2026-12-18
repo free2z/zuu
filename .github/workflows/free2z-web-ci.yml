@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: ts/svelte/free2z/package-lock.json
       - run: npm ci
@@ -99,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: ts/svelte/free2z/package-lock.json
       - run: npm ci
@@ -147,7 +147,7 @@ jobs:
       - name: Use the static image Node version
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: |
             docs/about-free2z/package-lock.json
@@ -230,7 +230,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: |
             ts/svelte/free2z/package-lock.json
@@ -305,7 +305,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: ts/svelte/free2z/package-lock.json
       - run: npm ci
@@ -326,7 +326,7 @@ jobs:
           if [ -n "$drift" ]; then
             echo "$drift"
             git --no-pager diff -- src/lib/api
-            echo "::error file=ts/svelte/free2z/src/lib/api::The generated API client does not match f2z.yaml. Run 'npm run generate:api' in ts/svelte/free2z and commit the result. If you changed the API, regenerate f2z.yaml first (./scripts/free2z/gen-openapi.sh)."
+            echo "::error file=ts/svelte/free2z/src/lib/api::The generated API client does not match f2z.yaml. Run 'npm run generate:api --prefix ts/svelte/free2z' and commit the result. If you changed the API, regenerate f2z.yaml first (./scripts/free2z/gen-openapi.sh). After a merge conflict in src/lib/api, take either side and regenerate; never hand-merge it."
             exit 1
           fi
           echo "Generated API client matches f2z.yaml."
@@ -364,7 +364,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: ts/svelte/free2z/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # reviewed immutable repository pin
@@ -435,7 +435,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
       - name: Audit every bundled and build dependency
         env:
           NPM_AUDIT_PROJECT: ${{ matrix.project }}
@@ -478,7 +478,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: ts/react/free2z/package-lock.json
       - run: npm ci --legacy-peer-deps
@@ -557,6 +557,11 @@ jobs:
           - 9
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # packages: read lets the ledger pooler fixture pull its public ghcr.io
+    # image with the job token instead of the shared anonymous budget.
+    permissions:
+      contents: read
+      packages: read
     defaults:
       run:
         working-directory: py/free2z
@@ -703,10 +708,15 @@ jobs:
       - name: OpenAPI schema matches application
         run: |-
           "$GITHUB_WORKSPACE/scripts/free2z/gen-openapi.sh"
-          git diff --exit-code -- dj/free2z/openapi/f2z.yaml
+          if ! git diff --exit-code -- dj/free2z/openapi/f2z.yaml; then
+            echo "::error file=py/free2z/dj/free2z/openapi/f2z.yaml::The committed OpenAPI schema does not match the application. From the repository root run ./scripts/free2z/gen-openapi.sh, then npm run generate:api --prefix ts/svelte/free2z and npm run schema:update --prefix ts/free2z/mcp, and commit all three. After a merge conflict in f2z.yaml, take either side and regenerate; never hand-merge it."
+            exit 1
+          fi
       - name: Start owned ledger transaction-pool fixture
         env:
           LEDGER_TEST_POSTGRES_CONTAINER: ${{ steps.ci-services.outputs.postgres_id }}
+          GHCR_PULL_USER: ${{ github.actor }}
+          GHCR_PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: '"$GITHUB_WORKSPACE/scripts/free2z/start-ledger-test-pooler.sh"'
       - name: Backend runtime and migration guard controls
         if: matrix.group == 1
@@ -783,7 +793,7 @@ jobs:
           "$GITHUB_WORKSPACE/scripts/free2z/check-python-requirements-installed.py" --lock requirements/main.txt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # reviewed immutable repository pin
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: ts/svelte/free2z/package-lock.json
       - name: Install renderer dependencies for the translation oracle

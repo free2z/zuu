@@ -35,8 +35,27 @@
 //! fragments as its name and `input_json_delta` arguments arrive, then emits
 //! one complete `tool_call` at its `content_block_stop`, its `id` unchanged —
 //! the same id comes back as a `tool` message's `tool_call_id` and goes out as
-//! the `tool_result` block's `tool_use_id`. Thinking, signatures,
-//! server-tool blocks and citations are not streamed (chat-api.md §3.3).
+//! the `tool_result` block's `tool_use_id`. Server-tool blocks and citations
+//! are not streamed (chat-api.md §3.3).
+//!
+//! # Thinking (zuu#1151)
+//!
+//! `reasoning.budget_tokens` (on a model declaring
+//! `capabilities.reasoning_budget`), or an effort translated by the signed
+//! `controls.effort_budgets`, is sent as `thinking: {"type": "enabled",
+//! "budget_tokens": n}`; Anthropic requires `budget_tokens < max_tokens`,
+//! which the metering layer guarantees by refusing (never lowering) a budget
+//! that does not fit, and [`super::check_reasoning_budget_fits`] repeats. A
+//! `thinking` block streams as `reasoning_delta` text (`thinking_delta`), and
+//! its `signature_delta` closes it as the part's `provider_state`; a
+//! `redacted_thinking` block is a part with state only. On an `assistant`
+//! turn, a `reasoning` part whose state came from this provider goes back as
+//! the `thinking` (or `redacted_thinking`) block it was, first in the turn —
+//! Anthropic requires the thinking of a tool-use turn back, unmodified, when
+//! the tool results are sent; a part from another provider is dropped.
+//! `reasoning.summary: "none"` is refused: a thinking block cannot be sent
+//! back without the text it was signed over. Thinking tokens are inside
+//! `output_tokens`, which is what the call is billed on.
 //!
 //! # Tool controls (OpenAI shape → Anthropic)
 //!
@@ -92,8 +111,8 @@ use serde_json::{Map, Value, json};
 
 use super::sse::SseEvent;
 use super::{
-    Content, Ending, Malformed, Phase, Provider, ProviderFailure, Step, StreamParser, UsageReport,
-    count, retryable_error_type,
+    Content, Ending, Malformed, Phase, Provider, ProviderFailure, ReasoningState, Step,
+    StreamParser, UsageReport, count, retryable_error_type,
 };
 use crate::error::ApiFailure;
 
@@ -266,9 +285,11 @@ impl Provider for AnthropicMessages {
         // dropped (an unconstrained answer billed as a structured one).
         super::check_response_format(request, model)?;
         super::check_tool_translation(request, model)?;
-        // No effort control on Messages (`thinking` takes a budget): refused
-        // whatever the catalogue says, never dropped.
-        super::check_reasoning_effort(request, model)?;
+        // An effort only through the signed effort→budget table, a budget
+        // only where declared, and one that fits below `max_tokens`:
+        // refused, never dropped or lowered (zuu#1151).
+        super::check_reasoning(request, model)?;
+        let thinking = super::check_reasoning_budget_fits(request, model, max_output_tokens)?;
         let mut system = Vec::new();
         let mut turns: Vec<(&'static str, Vec<Value>)> = Vec::new();
         for (index, message) in request.messages.iter().enumerate() {
@@ -279,7 +300,9 @@ impl Provider for AnthropicMessages {
                 }
                 Role::User => ("user", parts(&message.content)),
                 Role::Assistant => {
-                    let mut blocks = parts(&message.content);
+                    // Earlier thinking first, as Anthropic produced it.
+                    let mut blocks = thinking_blocks(&message.content, model);
+                    blocks.extend(parts(&message.content));
                     for (call_index, call) in message.tool_calls.iter().enumerate() {
                         let input: Value = serde_json::from_str(&call.arguments)
                             .ok()
@@ -326,6 +349,12 @@ impl Provider for AnthropicMessages {
         body.insert("model".into(), json!(model.provider_model_id));
         body.insert("max_tokens".into(), json!(max_output_tokens));
         body.insert("stream".into(), json!(true));
+        if let Some(budget) = thinking {
+            body.insert(
+                "thinking".into(),
+                json!({"type": "enabled", "budget_tokens": budget}),
+            );
+        }
         match system.as_slice() {
             [] => {}
             [single] => {
@@ -402,12 +431,41 @@ fn parts(content: &[ContentPart]) -> Vec<Value> {
         .iter()
         // Anthropic answers 400 to an empty text block.
         .filter(|part| !matches!(part, ContentPart::Text { text } if text.is_empty()))
-        .map(|part| match part {
-            ContentPart::Text { text } => json!({"type": "text", "text": text}),
-            ContentPart::Image { media_type, data } => json!({
+        .filter_map(|part| match part {
+            ContentPart::Text { text } => Some(json!({"type": "text", "text": text})),
+            ContentPart::Image { media_type, data } => Some(json!({
                 "type": "image",
                 "source": {"type": "base64", "media_type": media_type, "data": data},
-            }),
+            })),
+            // [`thinking_blocks`]' to send.
+            ContentPart::Reasoning { .. } => None,
+        })
+        .collect()
+}
+
+/// An assistant turn's reasoning parts as the `thinking` /
+/// `redacted_thinking` blocks Anthropic produced: only those whose state
+/// came from `model`'s provider ([`super::reasoning_for`]), unmodified. A
+/// part without such state cannot be verified by Anthropic and is dropped.
+fn thinking_blocks(content: &[ContentPart], model: &CatalogModel) -> Vec<Value> {
+    content
+        .iter()
+        .filter_map(|part| match part {
+            ContentPart::Reasoning {
+                text,
+                provider_state,
+            } if super::reasoning_for(provider_state.as_ref(), model) => {
+                let state = provider_state.as_ref()?;
+                if let Some(signature) = &state.signature {
+                    Some(json!({"type": "thinking", "thinking": text, "signature": signature}))
+                } else {
+                    state
+                        .redacted_data
+                        .as_ref()
+                        .map(|data| json!({"type": "redacted_thinking", "data": data}))
+                }
+            }
+            _ => None,
         })
         .collect()
 }
@@ -541,6 +599,8 @@ struct Parser {
     deltas: Counts,
     stop_reason: Option<FinishReason>,
     tools: BTreeMap<u64, PendingTool>,
+    /// Open `thinking` blocks by index: the signature so far.
+    thinking: BTreeMap<u64, String>,
     /// Argument bytes buffered across every pending tool call.
     pending_bytes: usize,
     failure: Option<ProviderFailure>,
@@ -607,6 +667,37 @@ impl StreamParser for Parser {
                         index,
                         emitted: false,
                         initial: block.get("input").cloned().unwrap_or_else(|| json!({})),
+                    });
+                } else if block.get("type").and_then(Value::as_str) == Some("thinking") {
+                    if self.thinking.len() >= super::MAX_PENDING_TOOLS {
+                        return Err(Malformed("too many open thinking blocks"));
+                    }
+                    let text = block
+                        .get("thinking")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if !text.is_empty() {
+                        out.push(Content::Reasoning {
+                            text: text.to_owned(),
+                            state: None,
+                        });
+                    }
+                    self.thinking.insert(
+                        index,
+                        block
+                            .get("signature")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                    );
+                } else if block.get("type").and_then(Value::as_str) == Some("redacted_thinking") {
+                    let data = block
+                        .get("data")
+                        .and_then(Value::as_str)
+                        .ok_or(Malformed("redacted_thinking data"))?;
+                    out.push(Content::Reasoning {
+                        text: String::new(),
+                        state: Some(ReasoningState::Redacted(data.to_owned())),
                     });
                 } else if block.get("type").and_then(Value::as_str) == Some("tool_use") {
                     if self.tools.len() >= super::MAX_PENDING_TOOLS {
@@ -679,7 +770,34 @@ impl StreamParser for Parser {
                             }
                         }
                     }
-                    // thinking, signature, citations: not streamed in v1.
+                    Some("thinking_delta") => {
+                        let text = delta
+                            .get("thinking")
+                            .and_then(Value::as_str)
+                            .ok_or(Malformed("thinking_delta"))?;
+                        if !text.is_empty() {
+                            out.push(Content::Reasoning {
+                                text: text.to_owned(),
+                                state: None,
+                            });
+                        }
+                    }
+                    Some("signature_delta") => {
+                        let part = delta
+                            .get("signature")
+                            .and_then(Value::as_str)
+                            .ok_or(Malformed("signature_delta"))?;
+                        let signature = self
+                            .thinking
+                            .get_mut(&index)
+                            .ok_or(Malformed("signature_delta outside a thinking block"))?;
+                        self.pending_bytes = self.pending_bytes.saturating_add(part.len());
+                        if self.pending_bytes > super::MAX_PENDING_TOOL_BYTES {
+                            return Err(Malformed("thinking signature too large"));
+                        }
+                        signature.push_str(part);
+                    }
+                    // citations: not streamed in v1.
                     _ => {}
                 }
             }
@@ -688,7 +806,16 @@ impl StreamParser for Parser {
                     .get("index")
                     .and_then(Value::as_u64)
                     .ok_or(Malformed("block index"))?;
-                if let Some(format) = self.format.take_if(|f| f.index == index) {
+                if let Some(signature) = self.thinking.remove(&index) {
+                    self.pending_bytes = self.pending_bytes.saturating_sub(signature.len());
+                    // The part ends here; its signature is what continues it.
+                    if !signature.is_empty() {
+                        out.push(Content::Reasoning {
+                            text: String::new(),
+                            state: Some(ReasoningState::Signature(signature)),
+                        });
+                    }
+                } else if let Some(format) = self.format.take_if(|f| f.index == index) {
                     // A block whose input arrived whole, at its start.
                     if !format.emitted {
                         out.push(Content::Text(format.initial.to_string()));

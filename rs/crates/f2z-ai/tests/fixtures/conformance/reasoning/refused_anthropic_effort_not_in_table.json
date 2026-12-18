@@ -1,0 +1,78 @@
+{
+  "name": "refused_anthropic_effort_not_in_table",
+  "feature": "reasoning",
+  "source": "provider::check_reasoning (zuu#1151, ai-api-design §2.5/§3.5.4): refused before any hold, charge or provider request.",
+  "api_style": "anthropic_messages",
+  "provider": "anthropic",
+  "catalog_model": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_effort": true
+    },
+    "controls": {
+      "effort_budgets": {
+        "low": 1024,
+        "high": 8192
+      }
+    }
+  },
+  "request": {
+    "model": "m-anthropic",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of a pie?"
+          }
+        ]
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    }
+  },
+  "expect": {
+    "refusal": {
+      "status": 400,
+      "code": "invalid_request",
+      "details": {
+        "field": "reasoning.effort",
+        "reason": "reasoning_effort_unsupported",
+        "effort_levels": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    "encodings": {
+      "chat_completions": {
+        "refusal": {
+          "status": 400,
+          "code": "invalid_request",
+          "details": {
+            "reason": "reasoning_effort_unsupported",
+            "field": "/f2z/reasoning/effort"
+          },
+          "body": {
+            "error": {
+              "code": "invalid_request",
+              "details": {
+                "effort_levels": [
+                  "high",
+                  "low"
+                ],
+                "field": "/f2z/reasoning/effort",
+                "reason": "reasoning_effort_unsupported"
+              },
+              "message": "this model does not support this reasoning_effort level",
+              "param": "/f2z/reasoning/effort",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

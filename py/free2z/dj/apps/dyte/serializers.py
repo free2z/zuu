@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from dj.apps.economy.serializers import ActorIDField
+from dj.apps.events.models import AMOUNT_DECIMAL_PLACES, AMOUNT_MAX_DIGITS
 from .models import CreatorMeeting, PUBLIC_MEETING_TYPES
 
 from dj.apps.g12f.serializers.creator import CreatorDetailSerializer
@@ -145,7 +146,17 @@ class PublicMeetingDiscoverySerializer(serializers.Serializer):
 
 class HostUsageSerializer(serializers.Serializer):
     """Usage settled for the current provider session; never historical."""
-    amount_2z = serializers.IntegerField(allow_null=True)
+    # Decimal(17, 3), the same wire form as every other 2Z amount: settled
+    # fees can hold milli-2Z, so an integer would silently truncate them.
+    amount_2z = serializers.DecimalField(
+        max_digits=AMOUNT_MAX_DIGITS,
+        decimal_places=AMOUNT_DECIMAL_PLACES,
+        allow_null=True,
+        help_text=(
+            "2Z settled so far for the current provider session, as a "
+            "decimal string with milli-2Z precision; null when unavailable."
+        ),
+    )
     complete = serializers.BooleanField()
     as_of = serializers.DateTimeField()
     status = serializers.ChoiceField(choices=['available', 'unavailable'])

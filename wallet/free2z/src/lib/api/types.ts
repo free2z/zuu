@@ -404,7 +404,7 @@ export interface LiveStartResult {
   inviteSecret?: string;
 }
 
-// ── Tuzi (2Z) subscriptions & transactions ──────────────────────────────────
+// ── Tuzi (2Z) subscriptions ─────────────────────────────────────────────────
 export interface Subscription {
   fan: SimpleCreator;
   star: SimpleCreator;
@@ -432,15 +432,6 @@ export interface SubscribeResult {
   /** Authoritative membership expiry after the request. */
   expires: string;
   subscription: Subscription;
-}
-
-export interface TuziTransaction {
-  id: number;
-  amount: number; // cents paid
-  tuzis_credited: number;
-  timestamp: string;
-  kind?: "buy" | "donate" | "subscribe" | "ai" | "ppv";
-  counterparty?: string;
 }
 
 export interface Paginated<T> {

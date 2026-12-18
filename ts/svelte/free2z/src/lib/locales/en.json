@@ -129,6 +129,17 @@
     "unavailable": "Trending pages are unavailable right now. Please try again shortly.",
     "backHome": "Back to homepage"
   },
+  "following": {
+    "title": "Following",
+    "subtitle": "New pages from the creators you follow and support.",
+    "pagination": "Following pagination",
+    "newest": "← Newest",
+    "older": "Older →",
+    "unavailable": "Your feed is unavailable right now. Please try again shortly.",
+    "end": "You're all caught up.",
+    "empty": "Nothing here yet. Follow creators or become a member, and their new pages will show up here.",
+    "findCreators": "Find creators"
+  },
   "tag": {
     "pageCount": "{count} pages",
     "alsoSpelled": "also spelled",
@@ -1730,6 +1741,19 @@
         "takeOver": "Take over here",
         "takeBack": "Take it back here",
         "takingOver": "Taking over…"
+      },
+      "usage": {
+        "label": "2Z used by this broadcast",
+        "hint": "Settled so far for this broadcast. Each viewer session is charged when it ends, so this is partial until the broadcast is over.",
+        "title": "Used",
+        "amount": "{amount} 2Z",
+        "unavailable": "Not available yet",
+        "failed": "Could not load",
+        "loading": "Loading…",
+        "stale": "Partial · last updated {time} · refresh failed",
+        "partial": "Partial · updated {time}",
+        "rateNow": "Rate: about {rate} 2Z/min now (1 2Z per 2 min per viewer)",
+        "rate": "Rate: 1 2Z per 2 min per viewer"
       }
     },
     "kyc": {

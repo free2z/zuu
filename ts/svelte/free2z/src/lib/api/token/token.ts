@@ -15,6 +15,12 @@ import type {
   QueryClient
 } from '@tanstack/svelte-query';
 
+import type {
+  PasswordTokenError,
+  PasswordTokenLogin,
+  PasswordTokenResponse
+} from '../f2z.schemas.ts';
+
 import { customInstance } from '.././mutator.ts';
 
 
@@ -206,4 +212,87 @@ export const createTokenLogoutallCreate = <TError = unknown,
         TContext
       > => {
       return createMutation(getTokenLogoutallCreateMutationOptions(options));
+    }
+    /**
+ * Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.
+ *
+ * For native clients without a browser session. An account with
+ * two-factor authentication answers 401 with `code: otp_required` until
+ * the request also carries a valid `otp_token`; no token is issued before
+ * then. Every error body has a machine-readable `code`. Repeated failed
+ * passwords for one username answer 429 `password_attempts_exhausted`
+ * until the window passes, and a sustained failure rate across all
+ * accounts pauses this route (503 `temporarily_unavailable`).
+ */
+export const tokenPasswordLogin = (
+    passwordTokenLogin: PasswordTokenLogin,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<PasswordTokenResponse>(
+      {url: `/api/token/password/`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: passwordTokenLogin, signal
+    },
+      options);
+    }
+
+
+
+
+export const getTokenPasswordLoginMutationKey = () => ['tokenPasswordLogin'] as const;
+
+export const getTokenPasswordLoginMutationOptions = <TError = PasswordTokenError | void,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof tokenPasswordLogin>>, TError,TokenPasswordLoginMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): CreateMutationOptions<Awaited<ReturnType<typeof tokenPasswordLogin>>, TError,TokenPasswordLoginMutationVariables, TContext> => {
+
+const mutationKey = getTokenPasswordLoginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof tokenPasswordLogin>>, TokenPasswordLoginMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  tokenPasswordLogin(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TokenPasswordLoginMutationResult = NonNullable<Awaited<ReturnType<typeof tokenPasswordLogin>>>
+    export type TokenPasswordLoginMutationBody = PasswordTokenLogin
+    export type TokenPasswordLoginMutationError = PasswordTokenError | void
+    export type TokenPasswordLoginMutationVariables = {data: PasswordTokenLogin}
+
+    /**
+ * Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.
+ *
+ * For native clients without a browser session. An account with
+ * two-factor authentication answers 401 with `code: otp_required` until
+ * the request also carries a valid `otp_token`; no token is issued before
+ * then. Every error body has a machine-readable `code`. Repeated failed
+ * passwords for one username answer 429 `password_attempts_exhausted`
+ * until the window passes, and a sustained failure rate across all
+ * accounts pauses this route (503 `temporarily_unavailable`).
+ */
+export const createTokenPasswordLogin = <TError = PasswordTokenError | void,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof tokenPasswordLogin>>, TError,TokenPasswordLoginMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): CreateMutationResult<
+        Awaited<ReturnType<typeof tokenPasswordLogin>>,
+        TError,
+        TokenPasswordLoginMutationVariables,
+        TContext
+      > => {
+      return createMutation(getTokenPasswordLoginMutationOptions(options));
     }

@@ -680,7 +680,10 @@
           "noCardPurchasesYet": "Aún no hay compras con tarjeta",
           "yourAvailableCardPurchaseHistoryWillShow": "Su historial de compras con tarjeta disponible aparecerá aquí.",
           "totalBought": "Compras mostradas",
-          "added2Zs": "Se agregaron 2Z"
+          "added2Zs": "Se agregaron 2Z",
+          "latestOfTotal": "Mostrando las {shown, number} compras con tarjeta más recientes de {total, number}.",
+          "unprovenExcluded": "Excluye {count, plural, one {# compra} other {# compras}} cuyo crédito no se pudo confirmar.",
+          "issuanceUnavailable": "Crédito sin confirmar"
         },
         "accountBilling": {
           "refreshed": "Saldo de la cuenta actualizado. Los pagos pendientes aún pueden estar procesándose.",

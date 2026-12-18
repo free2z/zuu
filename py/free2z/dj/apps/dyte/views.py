@@ -1885,22 +1885,23 @@ class HostBroadcastUsage(APIView):
         ).only('id', 'provider_session_id').first()
         now = timezone.now()
         if meeting is None:
-            return Response({
+            return Response(HostUsageSerializer({
                 'amount_2z': None, 'complete': False, 'as_of': now,
                 'status': 'unavailable',
-            })
+            }).data)
         content_type = ContentType.objects.get_for_model(CreatorMeeting)
         total = Event.objects.filter(
             type='PLATFORM_FEE', receiving_user=request.user,
             content_type=content_type, object_id=str(meeting.pk),
             provider_session_id=meeting.provider_session_id,
         ).aggregate(total=Sum('amount'))['total']
-        return Response({
-            'amount_2z': int(total or 0),
+        # Report the exact settled Decimal; never round or truncate milli-2Z.
+        return Response(HostUsageSerializer({
+            'amount_2z': total if total is not None else Decimal('0'),
             # Historical and provider-delayed participant-left events cannot
             # be proven complete, so this is always explicitly partial.
             'complete': False, 'as_of': now, 'status': 'available',
-        })
+        }).data)
 
 
 @extend_schema_view(
