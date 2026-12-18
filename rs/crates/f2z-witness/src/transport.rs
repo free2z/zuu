@@ -46,6 +46,25 @@ pub trait Transport: Send + Sync {
     fn cosign(&self, cosignature: &[u8]) -> Result<()>;
 }
 
+/// TLS for both agents below: rustls with its `ring` provider.
+///
+/// Chosen here rather than left to ureq because ureq 3.6's own default
+/// provider is aws-lc-rs, which this graph deliberately does not carry (see
+/// `ureq` in `rs/Cargo.toml`). Without it an HTTPS poll would fall back to the
+/// process-wide rustls default, and panic because the witness installs none.
+fn tls_config() -> ureq::tls::TlsConfig {
+    // rustls 0.23.48 deprecated `ring::default_provider` because ring offers
+    // no post-quantum key exchange. Moving to one that does is a crypto-graph
+    // decision for every rustls user in this tree, not a side effect of a
+    // ureq bump; until it is taken, this keeps exactly the provider ureq used
+    // before 3.6. The wallet's own `install_default` calls use the same one.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(provider))
+        .build()
+}
+
 /// The real client: `ureq`, blocking, `rustls`.
 ///
 /// Blocking because a poll loop is blocking-shaped, and an async client would
@@ -81,6 +100,7 @@ impl HttpTransport {
             )));
         }
         let config = ureq::Agent::config_builder()
+            .tls_config(tls_config())
             .timeout_global(Some(timeout))
             .build();
         Ok(Self {
@@ -107,6 +127,7 @@ impl HttpTransport {
             return Err(WitnessError::Local(format!("{base}: not an http(s) URL")));
         }
         let config = ureq::Agent::config_builder()
+            .tls_config(tls_config())
             .timeout_global(Some(timeout))
             .build();
         Ok(Self {

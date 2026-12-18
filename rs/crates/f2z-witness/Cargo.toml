@@ -42,6 +42,8 @@ tokio = { workspace = true, features = ["rt-multi-thread"] }
 # certificate, no domain. A blocking client is the right shape for a poll loop
 # and keeps the graph an order of magnitude smaller than an async one.
 ureq = { workspace = true }
+# Selects ring as ureq's crypto provider; see `ureq` in rs/Cargo.toml.
+rustls = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]

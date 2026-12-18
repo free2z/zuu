@@ -176,8 +176,9 @@ name = "webpki-roots"
 version = ">=1.0.0, <1.0.12"
 
 # =============================================================================
-# Sources. Registry packages plus the registered OpenMLS source bridge; the
-# in-source Zcash dependencies are path dependencies into z/, not git ones. This
+# Sources. Registry packages plus the registered OpenMLS and minreq source
+# bridges; the in-source Zcash dependencies are path dependencies into z/, not
+# git ones. This
 # makes that a rule instead of a coincidence, so a `git = "..."` dependency on a
 # personal fork cannot be introduced without amending this file.
 # =============================================================================
@@ -187,4 +188,6 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # Fixed unreleased OpenMLS provider / PR2265 compatibility and PR2266 strictness bridge; exact packages/revision are
 # enforced by the dependency register and four-lock crypto identity check.
-allow-git = ["https://github.com/free2z/openmls"]
+# minreq source bridge: rejects out-of-range URL/proxy ports instead of
+# truncating them (docs/DEPENDENCIES.md section 2b).
+allow-git = ["https://github.com/free2z/openmls", "https://github.com/free2z/minreq"]

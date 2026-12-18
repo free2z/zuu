@@ -304,9 +304,31 @@ axum = { version = "0.8", default-features = false, features = [
 # The witness's outbound HTTPS client. Blocking, because a poll loop is
 # blocking-shaped, and `rustls` rather than a system TLS library so that the
 # distroless image carries no shared object the binary needs.
-ureq = { version = "3", default-features = false, features = [
-  "rustls",
+#
+# 3.6 is the floor: earlier 3.x releases let a multi-address TCP connect and an
+# HTTP CONNECT proxy's response reads each renew the caller's total
+# connect/global deadline instead of spending what was left of it. The
+# `deadline_contract` test in `f2z-kt-client` holds the floor.
+#
+# `rustls-no-provider` + `rustls-webpki-roots` is exactly what ureq's `rustls`
+# feature meant before 3.6, minus its provider: 3.6 switched that feature's
+# provider from ring to aws-lc-rs. Taking it would compile a second rustls
+# crypto backend into every graph that links this, and rustls refuses to pick a
+# process default when both are present. So the provider stays ring, selected
+# per agent by `rustls` below; see `tls_config` in the `f2z-kt-client` and
+# `f2z-witness` transports.
+ureq = { version = "3.6", default-features = false, features = [
+  "rustls-no-provider",
+  "rustls-webpki-roots",
   "platform-verifier",
+] }
+# The one rustls crypto provider the ureq agents use. Only `ring`: rustls's own
+# default would add aws-lc-rs, see `ureq` above. ureq 3.6 needs 0.23.48; the
+# locks hold exactly that, because 0.23.49 deprecates `ClientConfig::builder`
+# and friends that `f2z-relay` still calls, which is its own change.
+rustls = { version = "0.23.48", default-features = false, features = [
+  "ring",
+  "std",
 ] }
 # `akd` already logs through this facade. Declaring it means our own binaries
 # can emit on the same one, and that the log's operational output goes through

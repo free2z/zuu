@@ -49,6 +49,10 @@ export const REVIEWED_GIT_SOURCES = new Set([
   // Retire with the exact registered bridge in docs/DEPENDENCIES.md.
   "git+https://github.com/free2z/openmls?rev=6850ccec24f7395af8c0ac52dea0f1c170d039d1" +
     "#6850ccec24f7395af8c0ac52dea0f1c170d039d1",
+  // minreq with out-of-range URL/proxy ports rejected rather than truncated.
+  // Retire with the exact registered bridge in docs/DEPENDENCIES.md.
+  "git+https://github.com/free2z/minreq?rev=d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09" +
+    "#d95a0f3f94d888f8e0cd3445dfc912ae15fbcb09",
 ]);
 
 function sha256Bytes(value) {
