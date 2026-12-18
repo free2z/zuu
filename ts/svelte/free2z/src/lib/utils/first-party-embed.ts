@@ -180,6 +180,7 @@ const NON_USERNAME_ROOTS = new Set([
   "edit",
   "events",
   "find",
+  "following",
   "healthz",
   "live",
   "login",

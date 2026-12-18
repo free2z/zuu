@@ -304,3 +304,66 @@ def test_a_logout_forgets_the_context_the_gate_reads(browser, member, flow):
     browser.post("/api/auth/logout/")
 
     assert not AuthContext.objects.filter(creator=member).exists()
+
+
+# --------------------------------------------------------------------------- #
+# A TOTP-enrolled account needs a credential that proved the current factor
+# (#369). An authorization code is a new bearer, like the Knox exchange.
+# --------------------------------------------------------------------------- #
+def test_pre_enrolment_session_cannot_mint_a_code_after_enrolment(
+    browser, member, flow, frozen_totp,
+):
+    sign_in(browser, member)
+    assert flow.evaluate().json()["action"] == "consent"
+
+    OTPSecret.objects.create(user=member, secret=TOTP_SECRET, is_active=True)
+
+    asked = flow.evaluate().json()
+    assert (asked["action"], asked["reason"]) == ("login", "mfa_required")
+    assert asked["login_ticket"]
+    # prompt=none cannot show a sign-in: the relying party is told so.
+    silent = flow.evaluate(prompt="none").json()
+    assert silent["action"] == "redirect"
+    assert query_of(silent["redirect_to"])["error"] == "login_required"
+
+    # Re-signing in with the code is exactly what satisfies it.
+    reauthenticate(browser, member, otp_token=frozen_totp())
+    assert flow.run()["access_token"]
+
+
+def test_consent_post_also_refuses_an_unproved_session(browser, member, flow, frozen_totp):
+    sign_in(browser, member)
+    evaluated = flow.evaluate().json()
+    assert evaluated["action"] == "consent"
+
+    OTPSecret.objects.create(user=member, secret=TOTP_SECRET, is_active=True)
+
+    decided = flow.decide(evaluated).json()
+    assert (decided["action"], decided["reason"]) == ("login", "mfa_required")
+
+
+def test_a_retired_seed_does_not_satisfy_the_current_factor(browser, member, flow, frozen_totp):
+    factor = OTPSecret.objects.create(user=member, secret=TOTP_SECRET, is_active=True)
+    sign_in(browser, member, otp_token=frozen_totp())
+    assert flow.evaluate().json()["action"] == "consent"
+
+    # Re-enrolment with a new seed: the old proof no longer counts.
+    factor.secret = pyotp.random_base32()
+    factor.save(update_fields=["secret"])
+
+    assert flow.evaluate().json()["reason"] == "mfa_required"
+
+
+def test_force_login_session_of_enrolled_account_is_refused(api_client, member, web_app):
+    OTPSecret.objects.create(user=member, secret=TOTP_SECRET, is_active=True)
+    api_client.force_login(member)
+    flow = Flow(api_client, member, web_app, redirect_uri=WEB_REDIRECT, scope="openid")
+    assert flow.evaluate().json()["reason"] == "mfa_required"
+
+
+def test_accounts_without_totp_are_unaffected(api_client, member, web_app):
+    # A pending (never verified) enrolment is not an active factor.
+    OTPSecret.objects.create(user=member, secret=TOTP_SECRET, is_active=False)
+    api_client.force_login(member)
+    flow = Flow(api_client, member, web_app, redirect_uri=WEB_REDIRECT, scope="openid")
+    assert flow.evaluate().json()["action"] == "consent"

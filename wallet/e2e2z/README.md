@@ -254,6 +254,14 @@ by a separate job in the protected `e2e2z-app-stores` environment, and verified
 again afterwards. The workflow's header comment explains why this app gets its
 own environment rather than sharing ZUULI's.
 
+**A merge never uploads.** The `push` path always resolves `target=ios`,
+`dry_run=true` (#969, the same rule as `free2z-release.yml`): merging a build
+bump builds, signs and runs `altool --validate-app`, then stops before the step
+that would submit. Releasing to a store is a `workflow_dispatch` with
+`dry_run: false` — a human choosing to publish. `scripts/release-path.node-test.mjs`
+fails the gate if the push path's target or dry-run value drifts, or if a store
+upload call appears outside a `DRY_RUN` guard.
+
 `scripts/mobile-release.sh android [--upload]` is the operator path for the same
 Android artifact from a workstation.
 
@@ -280,9 +288,8 @@ cannot drift silently.
 
 Clearing `prepare` is not the same as being able to upload. A TestFlight run
 also needs the Apple secrets in the protected `e2e2z-app-stores` environment:
-`APPLE_PROVISIONING_PROFILE_BASE64` is installed, while
-`APPLE_DISTRIBUTION_CERTIFICATE_BASE64`, its password, and `ASC_KEY_BASE64` are
-not yet.
+`APPLE_PROVISIONING_PROFILE_BASE64`, `APPLE_DISTRIBUTION_CERTIFICATE_BASE64`,
+its password, and `ASC_KEY_BASE64` are all installed there.
 
 One field in `store-identity.json` is recorded but never read by this release
 path: `google.appSigningCertificateSha256`, the fingerprint `assetlinks.json`

@@ -173,7 +173,7 @@ def test_get_participants_count_gives_up_on_a_socket_that_never_answers(
 
 
 @pytest.mark.django_db
-@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=0.25, DYTE_ORG="test-org")
+@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=0.25)
 def test_the_sweep_stops_at_its_budget_and_reports_the_rooms_it_skipped(
     mocker, caplog,
 ):
@@ -223,7 +223,7 @@ def test_the_sweep_stops_at_its_budget_and_reports_the_rooms_it_skipped(
 
 
 @pytest.mark.django_db
-@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=45.0, DYTE_ORG="test-org")
+@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=45.0)
 def test_a_sweep_inside_its_budget_still_probes_every_room(
     mocker, caplog,
 ):
@@ -268,7 +268,7 @@ def _fake_clock(mocker, cost_per_probe):
 
 
 @pytest.mark.django_db
-@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=25.0, DYTE_ORG="test-org")
+@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=25.0)
 def test_the_priority_slot_goes_to_the_least_recently_confirmed_room(mocker):
     """One reserved slot for the room needing a verdict, then round robin.
 
@@ -313,7 +313,6 @@ def test_the_priority_slot_goes_to_the_least_recently_confirmed_room(mocker):
 @override_settings(
     DYTE_LIVE_SWEEP_BUDGET_SECONDS=45.0,
     DYTE_LIVE_SWEEP_GRACE_SECONDS=60,
-    DYTE_ORG="test-org",
 )
 def test_successive_sweeps_confirm_every_room_inside_the_public_ttl(mocker):
     """The coverage property the whole ordering rests on (codex round 3).
@@ -364,7 +363,6 @@ def test_successive_sweeps_confirm_every_room_inside_the_public_ttl(mocker):
 @override_settings(
     DYTE_LIVE_SWEEP_BUDGET_SECONDS=45.0,
     DYTE_LIVE_SWEEP_GRACE_SECONDS=60,
-    DYTE_ORG="test-org",
 )
 def test_permanently_failing_probes_cannot_monopolise_the_budget(mocker):
     """The regression the pk cursor exists to prevent (codex round 4).
@@ -426,7 +424,7 @@ def test_permanently_failing_probes_cannot_monopolise_the_budget(mocker):
 
 
 @pytest.mark.django_db
-@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=45.0, DYTE_ORG="test-org")
+@override_settings(DYTE_LIVE_SWEEP_BUDGET_SECONDS=45.0)
 def test_a_cache_outage_degrades_the_cursor_but_never_the_sweep(mocker):
     """The cursor is a hint. A dead cache must not stop rooms being probed.
 
@@ -453,7 +451,6 @@ def test_a_cache_outage_degrades_the_cursor_but_never_the_sweep(mocker):
 @override_settings(
     DYTE_LIVE_SWEEP_BUDGET_SECONDS=45.0,
     DYTE_LIVE_SWEEP_GRACE_SECONDS=60,
-    DYTE_ORG="test-org",
 )
 def test_a_dead_cache_plus_a_broken_provider_still_reaches_every_room(mocker):
     """The two failures correlate, so they must be tested together.

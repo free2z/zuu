@@ -1,6 +1,11 @@
 import { create } from "zustand";
 import { auth } from "@/lib/api/free2z";
-import { ApiError, isAuthed, setToken } from "@/lib/api/http";
+import {
+  ApiError,
+  getTokenSnapshot,
+  isAuthed,
+  setToken,
+} from "@/lib/api/http";
 import {
   discardPaidIntent,
   discardPaidIntentForAccountTransition,
@@ -71,10 +76,24 @@ export const useSession = create<SessionState>((set, get) => ({
     // Same guard as `bootstrap` — logged-out callers must never probe
     // `/api/auth/user/` (see `isSessionExpired` above).
     if (!isAuthed()) return;
+    // Pin the read to the session that asked for it. The profile re-reads the
+    // account on mount and after a failed link (#256), so a refresh can still
+    // be in flight when the user logs out or switches account; its answer
+    // then describes a session that no longer exists and must not be
+    // published over the new one (nor clear the new token on a 401).
+    const snapshot = getTokenSnapshot();
+    const current = () => {
+      const now = getTokenSnapshot();
+      return (
+        now.token === snapshot.token && now.generation === snapshot.generation
+      );
+    };
     try {
-      const user = await auth.me();
+      const user = await auth.me(snapshot.token ?? undefined);
+      if (!current()) return;
       set({ user, tuzis: user.tuzis ?? 0 });
     } catch (err) {
+      if (!current()) return;
       if (isSessionExpired(err)) {
         setToken(null);
         discardPaidIntent();

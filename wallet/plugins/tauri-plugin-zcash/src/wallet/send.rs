@@ -564,7 +564,11 @@ fn review_from_native_proposal(network: &str, proposal: &WalletProposal) -> Resu
     // the network and the height the proposal was built for. A standard rule
     // matches that schedule on every network; a fixed non-standard rule cannot
     // match both Mainnet and Testnet once their reduction heights differ.
-    let marginal_matches_standard = [
+    // ZIP 317 Revision 3 likewise moves the legacy transparent input denominator
+    // from 150 to 160 bytes at NU8, so it is compared against the standard
+    // schedule at the same height rather than a fixed constant.
+    let standard = zcash_primitives::transaction::fees::zip317::FeeRule::standard();
+    let schedule_matches_standard = [
         consensus::Network::MainNetwork,
         consensus::Network::TestNetwork,
     ]
@@ -572,11 +576,11 @@ fn review_from_native_proposal(network: &str, proposal: &WalletProposal) -> Resu
     .all(|params| {
         fee_rule.marginal_fee(&params, target_height)
             == zcash_primitives::transaction::fees::zip317::marginal_fee(&params, target_height)
+            && fee_rule.legacy_input_bytes_per_action(&params, target_height)
+                == standard.legacy_input_bytes_per_action(&params, target_height)
     });
-    if !marginal_matches_standard
+    if !schedule_matches_standard
         || fee_rule.grace_actions() != zcash_primitives::transaction::fees::zip317::GRACE_ACTIONS
-        || fee_rule.p2pkh_standard_input_size()
-            != zcash_primitives::transaction::fees::zip317::P2PKH_STANDARD_INPUT_SIZE
         || fee_rule.p2pkh_standard_output_size()
             != zcash_primitives::transaction::fees::zip317::P2PKH_STANDARD_OUTPUT_SIZE
     {
@@ -1101,6 +1105,46 @@ impl PendingBroadcast {
     }
 }
 
+/// Shown when a payment would put new value into the Sapling pool after NU8.
+pub(crate) const ZIP219_SAPLING_RECIPIENT_ERROR: &str = "This address can only receive Sapling payments, and since the NU8 network upgrade (ZIP 219) new funds can no longer be sent into the Sapling pool. Ask the recipient for a Unified Address with an Orchard receiver, or a transparent address.";
+
+/// Shown when change would return to Sapling alongside non-Sapling inputs.
+const ZIP219_SAPLING_CHANGE_ERROR: &str = "This payment would return change to the Sapling pool from non-Sapling funds, which ZIP 219 forbids since the NU8 network upgrade.";
+
+/// ZIP 219 "Requirements for wallets": from NU8 activation, wallets MUST NOT
+/// create a transaction that contains a Sapling output together with any input
+/// from outside the Sapling pool. Consensus only requires the Sapling value
+/// balance to be nonnegative (and the builder enforces that), but the wallet
+/// rule is deliberately stricter, so a payment to a Sapling-only recipient is
+/// allowed only when Sapling notes alone fund it. Every native proposal passes
+/// through here before it can be reviewed, so the user gets this explanation
+/// instead of an opaque builder error at signing time.
+fn reject_zip219_sapling_deposit<P: consensus::Parameters>(
+    params: &P,
+    proposal: &WalletProposal,
+) -> Result<()> {
+    let target_height = consensus::BlockHeight::from(proposal.min_target_height());
+    if !params.is_nu_active(consensus::NetworkUpgrade::Nu8, target_height) {
+        return Ok(());
+    }
+    for step in proposal.steps().iter() {
+        let spends_outside_sapling = step.input_in_pool(PoolType::TRANSPARENT)
+            || step.input_in_pool(PoolType::ORCHARD)
+            || step.input_in_pool(PoolType::IRONWOOD)
+            || !step.prior_step_inputs().is_empty();
+        if !spends_outside_sapling {
+            continue;
+        }
+        if step.output_in_pool(PoolType::SAPLING) {
+            return Err(Error::SendError(ZIP219_SAPLING_RECIPIENT_ERROR.into()));
+        }
+        if step.change_in_pool(PoolType::SAPLING) {
+            return Err(Error::SendError(ZIP219_SAPLING_CHANGE_ERROR.into()));
+        }
+    }
+    Ok(())
+}
+
 fn invalid_recipient(error: impl Into<String>) -> AddressValidation {
     AddressValidation {
         valid: false,
@@ -1449,6 +1493,7 @@ where
     let proposal =
         self::native::propose_fixed_validated(db, params, account_id, amount, request)
             .map_err(|error| Error::SendError(format!("failed to propose transfer: {error:?}")))?;
+    reject_zip219_sapling_deposit(params, &proposal)?;
     let review = review_from_native_proposal(review_network, &proposal)?;
     Ok((proposal, review))
 }
@@ -1565,6 +1610,7 @@ where
         single_payment_request(recipient, amount, memo).map_err(SendAllRouteError::Other)?;
     match self::native::propose_send_all_validated(db, params, account_id, amount, request) {
         Ok(proposal) => {
+            reject_zip219_sapling_deposit(params, &proposal).map_err(SendAllRouteError::Other)?;
             let review = review_from_native_proposal(review_network, &proposal)
                 .map_err(SendAllRouteError::Other)?;
             Ok((proposal, review))
@@ -3081,6 +3127,164 @@ mod tests {
         });
     }
 
+    /// A local network on which the notes these tests receive exist before
+    /// Ironwood, and NU8 (ZIP 219) activates a few blocks after that.
+    fn zip219_network() -> zcash_protocol::local_consensus::LocalNetwork {
+        use zcash_protocol::consensus::{NetworkUpgrade, Parameters as _};
+        let nu5 = zcash_client_backend::data_api::testing::TestBuilder::<(), ()>::DEFAULT_NETWORK
+            .activation_height(NetworkUpgrade::Nu5)
+            .expect("the default test network activates NU5");
+        zcash_protocol::local_consensus::LocalNetwork::new(&[
+            (
+                NetworkUpgrade::Overwinter,
+                consensus::BlockHeight::from_u32(1),
+            ),
+            (NetworkUpgrade::Nu6_2, nu5),
+            (NetworkUpgrade::Nu7, nu5 + 40),
+            (NetworkUpgrade::Nu8, nu5 + 50),
+        ])
+        .expect("the activation heights are in activation order")
+    }
+
+    fn zip219_target_height<DbT: WalletRead>(db: &DbT) -> consensus::BlockHeight
+    where
+        <DbT as WalletRead>::Error: std::fmt::Debug,
+    {
+        db.chain_height()
+            .expect("the test wallet chain height is readable")
+            .expect("the test wallet has a chain tip")
+            + 1
+    }
+
+    fn sapling_only_recipient(
+        network: &zcash_protocol::local_consensus::LocalNetwork,
+    ) -> zcash_address::ZcashAddress {
+        use zcash_client_backend::data_api::testing::sapling::SaplingPoolTester;
+        let key = SaplingPoolTester::sk(&[0x5a; 32]);
+        SaplingPoolTester::sk_default_address(&key).to_zcash_address(network)
+    }
+
+    /// ZIP 219: from NU8, a payment to a Sapling-only recipient funded from
+    /// outside the Sapling pool is refused with a message the user can act on.
+    /// The identical request before NU8 is still proposed normally.
+    #[test]
+    fn zip219_rejects_sapling_recipient_funded_outside_sapling_from_nu8() {
+        use zcash_client_backend::data_api::Account as _;
+        use zcash_protocol::consensus::{NetworkUpgrade, Parameters as _};
+        const EACH_NOTE_VALUE: u64 = 30_000;
+        const SEND_VALUE: u64 = 10_000;
+
+        let network = zip219_network();
+        let nu8 = network.activation_height(NetworkUpgrade::Nu8).unwrap();
+        let mut state = TestDsl::from(
+            zcash_client_backend::data_api::testing::TestBuilder::new()
+                .with_data_store_factory(TestDbFactory::default())
+                .with_block_cache(BlockCache::new())
+                .with_network(network)
+                .with_account_from_sapling_activation(zcash_primitives::block::BlockHash([0; 32])),
+        )
+        .build::<OrchardPoolTester>();
+        for _ in 0..3 {
+            let (_, _, _) =
+                state.add_a_single_note_checking_balance(Zatoshis::const_from_u64(EACH_NOTE_VALUE));
+        }
+        state.add_empty_blocks(9);
+        let recipient = sapling_only_recipient(&network);
+        let account_id = state.get_account().id();
+
+        assert!(zip219_target_height(state.wallet()) < nu8);
+        let (before, _) = propose_fixed_production_route(
+            state.wallet_mut(),
+            &network,
+            account_id,
+            &recipient,
+            SEND_VALUE,
+            None,
+            "zip219-test-network",
+        )
+        .expect("before NU8 an Orchard-funded Sapling payment is still proposed");
+        assert!(before.steps().head.output_in_pool(PoolType::SAPLING));
+        assert!(before.steps().head.input_in_pool(PoolType::ORCHARD));
+
+        while zip219_target_height(state.wallet()) < nu8 {
+            state.add_empty_blocks(1);
+        }
+        let fixed = propose_fixed_production_route(
+            state.wallet_mut(),
+            &network,
+            account_id,
+            &recipient,
+            SEND_VALUE,
+            None,
+            "zip219-test-network",
+        )
+        .err()
+        .expect("from NU8 an Orchard-funded Sapling payment must be refused");
+        assert!(
+            matches!(&fixed, Error::SendError(message) if message == ZIP219_SAPLING_RECIPIENT_ERROR),
+            "unexpected fixed-send error: {fixed}",
+        );
+
+        // The send-all route shares the guard; an amount the notes cover with
+        // any fee keeps this about ZIP 219 rather than fee convergence.
+        let send_all = propose_send_all_production_route(
+            state.wallet_mut(),
+            &network,
+            account_id,
+            &recipient,
+            SEND_VALUE,
+            None,
+            "zip219-test-network",
+        )
+        .err()
+        .expect("from NU8 an Orchard-funded Sapling send-all must be refused");
+        assert!(
+            matches!(&send_all, SendAllRouteError::Other(Error::SendError(message)) if message == ZIP219_SAPLING_RECIPIENT_ERROR),
+            "send-all must surface the ZIP 219 error",
+        );
+    }
+
+    /// ZIP 219 still lets Sapling funds pay a Sapling address after NU8: no new
+    /// value enters the pool, so the wallet must not over-reject.
+    #[test]
+    fn zip219_allows_sapling_funded_sapling_payment_after_nu8() {
+        use zcash_client_backend::data_api::Account as _;
+        use zcash_client_backend::data_api::testing::sapling::SaplingPoolTester;
+        use zcash_protocol::consensus::{NetworkUpgrade, Parameters as _};
+
+        let network = zip219_network();
+        let nu8 = network.activation_height(NetworkUpgrade::Nu8).unwrap();
+        let mut state = TestDsl::from(
+            zcash_client_backend::data_api::testing::TestBuilder::new()
+                .with_data_store_factory(TestDbFactory::default())
+                .with_block_cache(BlockCache::new())
+                .with_network(network)
+                .with_account_from_sapling_activation(zcash_primitives::block::BlockHash([0; 32])),
+        )
+        .build::<SaplingPoolTester>();
+        let (_, _, _) = state.add_a_single_note_checking_balance(Zatoshis::const_from_u64(60_000));
+        while zip219_target_height(state.wallet()) < nu8 + 1 {
+            state.add_empty_blocks(1);
+        }
+        let account_id = state.get_account().id();
+        let (sapling_proposal, sapling_review) = propose_fixed_production_route(
+            state.wallet_mut(),
+            &network,
+            account_id,
+            &sapling_only_recipient(&network),
+            10_000,
+            None,
+            "zip219-test-network",
+        )
+        .expect("a Sapling-funded Sapling payment satisfies ZIP 219");
+        let step = &sapling_proposal.steps().head;
+        assert!(step.output_in_pool(PoolType::SAPLING));
+        assert!(step.input_in_pool(PoolType::SAPLING));
+        assert!(!step.input_in_pool(PoolType::ORCHARD));
+        assert!(!step.input_in_pool(PoolType::IRONWOOD));
+        assert_eq!(sapling_review.payments[0].amount, 10_000);
+    }
+
     #[test]
     fn review_digest_binds_every_ordered_review_field() {
         let original = review();
@@ -3508,7 +3712,7 @@ mod tests {
         let unknown_only = UnifiedAddress::try_from_items(
             Revision::R0,
             vec![Uitem::Data(Receiver::Unknown {
-                typecode: 0x04,
+                typecode: 0x05,
                 data: vec![0x42; 32],
             })],
         )
@@ -3537,7 +3741,7 @@ mod tests {
             vec![
                 Uitem::Data(Receiver::P2pkh([0x24; 20])),
                 Uitem::Data(Receiver::Unknown {
-                    typecode: 0x04,
+                    typecode: 0x05,
                     data: vec![0x42; 32],
                 }),
             ],

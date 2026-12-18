@@ -522,7 +522,11 @@ test("successful logout forces a new document and fences pre-logout auth checks"
   assert.doesNotMatch(authStoreSource, /\bgoto\(|invalidateAll\(/);
   assert.match(
     authStoreSource,
-    /const checkGeneration = authGeneration;[\s\S]*?if \(checkGeneration !== authGeneration\) \{[\s\S]*?return fresh \? false : currentState\.isAuthenticated;/,
+    /const answer = \(ordinary: boolean\) => \(\{\s*result: fresh \? false : ordinary,/,
+  );
+  assert.match(
+    authStoreSource,
+    /const checkGeneration = authGeneration;[\s\S]*?if \(checkGeneration !== authGeneration\) \{[\s\S]*?return answer\(currentState\.isAuthenticated\);/,
   );
   // Ordinary checks preserve the last known auth state when a stale response
   // loses the generation race; only an explicitly fresh reconciliation must

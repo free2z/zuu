@@ -102,6 +102,9 @@ class Client(object):
             self.dummy = False
 
     def verify_hydration(self):
+        # Credit admission only: the read-only audit. Recovery is advanced
+        # once per cycle by the `zcashrpc.wallet_hydration` preflight and is
+        # never restarted from here (see wallet_hydration.advance_recovery).
         from zcashrpc.wallet_hydration import verify_wallet
         return verify_wallet(self.db_path)
 
