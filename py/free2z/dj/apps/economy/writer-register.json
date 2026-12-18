@@ -141,6 +141,13 @@
       "disposition": "financial model identified; per-path review required"
     },
     {
+      "model": "dyte.SweepCursor",
+      "table": "dyte_sweepcursor",
+      "source": "py/free2z/dj/apps/dyte/models.py",
+      "review_scope": "financial writer inventory",
+      "disposition": "financial model identified; per-path review required"
+    },
+    {
       "model": "dyte.WebhookDelivery",
       "table": "dyte_webhookdelivery",
       "source": "py/free2z/dj/apps/dyte/models.py",

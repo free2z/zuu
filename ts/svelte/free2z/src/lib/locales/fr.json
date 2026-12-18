@@ -2373,7 +2373,11 @@
       "choose": "Choisir un écran partagé",
       "you": "Vous",
       "subscribeError": "Un écran est partagé, mais cet appareil n’a pas pu recevoir sa vidéo.",
-      "unsubscribeError": "Un partage d’écran a pris fin, mais son abonnement vidéo n’a pas pu être fermé."
+      "unsubscribeError": "Un partage d’écran a pris fin, mais son abonnement vidéo n’a pas pu être fermé.",
+      "overflow": "{visible} écrans partagés affichés sur {total}. Choisissez un nom pour changer d’écran.",
+      "unsupported": "Ce navigateur ne peut pas partager l’écran. Vous pouvez toujours regarder les écrans partagés ici.",
+      "limitReached": "Cette salle autorise {max} écrans partagés à la fois, et tous sont utilisés. Vous pourrez partager quand quelqu’un arrêtera.",
+      "dismiss": "Fermer"
     },
     "backToProfile": "Retour au profil",
     "isLive": "{name} est en direct",

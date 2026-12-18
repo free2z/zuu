@@ -278,8 +278,8 @@ const HOLDS = [
     /// nothing re-read, found by the same rule that found `rand`'s.
     evidence: [
       { kind: "copies", path: ZUULI_LOCK, versions: ["0.10.9", "0.11.0"], sectionClaim: true },
-      { kind: "consumers", path: ZUULI_LOCK, on: "0.10", count: 13, sectionClaim: true },
-      { kind: "consumers", path: ZUULI_LOCK, on: "0.11", count: 7, sectionClaim: true },
+      { kind: "consumers", path: ZUULI_LOCK, on: "0.10", count: 11, sectionClaim: true },
+      { kind: "consumers", path: ZUULI_LOCK, on: "0.11", count: 9, sectionClaim: true },
       { kind: "edge", path: ZUULI_LOCK, from: { name: "f2z-msg-identity" }, on: "0.10" },
       { kind: "edge", path: ZUULI_LOCK, from: { name: "zcash_primitives" }, on: "0.10" },
     ],
@@ -385,9 +385,9 @@ const HOLDS = [
     source: {
       kind: "lockfile",
       path: ZUULI_LOCK,
-      forcedBy: { name: "tauri", version: "2.12.5" },
+      forcedBy: { name: "tauri", version: "2.13.1" },
     },
-    registerToken: "tauri 2.12.5",
+    registerToken: "tauri 2.13.1",
     /// The row says bumping ours to 0.4 would not retire tauri's copy, because
     /// the graph already carries all three lines. That is the fact that makes
     /// the hold about alignment rather than duplication.
@@ -1544,7 +1544,7 @@ function runSelfTest() {
       // A tauri bump does not mean the hold is wrong — it means nobody has
       // re-read tauri's requirement since. Going red is the point.
       "the lockfile-verified hold's forcing crate moves off the version that was read",
-      editSource(ZUULI_LOCK, 'name = "tauri"\nversion = "2.12.5"', 'name = "tauri"\nversion = "2.12.0"'),
+      editSource(ZUULI_LOCK, 'name = "tauri"\nversion = "2.13.1"', 'name = "tauri"\nversion = "2.12.0"'),
       "resolves tauri to 2.12.0",
     ],
     [
@@ -1598,11 +1598,11 @@ function runSelfTest() {
       "no longer resolves zip321 at all",
     ],
     [
-      // The `sha2` correction says 14 packages share 0.10 and 6 are on 0.11.
+      // The `sha2` correction says 11 packages share 0.10 and 9 are on 0.11.
       // Counts are the most quietly-rotting kind of claim there is.
       "a consumer count the register states drifts",
       editSource(ZUULI_LOCK, ' "sha2 0.10.9",\n "zeroize",\n]', ' "zeroize",\n]'),
-      "package(s) resolve sha2 on 0.10 in wallet/zuuli/src-tauri/Cargo.lock, it is now 12",
+      "package(s) resolve sha2 on 0.10 in wallet/zuuli/src-tauri/Cargo.lock, it is now 10",
     ],
     [
       // Without `from.version`, an edge claim about a crate the graph carries
@@ -1676,8 +1676,8 @@ function runSelfTest() {
     ],
     [
       "the lockfile-verified row stops naming the version whose requirement was read",
-      withRegister(baseline.register.replaceAll("tauri 2.12.5", "tauri")),
-      "the `getrandom` row does not name `tauri 2.12.5`",
+      withRegister(baseline.register.replaceAll("tauri 2.13.1", "tauri")),
+      "the `getrandom` row does not name `tauri 2.13.1`",
     ],
     [
       // THE EXACT SHAPE OF THE `rand` BUG. The lock is right, the check reads
@@ -1699,8 +1699,8 @@ function runSelfTest() {
       // The `sha2` correction's numbers live in a paragraph, not a cell, and a
       // paragraph rots exactly as quietly.
       "section 3's prose drifts from a measurement the check re-reads",
-      withRegister(baseline.register.replace("13 packages resolve", "Most packages resolve")),
-      'section 3 explains the `sha2` hold with a measurement this check re-reads, but no longer says "13 packages"',
+      withRegister(baseline.register.replaceAll("11 packages", "Most packages")),
+      'section 3 explains the `sha2` hold with a measurement this check re-reads, but no longer says "11 packages"',
     ],
     [
       "the register drops the openmls_memory_storage cross-reference",

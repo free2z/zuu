@@ -1635,6 +1635,20 @@ SPECTACULAR_SETTINGS = {
     # Pinning the old names keeps the published names stable; new enums
     # namespace themselves as they should.
     'ENUM_NAME_OVERRIDES': {
+        # dj.apps.economy.activity (#1300): pinned so these new fields neither
+        # take generic names nor rename existing Currency/Direction/Kind enums.
+        'CreditActivityKindEnum': ('purchase', 'sharing', 'membership', 'usage', 'grant', 'refund', 'reversal', 'adjustment', 'other'),
+        'CreditActivityActionEnum': ('ai', 'livestream', 'translation', 'comment', 'page', 'message', 'donation', 'subscription', 'other'),
+        'CreditActivityDirectionEnum': ('in', 'out'),
+        'CreditActivityRailEnum': ('apple', 'card', 'google', 'zcash'),
+        'CreditActivityIssuanceStatusEnum': ('credited', 'unavailable'),
+        'CreditActivityCurrencyEnum': ('USD', 'ZEC'),
+        'CreditActivityAmountUnitEnum': ('cent', 'zatoshi'),
+        'CreditActivityUnitEnum': ('m2Z',),
+        # Existing client names that the activity fields above would otherwise rename.
+        'CurrencyEnum': ('USD',),
+        'DirectionEnum': ('ltr', 'rtl'),
+        'KindEnum': ('creators', 'zpages', 'tags'),
         # Keep the existing publication client enum stable when account exports reuse it.
         'PublicationExportJobStatusEnum': (('queued', 'Queued'), ('running', 'Running'), ('ready', 'Ready'), ('failed', 'Failed'), ('expired', 'Expired')),
         'AccessEnum': ['private', 'members', 'public'],
@@ -3130,6 +3144,36 @@ F2ZP2P_COMMENT_CREATED_AUTHOR_HOURLY_CAP = _int_env(
     "F2ZP2P_COMMENT_CREATED_AUTHOR_HOURLY_CAP",
     F2ZP2P_AUTHOR_HOURLY_CAP, minimum=0,
 )
+# Original AI art (issue #1289): one scheduled post per slot carrying a
+# generated image, themed on a recent public zPage whose own announcement
+# was posted with model-reviewed copy, else on a Free2Z/Zcash motif. Recorded
+# by the announcement sweep (F2ZP2P_SWEEP_CRON) for the CURRENT slot only --
+# a missed slot is never backfilled. OFF by default: nothing is recorded,
+# anywhere, until this is set. Slots start every INTERVAL_HOURS hours,
+# shifted by OFFSET_HOURS from 00:00 UTC (default: daily at 15:00 UTC).
+F2ZP2P_AI_ART_ENABLED = _boolean_env("F2ZP2P_AI_ART_ENABLED", False)
+F2ZP2P_AI_ART_HOURLY_CAP = _int_env(
+    "F2ZP2P_AI_ART_HOURLY_CAP", 1, minimum=0,
+)
+# 2, not 1: the kind caps are ROLLING windows, and slot N+1 opens exactly
+# 24h after slot N, so a daily cap of 1 would suppress every other daily slot.
+F2ZP2P_AI_ART_DAILY_CAP = _int_env("F2ZP2P_AI_ART_DAILY_CAP", 2, minimum=0)
+F2ZP2P_AI_ART_AUTHOR_HOURLY_CAP = _int_env(
+    "F2ZP2P_AI_ART_AUTHOR_HOURLY_CAP", 1, minimum=0,
+)
+F2ZP2P_AI_ART_INTERVAL_HOURS = _int_env(
+    "F2ZP2P_AI_ART_INTERVAL_HOURS", 24, minimum=1,
+)
+F2ZP2P_AI_ART_OFFSET_HOURS = _int_env(
+    "F2ZP2P_AI_ART_OFFSET_HOURS", 15, minimum=0,
+)
+# How far back a zPage's own (posted) announcement may be to theme a piece.
+F2ZP2P_AI_ART_SOURCE_DAYS = _int_env(
+    "F2ZP2P_AI_ART_SOURCE_DAYS", 7, minimum=1,
+)
+# Whether an art post carries a link (the themed zPage, else the home page).
+# Off by default: the image is the point, and a plain post costs ~13x less.
+F2ZP2P_AI_ART_LINKS = _boolean_env("F2ZP2P_AI_ART_LINKS", False)
 # Whether COMMENT announcements carry the free2z.cash link. zPage
 # announcements always do (the link is the point). Without it a comment post
 # costs $0.015 instead of $0.20 -- an owner cost/traffic decision.

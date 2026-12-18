@@ -35,7 +35,7 @@ fn policy_window(android: bool) -> WebviewWindow<MockRuntime> {
             tauri_plugin_http::init(),
             android,
         ))
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("the free2z app builds from its own tauri.conf.json");
     // "main" is the label both capability files scope themselves to.
     WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -61,6 +61,27 @@ fn fetch_request(
     method: &str,
     redirects: Option<usize>,
 ) -> Result<(), String> {
+    // tauri-plugin-http >= 2.9 (the guest JS of the same version) sends the
+    // options as percent-encoded JSON in the `client-config` header and the
+    // request payload as the raw body.
+    raw_fetch(
+        window,
+        InvokeBody::Raw(Vec::new()),
+        client_config_header(serde_json::json!({
+            "method": method,
+            "url": url,
+            "headers": [["accept", "application/json"]],
+            "maxRedirections": redirects,
+        })),
+    )
+}
+
+/// `plugin:http|fetch` with exactly the body and headers given.
+fn raw_fetch(
+    window: &WebviewWindow<MockRuntime>,
+    body: InvokeBody,
+    headers: tauri::http::HeaderMap,
+) -> Result<(), String> {
     let request = InvokeRequest {
         cmd: "plugin:http|fetch".into(),
         callback: CallbackFn(0),
@@ -71,16 +92,8 @@ fn fetch_request(
         // top-level (local) URL for a subframe's IPC. So the reach of this
         // command has to be decided by URL scope, not by caller.
         url: WEBVIEW_ORIGIN.parse().unwrap(),
-        body: InvokeBody::Json(serde_json::json!({
-            "clientConfig": {
-                "method": method,
-                "url": url,
-                "headers": [["accept", "application/json"]],
-                "data": null,
-                "maxRedirections": redirects,
-            }
-        })),
-        headers: Default::default(),
+        body,
+        headers,
         invoke_key: INVOKE_KEY.to_string(),
     };
     tauri::test::get_ipc_response(window, request)
@@ -297,6 +310,73 @@ fn android_direct_ipc_writes_and_redirect_bypasses_are_refused() {
     );
 }
 
+/// The Android bridge judges only the `client-config` header, which is all
+/// tauri-plugin-http 2.10 executes. A request it cannot read is refused by the
+/// bridge itself (the purchase notice), not left to the plugin's own error.
+#[test]
+fn android_fetch_without_a_readable_client_config_header_is_refused() {
+    let window = policy_window(true);
+    let notice = free2z_lib::purchase_policy::ANDROID_NOTICE;
+    let safe = serde_json::json!({
+        "method": "GET",
+        "url": "https://free2z.cash/api/articles/",
+        "headers": [],
+        "maxRedirections": 0,
+    });
+    let blocked = serde_json::json!({
+        "method": "POST",
+        "url": "https://free2z.cash/api/stripe/create-checkout-session/",
+        "headers": [],
+        "maxRedirections": 0,
+    });
+    let unparseable = || {
+        let mut headers = tauri::http::HeaderMap::new();
+        headers.insert("client-config", "%7Bnot-json".parse().unwrap());
+        headers
+    };
+    let cases = [
+        // No header at all.
+        (
+            "missing header",
+            InvokeBody::Raw(Vec::new()),
+            Default::default(),
+        ),
+        // The pre-2.9 contract: options in the JSON body, no header.
+        (
+            "legacy body.clientConfig",
+            InvokeBody::Json(serde_json::json!({ "clientConfig": safe, "data": null })),
+            Default::default(),
+        ),
+        (
+            "unparseable header",
+            InvokeBody::Raw(Vec::new()),
+            unparseable(),
+        ),
+        // A safe-looking legacy body cannot launder a blocked header.
+        (
+            "blocked header behind a safe legacy body",
+            InvokeBody::Json(serde_json::json!({ "clientConfig": safe })),
+            client_config_header(blocked),
+        ),
+    ];
+    for (case, body, headers) in cases {
+        let result = raw_fetch(&window, body, headers);
+        assert!(
+            result.as_ref().is_err_and(|e| e.contains(notice)),
+            "{case}: expected the Android purchase notice, got {result:?}"
+        );
+    }
+    // Positive control: the same safe request in the header form is admitted.
+    assert_eq!(
+        raw_fetch(
+            &window,
+            InvokeBody::Raw(Vec::new()),
+            client_config_header(safe)
+        ),
+        Ok(())
+    );
+}
+
 #[test]
 fn android_direct_opener_cannot_launch_checkout_or_web_billing() {
     let app = mock_builder()
@@ -304,7 +384,7 @@ fn android_direct_opener_cannot_launch_checkout_or_web_billing() {
             tauri_plugin_opener::init(),
             true,
         ))
-        .build(tauri::generate_context!())
+        .build(app_context())
         .unwrap();
     let window = WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
@@ -359,4 +439,27 @@ fn android_remote_webview_navigation_cannot_replace_the_purchase_policy() {
         assert!(!plugin.on_navigation(&webview, &url.parse().unwrap()));
     }
     assert!(plugin.on_navigation(&webview, &WEBVIEW_ORIGIN.parse().unwrap()));
+}
+
+/// One `generate_context!()` expansion per test binary: on macOS each
+/// expansion embeds an Info.plist under a fixed linker symbol.
+fn app_context() -> tauri::Context<MockRuntime> {
+    tauri::generate_context!()
+}
+
+/// What `@tauri-apps/plugin-http`'s `fetch` sends:
+/// `{ "client-config": encodeURIComponent(JSON.stringify(config)) }`.
+fn client_config_header(config: serde_json::Value) -> tauri::http::HeaderMap {
+    let json = config.to_string();
+    let mut encoded = String::with_capacity(json.len() * 3);
+    for byte in json.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    let mut headers = tauri::http::HeaderMap::new();
+    headers.insert("client-config", encoded.parse().unwrap());
+    headers
 }

@@ -31,7 +31,9 @@
 // ## The protection rule
 //
 // A cache key whose family contains `rust_clippy`, `rust_app`,
-// `rust_native_clippy`, or `rust_native_tests` backs a REQUIRED gate job. The
+// `rust_native_clippy`, `rust_native_tests`, or `setup-java-Linux-x64-gradle`
+// backs a REQUIRED gate job (the last is the Gradle user home that the
+// required `SDK / mobile (android)` job restores). The
 // single most-recently-accessed entry in each such family is never a deletion
 // candidate, full stop — even if every other entry in the repository has
 // already been deleted and the total is still over threshold. Deletion always
@@ -73,6 +75,13 @@ export const PROTECTED_SUBSTRINGS = [
   "rust_app",
   "rust_native_clippy",
   "rust_native_tests",
+  // setup-java's Gradle dependency cache and wrapper (two families; this
+  // substring matches both). Written on main by the packaging smoke and
+  // restored read-only by the required `SDK / mobile (android)` job. Without
+  // it every Android/Gradle job resolves cold from Maven Central, which
+  // throttles shared runner IPs with HTTP 429. The daily sweep used to evict
+  // the ~0.9 GB pair within an hour of main saving it.
+  "setup-java-Linux-x64-gradle",
 ];
 
 /// A trailing run of one or more hyphen-joined pure-hex segments, 6-64 hex

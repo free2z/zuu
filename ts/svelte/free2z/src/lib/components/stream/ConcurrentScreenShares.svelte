@@ -4,12 +4,18 @@
   import { t } from "$lib/i18n";
   import {
     collectScreenShares,
-    diffScreenShareSubscriptions,
-    limitScreenShares,
+    deviceCanScreenShare,
+    pickVisibleScreenShares,
+    screenShareNotices,
+    type ScreenShareItem,
+    type ScreenShareNotice,
   } from "$lib/utils/concurrent-screen-shares";
 
   export let meeting: RealtimeKitClient;
-  let shares = [] as ReturnType<typeof collectScreenShares>;
+  let allShares = [] as ScreenShareItem[];
+  let shares = [] as ScreenShareItem[];
+  let notices = [] as ScreenShareNotice[];
+  let unsupportedDismissed = false;
   let selectedId = "";
   let error = "";
   let revision = 0;
@@ -36,17 +42,67 @@
     ];
   }
 
+  function selfCanShare() {
+    // Preset permission, as RealtimeKit's own toggle reads it.
+    return meeting.self?.permissions?.canProduceScreenshare === "ALLOWED";
+  }
+
+  function presetMaxShares() {
+    const max = Number(meeting.self?.config?.maxScreenShareCount);
+    return Number.isFinite(max) ? max : -1;
+  }
+
+  function select(id: string) {
+    selectedId = id;
+    refresh();
+  }
+
+  function label(share: ScreenShareItem) {
+    return share.id === meeting.self?.id
+      ? t("live.screenShares.you", "You")
+      : share.label;
+  }
+
+  function noticeText(notice: ScreenShareNotice) {
+    switch (notice.kind) {
+      case "overflow":
+        return t(
+          "live.screenShares.overflow",
+          "Showing {visible} of {total} shared screens. Choose a name to switch screens.",
+          { visible: notice.visible, total: notice.total },
+        );
+      case "unsupported":
+        return t(
+          "live.screenShares.unsupported",
+          "This browser cannot share a screen. You can still watch shared screens here.",
+        );
+      case "limitReached":
+        return t(
+          "live.screenShares.limitReached",
+          "This room allows {max} shared screens at once, and all are in use. You can share when someone stops.",
+          { max: notice.max },
+        );
+    }
+  }
+
   function refresh() {
     if (disposed) return;
     revision += 1;
-    const all = limitScreenShares(
-      collectScreenShares(participants()),
-      MAX_SHARES,
-    );
-    shares = all;
+    const all = collectScreenShares(participants());
     if (!all.some((share) => share.id === selectedId))
       selectedId = all[0]?.id ?? "";
-    const remoteIds = all
+    const visible = pickVisibleScreenShares(all, selectedId, MAX_SHARES);
+    allShares = all;
+    shares = visible;
+    notices = screenShareNotices({
+      total: all.length,
+      visible: visible.length,
+      canShare: selfCanShare(),
+      deviceCanShare: deviceCanScreenShare(),
+      selfSharing: Boolean(meeting.self?.screenShareEnabled),
+      maxShares: presetMaxShares(),
+    });
+    const remoteIds = visible
       .map((share) => share.id)
       .filter((id) => id !== meeting.self.id);
     const desired = new Set(remoteIds);
@@ -117,6 +173,9 @@
     joined.on("participantLeft", refresh);
     joined.on("participantsCleared", refresh);
     meeting.self?.on?.("screenShareUpdate", refresh);
+    // Preset permissions and stage access can change mid-room.
+    meeting.self?.permissions?.on?.("permissionsUpdate", refresh);
+    meeting.stage?.on?.("stageStatusUpdate", refresh);
     // Individual remote peers emit screenShareUpdate; joined is an aggregate
     // map that does not rebroadcast this event. Keep every peer listener exact.
     const peerListeners = new Map<
@@ -157,6 +216,8 @@
       joined.off("participantsUpdate", update);
       joined.off("participantLeft", update);
       meeting.self?.off?.("screenShareUpdate", refresh);
+      meeting.self?.permissions?.off?.("permissionsUpdate", refresh);
+      meeting.stage?.off?.("stageStatusUpdate", refresh);
       for (const { peer, fn } of peerListeners.values())
         peer.off("screenShareUpdate", fn as never);
       peerListeners.clear();
@@ -176,6 +237,24 @@
   });
 </script>
 
+{#each notices.filter((notice) => notice.kind !== "overflow" && !(notice.kind === "unsupported" && unsupportedDismissed)) as notice (notice.kind)}
+  <p
+    class="flex items-center gap-2 px-2 py-1 text-sm text-amber-200"
+    role="note"
+    data-testid="screen-share-notice-{notice.kind}"
+  >
+    <span>{noticeText(notice)}</span>
+    {#if notice.kind === "unsupported"}
+      <button
+        type="button"
+        class="cursor-pointer rounded px-2 py-1 underline focus-visible:outline focus-visible:outline-2"
+        onclick={() => (unsupportedDismissed = true)}
+      >
+        {t("live.screenShares.dismiss", "Dismiss")}
+      </button>
+    {/if}
+  </p>
+{/each}
 {#if shares.length}
   <section
     class="flex max-h-72 min-h-0 flex-col gap-2 overflow-auto"
@@ -186,24 +265,24 @@
       class="flex flex-wrap gap-2"
       aria-label={t("live.screenShares.choose", "Choose a shared screen")}
     >
-      {#each shares as share (share.id)}
+      {#each allShares as share (share.id)}
         <button
           type="button"
           aria-pressed={selectedId === share.id}
           class="cursor-pointer rounded px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2"
-          onclick={() => (selectedId = share.id)}
+          onclick={() => select(share.id)}
         >
-          {share.id === meeting.self.id
-            ? t("live.screenShares.you", "You")
-            : share.label}
+          {label(share)}
         </button>
       {/each}
     </div>
+    {#each notices.filter((notice) => notice.kind === "overflow") as notice (notice.kind)}
+      <p class="text-sm text-gray-300" data-testid="screen-share-overflow">
+        {noticeText(notice)}
+      </p>
+    {/each}
     {#if error}<p role="status" class="text-sm text-amber-200">
-        {t(
-          "live.screenShares.subscribeError",
-          "A shared screen is available, but this device could not subscribe to its video.",
-        )}
+        {error}
       </p>{/if}
     <div
       class="grid min-h-0 grid-cols-1 gap-2 md:grid-cols-2"
