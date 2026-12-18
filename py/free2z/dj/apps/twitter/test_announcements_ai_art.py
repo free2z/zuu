@@ -17,10 +17,19 @@ from procrastinate.contrib.django.models import ProcrastinateJob
 from dj.apps.g12f.models import zPage
 from dj.apps.twitter import announcement_content as content
 from dj.apps.twitter import announcements
+from dj.apps.twitter import test_announcements as _announcement_tests
 from dj.apps.twitter.models import Announcement
-from dj.apps.twitter.test_announcements import (  # noqa: F401 -- fixtures
-    ORIGIN, _page, fake_x, live, providers, synchronous_deadline,
-)
+
+# Assigned, not imported. Importing these fixture names leaves an unused
+# import that the parameters requesting them redefine (ruff F811). The
+# assignment keeps the fixture objects in this module, so pytest still
+# injects them.
+ORIGIN = _announcement_tests.ORIGIN
+_page = _announcement_tests._page
+live = _announcement_tests.live
+fake_x = _announcement_tests.fake_x
+providers = _announcement_tests.providers
+synchronous_deadline = _announcement_tests.synchronous_deadline
 
 #A fixed instant inside a slot, so the tests never straddle a boundary.
 NOW = datetime(2026, 12, 14, 16, 30, tzinfo=dt_timezone.utc)
