@@ -232,12 +232,34 @@ def _sweep():
     return async_to_sync(reclaim.reclaim_stalled_jobs)()
 
 
+def _retire_foreign_doing_jobs(job_id: int) -> None:
+    """The sweep reclaims every stalled ``doing`` row, not only this probe.
+
+    ``transaction=True`` tests earlier in the same database commit their
+    procrastinate rows. A leftover billing job then shares the sweep summary
+    with the probe, and ``reclaimed_ids == [job_id]`` fails for a row this
+    test did not create. Retire those rows before the probe's sweep.
+    """
+    with connection.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE procrastinate_jobs
+               SET status = 'succeeded'
+             WHERE id <> %s
+               AND status = 'doing'
+            """,
+            [job_id],
+        )
+
+
 def _wait_for_reclaim(job_id: int, caplog) -> dict:
     """
     Poll the sweep until it requeues `job_id`, returning that sweep's
     summary. Every sweep is real; the loop exists only because the row's
     age has to cross the threshold on the database's clock.
     """
+    _retire_foreign_doing_jobs(job_id)
+
     def _reclaimed():
         summary = _sweep()
         if job_id in summary['reclaimed_ids']:
@@ -326,6 +348,30 @@ def _assert_completed_by(job_id: int, worker: Worker, marker: Path) -> None:
 # ---------------------------------------------------------------------------
 # guards on the probe itself
 # ---------------------------------------------------------------------------
+
+def test_a_foreign_doing_job_is_retired_before_the_probe_sweep():
+    """A stalled billing row from an earlier test must not share this sweep.
+
+    CI saw ``reclaimed_ids == [808, 827]`` where 808 was
+    ``g12f.renew_subscription`` and 827 was the probe. The sweep is global,
+    so the probe contract retires foreign ``doing`` rows first.
+    """
+    from dj.apps.g12f.tasks import renew_subscription
+
+    foreign = renew_subscription.defer(subscription_id=1)
+    probe = chaos_probe.defer(mode='noop', marker='')
+    with connection.cursor() as cur:
+        cur.execute(
+            "UPDATE procrastinate_jobs SET status='doing' WHERE id=%s",
+            [foreign],
+        )
+    assert _status(foreign) == 'doing'
+
+    _retire_foreign_doing_jobs(probe)
+
+    assert _status(foreign) == 'succeeded'
+    assert _status(probe) == 'todo'
+
 
 def test_the_probe_refuses_to_run_unarmed(monkeypatch):
     """
