@@ -592,7 +592,7 @@ const REQUIRED_CRYPTO_PROBE_INPUTS = new Map([
   ],
   [
     "wallet/zuuli/crypto-target-spike/Cargo.lock",
-    "86b08fb430ec521fcc4e8d0ad33f83e002dcc67c4efeba16d276f2fcea7872f3",
+    "3c9b189ee5fce254c239c751ae8f494fa11987080f21c213baa4e6ee863cb550",
   ],
   [
     "wallet/zuuli/crypto-target-spike/src/lib.rs",
