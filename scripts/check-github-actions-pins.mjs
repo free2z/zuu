@@ -89,6 +89,28 @@ const RUST_ROOT_CONTRACTS = [
           "wallet/zuuli/src-tauri/unknown-input.bin",
           "z/openmls/openmls",
           "rs/crates/f2z-diagnostics/src/lib.rs",
+          // Everything a macOS/Windows/iOS job builds from or executes must
+          // keep selecting it; the #1785 CI-policy carve-out may not reach any
+          // of these. The workflow itself, its cache action, the toolchain
+          // pins, the submodules, and each script a Rust job runs.
+          ".github/workflows/zuuli.yml",
+          ".github/actions/zuuli-rust-cache/action.yml",
+          "rust-toolchain.toml",
+          "wallet/rust-toolchain.toml",
+          "rs/rust-toolchain.toml",
+          ".gitmodules",
+          "z/zcash/librustzcash",
+          "scripts/check-rust-toolchain.sh",
+          "scripts/check-rust-clippy.sh",
+          "scripts/check-rust-fmt.sh",
+          "scripts/check-rust-deny.sh",
+          "scripts/check-f2z-sdk-mobile.py",
+          "scripts/check-tauri-plugin-permissions.mjs",
+          "scripts/check-librustzcash-compat.mjs",
+          "scripts/check-zuuli-android-gate.mjs",
+          ".github/scripts/RemoveDistrustedRoots.java",
+          "wallet/zuuli/src-tauri/gen/apple/project.yml",
+          "wallet/plugins/tauri-plugin-notify/tests/check-mobile.py",
         ],
       },
       {
@@ -217,6 +239,51 @@ const RUST_ROOT_CONTRACTS = [
         "wallet/free2z/src-tauri/src/http.test.ts",
         { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
       ],
+      // #1785: CI-policy inputs no Rust or native job reads. Each still runs
+      // the frontend suites (zuuli/surfaces) but skips every macOS, Windows and
+      // iOS job; their own checkers run unconditionally in `changes`/`gate`.
+      ...["scripts/check-ci-trust.mjs", "scripts/ci-trust-bootstrap.mjs",
+        "scripts/check-github-actions-pins.mjs",
+        "scripts/check-zuuli-store-capture-image.mjs",
+        ".github/containers/zuuli-store-capture/Dockerfile",
+        "docs/zuuli/build/ZUULI-LINUX-BUILD-IMAGE.md",
+        "docs/zuuli/build/ZUULI-STORE-CAPTURE-IMAGE.md",
+        ".github/workflows/e2e2z-release.yml", ".github/workflows/free2z-release.yml",
+        ".github/workflows/zuuli-store-capture-image.yml",
+        ".github/workflows/zuuli-packaging.yml", ".github/workflows/zuuli-release.yml",
+        ".github/workflows/zuuli-store-audit.yml", ".github/workflows/zuuli-store-publish.yml",
+        ".github/workflows/zuuli-testflight-bootstrap.yml",
+        ".github/workflows/zuuli-testflight-recovery.yml",
+        ".github/workflows/cache-cleanup.yml"].map((file) => [file,
+        { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" }]),
+      // The carve-out is per-file: a policy file beside any real platform
+      // input still selects the whole native matrix.
+      [
+        "scripts/check-ci-trust.mjs\0wallet/zuuli/src-tauri/src/lib.rs",
+        { zuuli: "true", rust: "true", zuuallet_schema: "true", surfaces: "true" },
+      ],
+      [
+        "scripts/check-github-actions-pins.mjs\0scripts/check-rust-clippy.sh",
+        { zuuli: "true", rust: "true", zuuallet_schema: "true", surfaces: "true" },
+      ],
+      [
+        ".github/workflows/zuuli-release.yml\0wallet/zuuli/src-tauri/tauri.conf.json",
+        { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
+      ],
+      [
+        ".github/workflows/zuuli-release.yml\0.github/workflows/zuuli.yml",
+        { zuuli: "true", rust: "true", zuuallet_schema: "true", surfaces: "true" },
+      ],
+      // Exact paths, not prefixes: a sibling of an excused name selects nothing,
+      // and the policy checkers the carve-out deliberately omits still select.
+      [
+        "scripts/check-ci-trust.mjs.orig",
+        { zuuli: "false", rust: "false", zuuallet_schema: "false", surfaces: "false" },
+      ],
+      [
+        "scripts/check-zuuli-android-gate.mjs",
+        { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
+      ],
       // A test *and* a source file in one commit still selects the full gate:
       // the guard is per-file, so the source file decides.
       [
@@ -339,6 +406,35 @@ const RUST_ROOT_CONTRACTS = [
     ],
   },
 ];
+// Every Cargo workspace scripts/check-rust-clippy.sh --root wallet discovers.
+// Both wallet clippy jobs lint all of them into one shared CARGO_TARGET_DIR and
+// must list every one in their rust-cache `workspaces`, so each manifest and
+// lockfile reaches the cache key and each workspace's registry crates survive
+// cleanup. walletClippyCacheCoverageFailures holds the list to the
+// tree, so a new workspace cannot silently land outside the cache plan.
+const CURRENT_WALLET_CLIPPY_WORKSPACES = [
+  "wallet/e2e2z/src-tauri",
+  "wallet/free2z/src-tauri",
+  "wallet/plugins/tauri-plugin-f2z",
+  "wallet/plugins/tauri-plugin-f2zmsg",
+  "wallet/plugins/tauri-plugin-notify",
+  "wallet/plugins/tauri-plugin-zcash",
+  "wallet/zuuallet/src-tauri",
+  "wallet/zuuli-transport",
+  "wallet/zuuli/crypto-target-spike",
+  "wallet/zuuli/src-tauri",
+  "wallet/zuuli/wasm-spike",
+];
+// The shared target is cached as a plain directory (rust-cache's per-workspace
+// target cleanup would strip every other workspace's dependencies from it),
+// and only trusted main publishes: PR runs restore main's entry and never
+// spend the repository's cache budget on per-PR copies.
+const WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES = [
+  '          cache-targets: "false"',
+  "          cache-directories: ${{ github.workspace }}/target",
+  "          save-if: ${{ github.ref == 'refs/heads/main' }}",
+];
+const WALLET_CLIPPY_CACHE_JOBS = ["rust_clippy", "rust_native_clippy"];
 const REQUIRED_NATIVE_CLIPPY_JOB_LINES = [
   "  rust_native_clippy:",
   "    name: Rust / native lints (${{ matrix.target_os }})",
@@ -354,6 +450,8 @@ const REQUIRED_NATIVE_CLIPPY_JOB_LINES = [
   "          - os: windows-latest",
   "            target_os: windows",
   "    runs-on: ${{ matrix.os }}",
+  "    env:",
+  "      CARGO_TARGET_DIR: ${{ github.workspace }}/target",
   "    steps:",
   ...bootstrapStep.trimEnd().split("\n"),
   `      - uses: ${GATE_CHECKOUT_REFERENCE} # v7.0.1`,
@@ -371,18 +469,25 @@ const REQUIRED_NATIVE_CLIPPY_JOB_LINES = [
   "          toolchain: ${{ steps.rust_toolchain.outputs.version }}",
   "          components: clippy",
   "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3",
+  "        id: clippy_cache",
   "        with:",
   "          workspaces: |",
-  "            wallet/plugins/tauri-plugin-zcash",
-  "            wallet/zuuli/src-tauri",
-  "            wallet/zuuallet/src-tauri",
-  "          key: zuuli-native-clippy-${{ matrix.target_os }}",
+  ...CURRENT_WALLET_CLIPPY_WORKSPACES.map((workspace) => `            ${workspace}`),
+  "          key: zuuli-native-clippy-shared-target-${{ matrix.target_os }}",
+  ...WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES,
   "      - name: Prove native target selection and -D warnings",
   "        shell: bash",
   '        run: scripts/check-rust-clippy.sh --self-test "${{ matrix.target_os }}"',
+  "      - name: Drop week-old artifacts before refreshing the main cache",
+  "        if: github.ref == 'refs/heads/main' && steps.clippy_cache.outputs.cache-hit != 'true'",
+  "        shell: bash",
+  "        run: scripts/check-rust-clippy.sh --prune-target",
   "      - name: Lint every Rust crate under wallet/ at -D warnings",
   "        shell: bash",
   "        run: scripts/check-rust-clippy.sh --root wallet",
+  "      - name: Report the shared clippy target footprint",
+  "        shell: bash",
+  '        run: scripts/check-rust-clippy.sh --report-target "${{ steps.clippy_cache.outputs.cache-hit }}"',
 ];
 // The macOS/Windows job that *executes* the shared plugin's test suite. Held to
 // its exact source for the same reason as the lint job beside it: this is the
@@ -789,6 +894,14 @@ const REQUIRED_JOB_ENVIRONMENTS = new Map([
     "zuuallet_schema",
     new Map([["CARGO_TARGET_DIR", "${{ github.workspace }}/target"]]),
   ],
+  [
+    "rust_clippy",
+    new Map([["CARGO_TARGET_DIR", "${{ github.workspace }}/target"]]),
+  ],
+  [
+    "rust_native_clippy",
+    new Map([["CARGO_TARGET_DIR", "${{ github.workspace }}/target"]]),
+  ],
 ]);
 const REQUIRED_JOB_DEFAULT_WORKING_DIRECTORIES = new Map([
   ["frontend", "wallet/zuuli"],
@@ -808,7 +921,7 @@ const REQUIRED_STEP_ENVIRONMENTS = new Map([
     new Map([
       [
         "BASE_SHA",
-        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
       ],
     ]),
   ],
@@ -2710,7 +2823,7 @@ function rustRootWorkflowFailures(relativeFile, lines, contract, embeddedInputs 
     const body = lines.slice(selectorRun.index + 1, selector.end).join("\n");
     const selectorArms = [
       ...body.matchAll(
-        /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*([A-Za-z0-9_]+)=true\s*\n(?:\s*\[\[ "\$frontend_only" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
+        /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*([A-Za-z0-9_]+)=true\s*\n(?:\s*\[\[ "\$rust_excused" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
       ),
     ].filter((match) => match[2] === contract.selectorOutput);
     if (selectorArms.length !== 1) {
@@ -3115,7 +3228,7 @@ function nativeClippySelectorFailures(relativeFile, lines, changes) {
   const body = lines.slice(run.index + 1, detector.end).join("\n");
   const arms = new Map();
   for (const match of body.matchAll(
-    /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*(zuuli|zuuallet_schema)=true\s*\n(?:\s*\[\[ "\$frontend_only" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
+    /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*(zuuli|zuuallet_schema)=true\s*\n(?:\s*\[\[ "\$rust_excused" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
   )) {
     const output = match[2];
     if (arms.has(output)) {
@@ -3198,6 +3311,90 @@ function librustzcashScopeFailures(scope = reviewedCompatibilityScope()) {
   return failures;
 }
 
+// The Cargo workspaces scripts/check-rust-clippy.sh --root wallet lints, found
+// the same way: every Cargo.toml under wallet/ outside target/ and
+// node_modules/ directories, symbolic links not followed, in C order.
+function discoverWalletClippyWorkspaces(repoRoot) {
+  const found = [];
+  const walk = (relative) => {
+    const entries = fs
+      .readdirSync(path.join(repoRoot, relative), { withFileTypes: true })
+      .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+    if (entries.some((entry) => entry.isFile() && entry.name === "Cargo.toml")) {
+      found.push(relative);
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === "target" || entry.name === "node_modules") continue;
+      walk(`${relative}/${entry.name}`);
+    }
+  };
+  walk("wallet");
+  return found.sort();
+}
+
+// Both wallet clippy jobs must list exactly the discovered workspaces in their
+// rust-cache `workspaces` block and cache the shared target as reviewed. A
+// workspace missing here would be linted but leave its lockfile out of the key
+// and its registry crates to cleanup — the gap that left four heavy
+// workspaces rebuilding on every run, even on an exact cache hit.
+function walletClippyCacheCoverageFailures(
+  relativeFile,
+  lines,
+  jobs,
+  workspaces = discoverWalletClippyWorkspaces(POLICY_REPO_ROOT),
+) {
+  const failures = [];
+  if (JSON.stringify(workspaces) !== JSON.stringify(CURRENT_WALLET_CLIPPY_WORKSPACES)) {
+    failures.push(
+      `${relativeFile}: wallet clippy workspaces ${JSON.stringify(workspaces)} differ from the reviewed cache plan ${JSON.stringify(CURRENT_WALLET_CLIPPY_WORKSPACES)}; list a new workspace in both clippy caches and in CURRENT_WALLET_CLIPPY_WORKSPACES`,
+    );
+  }
+  for (const jobId of WALLET_CLIPPY_CACHE_JOBS) {
+    const job = jobs.get(jobId);
+    if (!job) {
+      failures.push(`${relativeFile}: required workflow must contain ${jobId}`);
+      continue;
+    }
+    const jobLines = lines.slice(job.start, job.end).map((line) => line.trimEnd());
+    const cacheSteps = jobLines
+      .map((line, index) => (/^\s+- uses: Swatinem\/rust-cache@/.test(line) ? index : -1))
+      .filter((index) => index >= 0);
+    if (cacheSteps.length !== 1) {
+      failures.push(
+        `${relativeFile}:${job.start + 1}: ${jobId} must restore exactly one rust-cache`,
+      );
+      continue;
+    }
+    const start = cacheSteps[0];
+    const header = jobLines.indexOf("          workspaces: |", start);
+    const listed = [];
+    let cursor = header + 1;
+    if (header > start) {
+      while (cursor < jobLines.length && /^ {12}\S/.test(jobLines[cursor])) {
+        listed.push(jobLines[cursor].trim());
+        cursor += 1;
+      }
+    }
+    if (header < 0 || JSON.stringify(listed) !== JSON.stringify(workspaces)) {
+      failures.push(
+        `${relativeFile}:${job.start + start + 1}: ${jobId} rust-cache workspaces ${JSON.stringify(listed)} must equal every wallet clippy workspace ${JSON.stringify(workspaces)}`,
+      );
+      continue;
+    }
+    const after = jobLines.slice(cursor + 1, cursor + 1 + WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES.length);
+    if (
+      !/^ {10}key: \S*shared-target.*$/.test(jobLines[cursor] ?? "") ||
+      JSON.stringify(after) !== JSON.stringify(WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES)
+    ) {
+      failures.push(
+        `${relativeFile}:${job.start + cursor + 1}: ${jobId} must cache the shared clippy target exactly as reviewed (shared-target key, cache-targets false, the workspace target directory, main-only save)`,
+      );
+    }
+  }
+  return failures;
+}
+
 function gatePolicyFailures(repoRoot, relativeFile, lines) {
   const failures = [];
   const jobs = policyWorkflowJobs(relativeFile, lines, failures);
@@ -3256,6 +3453,9 @@ function gatePolicyFailures(repoRoot, relativeFile, lines) {
     failures.push(...librustzcashScopeFailures());
     failures.push(
       ...requiredProtectedPullRequestTriggerFailures(relativeFile, lines),
+    );
+    failures.push(
+      ...walletClippyCacheCoverageFailures(relativeFile, lines, jobs),
     );
   }
   if (enforceNativeClippy && !parsedNeeds.values.includes("frontend")) {
@@ -4380,13 +4580,44 @@ function runRustRootWorkflowMutationTests(repoRoot) {
         'must actively select "wallet/e2e2z/src/lib/messaging/bridge.ts"');
       assertWorkflowFailure(contract, source,
         "wallet/ rejects excusing all unknown native inputs",
-        (value) => mutateJob(value, "changes", '            frontend_only=false',
-          '            frontend_only=true'),
+        (value) => mutateJob(value, "changes", '            rust_excused=false',
+          '            rust_excused=true'),
+        'selector output rust must actively select');
+      // #1785's CI-policy carve-out is an exact-path list. Widening it to a
+      // glob, or to anything a Rust/native job actually builds from, must be
+      // red: these are the ways a platform-breaking change could skip.
+      for (const [label, widened, needle] of [
+        ["every script", "scripts/*", 'must leave rust true for "scripts/check-zuuli-android-gate.mjs"'],
+        ["the required workflow", ".github/workflows/zuuli.yml",
+          'selector output rust must actively select ".github/workflows/zuuli.yml"'],
+        ["every workflow", ".github/workflows/*",
+          'selector output rust must actively select ".github/workflows/zuuli.yml"'],
+        ["a Rust script", "scripts/check-rust-clippy.sh",
+          'selector output rust must actively select "scripts/check-rust-clippy.sh"'],
+        ["the Rust cache action", ".github/actions/zuuli-rust-cache/*",
+          'selector output rust must actively select ".github/actions/zuuli-rust-cache/action.yml"'],
+        ["the toolchain pin", "rust-toolchain.toml",
+          'selector output rust must actively select "rust-toolchain.toml"'],
+        ["the Apple project", "wallet/zuuli/src-tauri/gen/apple/*",
+          'selector output rust must actively select "wallet/zuuli/src-tauri/gen/apple/project.yml"'],
+        ["wallet Rust sources", "wallet/*",
+          'selector output rust must actively select "wallet/ordinary.rs"'],
+      ]) {
+        assertWorkflowFailure(contract, source,
+          `wallet/ rejects widening the CI-policy carve-out to ${label}`,
+          (value) => mutateJob(value, "changes", "              scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|",
+            `              ${widened}|scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|`),
+          needle);
+      }
+      assertWorkflowFailure(contract, source,
+        "wallet/ rejects a carve-out that excuses the selector's whole change set",
+        (value) => mutateJob(value, "changes", "              scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|",
+          "              *|scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|"),
         'selector output rust must actively select');
       assertWorkflowFailure(contract, source,
         "wallet/ rejects running native jobs on ordinary TSX",
-        (value) => mutateJob(value, "changes", '[[ "$frontend_only" == true ]] || rust=true',
-          '[[ "$frontend_only" == true ]] || rust=true\n                rust=true'),
+        (value) => mutateJob(value, "changes", '[[ "$rust_excused" == true ]] || rust=true',
+          '[[ "$rust_excused" == true ]] || rust=true\n                rust=true'),
         'must leave rust false');
       // The markdown-only guard is a *negative* selector: it exists to keep
       // `wallet/zuuli/*`, `wallet/free2z/*` and `wallet/e2e2z/*` from dragging
@@ -4928,6 +5159,102 @@ function runWalletProjectDiscoveryTests(repoRoot) {
   } finally {
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
   }
+}
+
+function runWalletClippyCacheCoverageTests(repoRoot) {
+  const relative = path.join(".github", "workflows", "zuuli.yml");
+  const source = fs.readFileSync(path.join(repoRoot, relative), "utf8");
+  const coverage = (workflowSource, workspaces) => {
+    const lines = workflowSource.split(/\r?\n/);
+    const failures = [];
+    const jobs = policyWorkflowJobs(relative, lines, failures);
+    return [
+      ...failures,
+      ...walletClippyCacheCoverageFailures(relative, lines, jobs, workspaces),
+    ];
+  };
+  let count = 0;
+  const expectFailure = (name, workflowSource, workspaces, needle) => {
+    const failures = coverage(workflowSource, workspaces);
+    if (!failures.some((failure) => failure.includes(needle))) {
+      throw new Error(`${name} escaped policy: ${failures.join("; ") || "success"}`);
+    }
+    console.log(`self-test: wallet clippy cache coverage: ${name}: passed`);
+    count += 1;
+  };
+
+  const discovered = discoverWalletClippyWorkspaces(repoRoot);
+  if (JSON.stringify(discovered) !== JSON.stringify(CURRENT_WALLET_CLIPPY_WORKSPACES)) {
+    throw new Error(`wallet clippy workspace discovery drifted: ${JSON.stringify(discovered)}`);
+  }
+  const clean = coverage(source, discovered);
+  if (clean.length) {
+    throw new Error(`current wallet clippy cache plan rejected: ${clean.join("; ")}`);
+  }
+  console.log("self-test: wallet clippy cache coverage: current plan accepted: passed");
+  count += 1;
+
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wallet-clippy-cache-discovery-"));
+  try {
+    for (const relativeDir of [
+      "wallet/new-app/src-tauri",
+      "wallet/zuuli/node_modules/vendored",
+      "wallet/zuuli/src-tauri/target/package/copy",
+    ]) {
+      fs.mkdirSync(path.join(fixtureRoot, relativeDir), { recursive: true });
+      fs.writeFileSync(path.join(fixtureRoot, relativeDir, "Cargo.toml"), "[package]\n");
+    }
+    const fixtureFound = discoverWalletClippyWorkspaces(fixtureRoot);
+    if (JSON.stringify(fixtureFound) !== JSON.stringify(["wallet/new-app/src-tauri"])) {
+      throw new Error(`wallet clippy discovery must skip target/ and node_modules/: ${JSON.stringify(fixtureFound)}`);
+    }
+    console.log("self-test: wallet clippy cache coverage: discovery skips target/ and node_modules/: passed");
+    count += 1;
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+
+  const withNewWorkspace = [...discovered, "wallet/zz-new-app/src-tauri"];
+  expectFailure(
+    "new workspace outside both caches",
+    source,
+    withNewWorkspace,
+    "rust_clippy rust-cache workspaces",
+  );
+  expectFailure(
+    "new workspace outside the reviewed plan",
+    source,
+    withNewWorkspace,
+    "differ from the reviewed cache plan",
+  );
+  const linuxStart = source.indexOf("  rust_clippy:\n");
+  const nativeStart = source.indexOf("  rust_native_clippy:\n");
+  const dropFromLinux =
+    source.slice(0, linuxStart) +
+    source.slice(linuxStart, nativeStart).replace("            wallet/e2e2z/src-tauri\n", "") +
+    source.slice(nativeStart);
+  expectFailure(
+    "heavy workspace dropped from rust_clippy",
+    dropFromLinux,
+    discovered,
+    "rust_clippy rust-cache workspaces",
+  );
+  expectFailure(
+    "per-PR saves restored on rust_native_clippy",
+    source.slice(0, nativeStart) +
+      source.slice(nativeStart).replace(`${WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES[2]}\n`, ""),
+    discovered,
+    "rust_native_clippy must cache the shared clippy target",
+  );
+  expectFailure(
+    "per-workspace targets restored on rust_clippy",
+    source.slice(0, linuxStart) +
+      source.slice(linuxStart, nativeStart).replace('          cache-targets: "false"\n', "") +
+      source.slice(nativeStart),
+    discovered,
+    "rust_clippy must cache the shared clippy target",
+  );
+  return count;
 }
 
 function runCurrentWorkflowMutationTests(repoRoot) {
@@ -5966,8 +6293,8 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job changes step Detect release-impacting ZUULI changes environment differs from its exact reviewed allowlist",
       source: source.replace(
-        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n",
-        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n          PATH: ./ci-shims\n",
+        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n",
+        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n          PATH: ./ci-shims\n",
       ),
     },
     {
@@ -5983,9 +6310,20 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       name: "real workflow requires the schema job environment",
       needle:
         "required job zuuallet_schema environment differs from its exact reviewed allowlist",
+      // Anchored on the schema job's own `defaults` block: the clippy jobs
+      // carry the same CARGO_TARGET_DIR entry earlier in the file.
       source: source.replace(
-        "    env:\n      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n",
-        "",
+        "        shell: bash\n    env:\n      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n",
+        "        shell: bash\n",
+      ),
+    },
+    {
+      name: "real workflow requires the shared clippy target environment",
+      needle:
+        "required job rust_clippy environment differs from its exact reviewed allowlist",
+      source: source.replace(
+        "    env:\n      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n    steps:\n",
+        "    steps:\n",
       ),
     },
     {
@@ -6023,7 +6361,7 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job changes step Detect release-impacting ZUULI changes environment differs from its exact reviewed allowlist",
       source: source.replace(
-        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n",
+        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n",
         "",
       ),
     },
@@ -6077,8 +6415,8 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job changes defaults.run.working-directory differs from its exact reviewed value",
       source: source.replace(
-        "    timeout-minutes: 5\n    outputs:\n",
-        "    timeout-minutes: 5\n    defaults:\n      run:\n        working-directory: bypass\n    outputs:\n",
+        "    timeout-minutes: 10\n    outputs:\n",
+        "    timeout-minutes: 10\n    defaults:\n      run:\n        working-directory: bypass\n    outputs:\n",
       ),
     },
     {
@@ -6578,7 +6916,7 @@ function runSelfTest(repoRoot) {
     "          node scripts/check-wallet-android-sdk.mjs",
     "      - name: Detect release-impacting ZUULI changes",
     "        env:",
-    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
     "        run: true",
     "      - name: Verify the required Rust/WASM build boundary",
     "        run: |",
@@ -7805,6 +8143,65 @@ jobs:
         },
       },
     },
+    // #1785: a CI-policy-only change (scripts/check-ci-trust.mjs, a release
+    // workflow) selects the frontend suites and nothing that runs on macOS,
+    // Windows or iOS. The gate goes green on the deliberate skips.
+    {
+      name: "a CI-policy-only change is green with every platform job skipped (#1785)",
+      policyOutcome: "success",
+      needs: {
+        changes: {
+          result: "success",
+          outputs: { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" },
+        },
+        rust_native_clippy: { result: "skipped", outputs: {} },
+        rust_native_tests: { result: "skipped", outputs: {} },
+        rust_crypto_targets: { result: "skipped", outputs: {} },
+        sdk_native: { result: "skipped", outputs: {} },
+        sdk_mobile: { result: "skipped", outputs: {} },
+      },
+    },
+    // A skip is legitimate only when the selector said "unchanged". Every
+    // macOS/Windows/iOS job, once selected, must report success: a failed or
+    // cancelled platform build can never turn the required gate green, and an
+    // unselected platform job that ran anyway (selector/`if:` drift) is just as
+    // fatal as one that skipped when selected.
+    ...["rust_native_clippy", "rust_native_tests", "rust_crypto_targets", "sdk_native", "sdk_mobile"].flatMap((job) => [
+      ...["failure", "cancelled", "skipped"].map((result) => ({
+        name: `selected platform job ${job} cannot report ${result}`,
+        policyOutcome: "success",
+        needle: `required job ${job} must be success, got ${result}`,
+        needs: {
+          changes: { result: "success", outputs: { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" } },
+          [job]: { result },
+        },
+      })),
+      ...["failure", "cancelled", "success"].map((result) => ({
+        name: `unselected platform job ${job} cannot report ${result}`,
+        policyOutcome: "success",
+        needle: `required job ${job} must be skipped, got ${result}`,
+        needs: {
+          changes: { result: "success", outputs: { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" } },
+          [job]: { result },
+        },
+      })),
+    ]),
+    // The selector itself must succeed before any skip is honoured: a failed,
+    // cancelled or skipped change detector fails the gate closed.
+    ...["failure", "cancelled", "skipped"].map((result) => ({
+      name: `change detection that reports ${result} fails the gate closed`,
+      policyOutcome: "success",
+      needle: `change detection did not pass: ${result}`,
+      needs: {
+        changes: { result, outputs: { zuuli: "false", rust: "false", zuuallet_schema: "false", surfaces: "false" } },
+      },
+    })),
+    {
+      name: "change detection without outputs fails the gate closed",
+      policyOutcome: "success",
+      needle: "change detection outputs are missing",
+      needs: { changes: { result: "success" } },
+    },
   ];
 
   // Keep this inventory independent of the production classification sets.
@@ -7890,6 +8287,7 @@ jobs:
   }
   const currentWorkflowMutations = runCurrentWorkflowMutationTests(repoRoot);
   const projectDiscoveryMutations = runWalletProjectDiscoveryTests(repoRoot);
+  const clippyCacheCoverageMutations = runWalletClippyCacheCoverageTests(repoRoot);
   const frontendBuildMutations =
     runFrontendBuildContractMutationTests(repoRoot);
   const classicFrontendAuditMutations =
@@ -7898,6 +8296,7 @@ jobs:
   console.log(
     `self-test: ${cases.length} source-policy, ${gateResultCases.length} gate-verdict, ` +
       `${currentWorkflowMutations} current-workflow, ${projectDiscoveryMutations} project-discovery, ` +
+      `${clippyCacheCoverageMutations} clippy-cache-coverage, ` +
       `${frontendBuildMutations} frontend-build, ` +
       `${classicFrontendAuditMutations} classic-frontend-audit, ` +
       `and ${rustRootWorkflowMutations} Rust-root ownership mutation case(s) passed.`,

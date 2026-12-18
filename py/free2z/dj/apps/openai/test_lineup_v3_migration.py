@@ -1,10 +1,11 @@
-"""The v4 lineup (official review, 2026-11-07): official prices, caps, the mirror.
+"""The lineup (official review 2026-12-14, #1291): official prices, caps, the mirror.
 
 Three records must agree and this file is where they meet:
 
 * ``seed_ai_models.LINEUP`` (what the seed command and the rate card derive
   from),
-* migration ``0036_seed_lineup_v4`` (its frozen copy, what prod gets), and
+* migration ``0036_seed_lineup_v4`` (its frozen copy) with the prices of
+  ``0038_price_review_2026_12_14`` applied (what prod gets), and
 * the providers' OFFICIAL figures, written out HERE by hand from the pages
   named in ``seed_ai_models`` so the code is checked against the provider
   rather than against itself.
@@ -29,6 +30,7 @@ from .management.commands import seed_ai_models as seed
 from .models import AIModel
 
 MIGRATION = importlib.import_module("dj.apps.openai.migrations.0036_seed_lineup_v4")
+REVIEW = importlib.import_module("dj.apps.openai.migrations.0038_price_review_2026_12_14")
 CAP_MIGRATION = importlib.import_module("dj.apps.openai.migrations.0030_cap_gpt41_window")
 
 def _seed_historical_lineup():
@@ -38,17 +40,20 @@ def _seed_historical_lineup():
 
 
 # USD per 1M tokens: (input, cached read, cache write, output). Fetched
-# 2026-11-07 from https://developers.openai.com/api/docs/pricing.md ("Short
-# context" columns) and each model's page. gpt-5.6-sol uses the
-# $4/$20 promotion with an explicit November 21 expiry. Cache writes: 1.25x on GPT-5.6 and later, free
-# (= input here) before.
+# 2026-12-14 from https://developers.openai.com/api/docs/pricing.md (Standard,
+# "Short context" columns; cache write = the "30m write" column, the adapter's
+# default retention). gpt-5.6-sol's $4/$20 promotion ended 2026-11-21; this is
+# its standard price. Cache writes: 1.25x on GPT-5.6 and later; older rows
+# publish no write price (= input here). gpt-5, gpt-5-mini, gpt-5-nano,
+# gpt-4.1-nano, o3, o4-mini, o3-mini and o1 are retired and gone from the page:
+# their 2026-11-07 figures are history, not re-verified.
 OPENAI_OFFICIAL = {
     "gpt-6.1-terra": ("1", "0.05", "1.25", "5"),
     "gpt-6-astra": ("10", "1", "12.5", "50"),
     "gpt-6.1-sol": ("2", "0.10", "2.5", "10"),
     "gpt-6-sol": ("2", "0.20", "2.5", "10"),
     "gpt-6-luna": ("0.10", "0.01", "0.125", "0.50"),
-    "gpt-5.6-sol": ("4", "0.40", "5", "20"),
+    "gpt-5.6-sol": ("5", "0.50", "6.25", "30"),
     "gpt-5.6-terra": ("2", "0.20", "2.5", "12"),
     "gpt-5.6-luna": ("0.20", "0.02", "0.25", "1.20"),
     "gpt-5.5": ("5", "0.50", "5", "30"),
@@ -70,8 +75,9 @@ OPENAI_OFFICIAL = {
     "o3-mini": ("1.10", "0.55", "1.10", "4.40"),
     "o1": ("15", "7.50", "15", "60"),
 }
-# https://platform.claude.com/docs/en/docs/about-claude/pricing, 2026-10-05:
-# (input, cache read, 5m write, 1h write, output).
+# https://platform.claude.com/docs/en/about-claude/pricing.md, 2026-12-14:
+# (input, cache read, 5m write, 1h write, output). Haiku 5.5 is its
+# <=100,000-token tier (its window is capped below that tier).
 ANTHROPIC_OFFICIAL = {
     "claude-opus-4-7": ("5", "0.50", "6.25", "10", "25"),
     "claude-opus-4-6": ("5", "0.50", "6.25", "10", "25"),
@@ -87,7 +93,9 @@ ANTHROPIC_OFFICIAL = {
     "claude-sonnet-5": ("2", "0.20", "2.50", "4", "10"),
     "claude-haiku-4-5": ("1", "0.10", "1.25", "2", "5"),
 }
-# https://docs.x.ai/docs/models, 2026-10-05: (input, cached, output).
+# https://docs.grok.com/developers/pricing.md, 2026-12-14 (< 200k prompt
+# tokens): (input, cached, output). grok-build-0.1 reached end of life
+# 2026-11-19 and left the page: its 2026-11-07 figures are history.
 XAI_OFFICIAL = {
     "grok-4.20-0309-reasoning": ("1.25", "0.20", "2.50"),
     "grok-4.20-0309-non-reasoning": ("1.25", "0.20", "2.50"),
@@ -97,7 +105,9 @@ XAI_OFFICIAL = {
     "grok-4.5": ("2", "0.30", "6"),
     "grok-4.3": ("1.25", "0.20", "2.50"),
 }
-# https://platform.moonshot.ai/docs/pricing/chat, 2026-10-04.
+# https://platform.kimi.ai/docs/pricing/chat, 2026-12-14:
+# (input, cache hit, 5m write, 1h write, output). K3 publishes both write
+# tiers; K2 publishes no write price (= input).
 KIMI_OFFICIAL = {
     "kimi-k3": ("3", "0.30", "3", "6", "15"),
     "kimi-k2.6": ("0.95", "0.16", "0.95", "0.95", "4"),
@@ -164,7 +174,9 @@ def test_xai_lineup_and_card_carry_the_official_price(model):
     card = _card()[model]
     assert card["input_nusd_per_mtok"] == inp * NUSD
     assert card["cached_input_nusd_per_mtok"] == cached * NUSD
-    # Write prices unpublished: never below input.
+    # Verified 2026-12-14: xAI caches automatically and bills non-cached
+    # prompt tokens at the full input price; it publishes no write surcharge
+    # and no TTL tier (docs.grok.com prompt-caching "Usage & pricing").
     assert card["cache_write_5m_nusd_per_mtok"] == card["cache_write_1h_nusd_per_mtok"] == inp * NUSD
     assert card["output_nusd_per_mtok"] == out * NUSD
 
@@ -234,12 +246,34 @@ def test_the_cap_is_a_real_control():
 # ------------------------------------------------------------ the mirror
 
 
+def _reviewed_lineup():
+    """0036's frozen LINEUP with 0038's reviewed prices applied."""
+    prices = {(p, m): (i, o) for p, m, i, o in REVIEW.REVIEWED}
+    return [(p, m, name, *prices.get((p, m), (i, o)), *rest)
+            for p, m, name, i, o, *rest in MIGRATION.LINEUP]
+
+
 def test_the_migration_mirrors_the_lineup_exactly():
-    assert [tuple(r) for r in MIGRATION.LINEUP] == [tuple(r) for r in seed.LINEUP]
+    assert [tuple(r) for r in _reviewed_lineup()] == [tuple(r) for r in seed.LINEUP]
     assert set(MIGRATION.STRUCTURED_OUTPUT_MODELS) == set(seed.STRUCTURED_OUTPUT_MODELS)
     assert MIGRATION.DEFAULT_MARKUP == seed.DEFAULT_MARKUP
     assert MIGRATION.GENERIC_SYSTEM_MESSAGE == seed.GENERIC_SYSTEM_MESSAGE
     assert set(MIGRATION.POLICY_DISABLED_PROVIDERS) == set(seed.DISABLED_PROVIDERS)
+
+
+def test_the_review_covers_every_row_except_the_unverifiable_retired_ones():
+    reviewed = {(p, m) for p, m, *_ in REVIEW.REVIEWED}
+    assert len(reviewed) == len(REVIEW.REVIEWED)
+    assert reviewed == {(p, m) for p, m, *_ in seed.LINEUP if m not in seed.PRICE_NOT_REVERIFIED}
+    assert REVIEW.REVIEWED_AT == seed.PRICE_CHECKED_AT
+    for provider, model in REVIEW.RETIRED:
+        assert model in seed.PRICE_NOT_REVERIFIED
+        assert model_is_retired(provider, model)
+    for model in seed.PRICE_NOT_REVERIFIED:
+        provider = next(p for p, m, *_ in seed.LINEUP if m == model)
+        assert model_is_retired(provider, model), (
+            f"{model}: an unverified price is only acceptable on a retired row")
+    assert seed.PRICE_VALID_UNTIL == {}, "no time-limited price on the reviewed card"
 
 
 def test_structured_output_is_declared_for_every_openai_row_and_nothing_else():
@@ -310,9 +344,11 @@ def test_the_seed_command_agrees_with_the_migration(monkeypatch):
         @classmethod
         def now(cls, tz=None):
             # The seed applies cutoffs that have since passed. This check is
-            # that the command still reproduces the frozen migration, so the
-            # clock stays on the date that inventory was reviewed.
-            return datetime(2026, 11, 10, tzinfo=datetime_timezone.utc)
+            # that the command still reproduces the frozen migrations, so the
+            # clock sits after the cohorts they retire (October 23 in 0031,
+            # grok-build-0.1 on November 19 in 0038) and before the next one
+            # (December 11), which only the runtime guard enforces.
+            return datetime(2026, 11, 20, tzinfo=datetime_timezone.utc)
 
     monkeypatch.setattr(retirements, "datetime", ReviewedClock)
     AIModel.objects.all().delete()
@@ -321,6 +357,7 @@ def test_the_seed_command_agrees_with_the_migration(monkeypatch):
     retirement = importlib.import_module("dj.apps.openai.migrations.0031_retire_october_2026_models")
     from types import SimpleNamespace
     retirement.retire(apps, SimpleNamespace(connection=connection))
+    REVIEW.review(apps, SimpleNamespace(connection=connection))
     before = list(AIModel.objects.order_by("model").values_list(
         "model", "input_price", "output_price", "max_tokens", "max_output_tokens",
         "max_response_tokens", "order", "is_ga", "is_enabled", "supports_structured_output"))
@@ -497,3 +534,40 @@ def test_the_budget_count_never_undercounts_the_models_tokenizer():
     # smaller cl100k number the budget used to be checked against.
     assert num_tokens_from_messages(messages) < count_prompt_tokens(messages, "gpt-5.4")
     assert num_tokens_from_messages(messages) <= cl100k + 8
+
+
+@pytest.mark.django_db
+def test_the_price_review_reprices_aliases_and_keeps_switches_and_pins():
+    """0038: the reviewed price and date land on alias rows; a pinned
+    snapshot keeps its recorded cost; no kill switch is turned on; a retired
+    row keeps its old review date and grok-build-0.1 is switched off."""
+    from types import SimpleNamespace
+
+    AIModel.objects.all().delete()
+    _seed_historical_lineup()
+    sol = AIModel.objects.get(provider=OPENAI, model="gpt-5.6-sol")
+    assert (sol.input_price, sol.output_price) == (Decimal("0.000004"), Decimal("0.00002"))
+    assert sol.price_valid_until is not None and not sol.is_enabled
+    AIModel.objects.filter(model="gpt-5.4").update(provider_model_id="gpt-5.4-2026-03-05")
+    AIModel.objects.filter(model="gpt-4o").update(is_enabled=False)
+    build = AIModel.objects.get(model="grok-build-0.1")
+    assert build.is_enabled and build.is_ga
+    REVIEW.review(apps, SimpleNamespace(connection=connection))
+    REVIEW.review(apps, SimpleNamespace(connection=connection))  # idempotent
+    rows = {r.model: r for r in AIModel.objects.all()}
+    sol = rows["gpt-5.6-sol"]
+    assert (sol.input_price, sol.output_price) == (Decimal("0.000005"), Decimal("0.00003"))
+    assert sol.price_valid_until is None and sol.price_checked_at == REVIEW.REVIEWED_AT
+    assert sol.is_enabled is False, "activation stays an operator decision"
+    assert rows["gpt-4o"].is_enabled is False and rows["gpt-4o"].price_checked_at == REVIEW.REVIEWED_AT
+    pinned = rows["gpt-5.4"]
+    assert pinned.price_checked_at != REVIEW.REVIEWED_AT, "a pinned snapshot is not the reviewed alias"
+    for model in seed.PRICE_NOT_REVERIFIED:
+        assert rows[model].price_checked_at == seed.PRICE_NOT_REVERIFIED[model], model
+    assert rows["grok-build-0.1"].is_enabled is False and rows["grok-build-0.1"].is_ga is False
+    for provider, model, input_price, output_price in REVIEW.REVIEWED:
+        if model == "gpt-5.4":
+            continue
+        row = rows[model]
+        assert (row.input_price, row.output_price) == (Decimal(input_price), Decimal(output_price))
+        assert row.price_checked_at == REVIEW.REVIEWED_AT

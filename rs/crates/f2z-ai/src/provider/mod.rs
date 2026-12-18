@@ -217,6 +217,41 @@ pub enum Content {
     ToolCallDelta(ToolCallDelta),
     /// A complete function call.
     ToolCall(ToolCall),
+    /// Reasoning the model produced (zuu#1151): text to append to the
+    /// current reasoning part (possibly empty), and — at the end of a part —
+    /// the provider's opaque state for it. The upstream tags the state with
+    /// the catalogue provider before it becomes a `reasoning_delta`.
+    Reasoning {
+        /// Reasoning text; empty when only state arrived.
+        text: String,
+        /// The state that closes the current reasoning part.
+        state: Option<ReasoningState>,
+    },
+}
+
+/// A provider's opaque reasoning state, as an adapter parsed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReasoningState {
+    /// Anthropic: a thinking block's `signature`.
+    Signature(String),
+    /// Anthropic: a `redacted_thinking` block's `data`.
+    Redacted(String),
+}
+
+impl ReasoningState {
+    /// The wire form, tagged with the catalogue provider that produced it.
+    #[must_use]
+    pub fn tagged(self, provider: &str) -> f2z_ai_proto::ProviderState {
+        let (signature, redacted_data) = match self {
+            Self::Signature(s) => (Some(s), None),
+            Self::Redacted(d) => (None, Some(d)),
+        };
+        f2z_ai_proto::ProviderState {
+            provider: provider.to_owned(),
+            signature,
+            redacted_data,
+        }
+    }
 }
 
 /// What the parser concluded when the stream ended.
@@ -561,23 +596,46 @@ fn response_format_unsupported() -> ApiFailure {
 /// its adapter) cannot honour.
 pub const REASONING_EFFORT_UNSUPPORTED: &str = "reasoning_effort_unsupported";
 
-/// The adapters that translate [`ChatRequest::reasoning_effort`]: Chat
-/// Completions sends it as `reasoning_effort` (OpenAI and xAI both take that
-/// member), Responses as `reasoning.effort`. Anthropic Messages has no effort
-/// control — its `thinking` takes a token budget, and the effort→budget table
-/// is a future signed `controls.effort_budgets` (design §2.5), never a
-/// gateway constant — so it refuses, whatever the catalogue says.
+/// `details.reason` on every refusal of a `reasoning.budget_tokens` or
+/// `reasoning.summary` the model (or its adapter) cannot honour (zuu#1151).
+pub const REASONING_UNSUPPORTED: &str = "reasoning_unsupported";
+
+/// `details.reason` on the refusal of a thinking budget that does not fit
+/// below the call's output cap (zuu#1151, design §3.5.4). The code is the
+/// clamping bound's.
+pub const REASONING_BUDGET: &str = "reasoning_budget";
+
+/// The adapters that translate an effort natively: Chat Completions sends it
+/// as `reasoning_effort` (OpenAI and xAI both take that member), Responses as
+/// `reasoning.effort`. Anthropic Messages has no effort control of its own in
+/// the API version this adapter speaks — its `thinking` takes a token budget
+/// — so there an effort is translated by the signed
+/// `controls.effort_budgets` table ([`reasoning_budget`]), never a gateway
+/// constant, and refused without one.
 pub const REASONING_EFFORT_STYLES: [ApiStyle; 2] =
     [ApiStyle::OpenaiChat, ApiStyle::OpenaiResponses];
 
-/// Refuse a `reasoning_effort` the model cannot honour — before any hold,
-/// charge or provider request (the metering layer calls it beside
-/// [`check_response_format`]; each adapter's `body` calls it again), and
-/// never by dropping it. All conditions are required:
+/// The field a refusal of the request's effort names: whichever member the
+/// request set (`chat::validate` refused two that differ).
+fn effort_field(request: &ChatRequest) -> &'static str {
+    if request.reasoning.and_then(|r| r.effort).is_some() {
+        "reasoning.effort"
+    } else {
+        "reasoning_effort"
+    }
+}
+
+/// Refuse a reasoning effort (`reasoning_effort` or `reasoning.effort`) the
+/// model cannot honour — before any hold, charge or provider request (the
+/// metering layer calls it beside [`check_response_format`]; each adapter's
+/// `body` calls it again), and never by dropping it. All conditions are
+/// required:
 ///
-/// * the adapter can express it ([`REASONING_EFFORT_STYLES`]);
 /// * the signed catalogue declares `capabilities.reasoning_effort` (absent
 ///   is `false`: never inferred from a model name);
+/// * the adapter can express it: natively ([`REASONING_EFFORT_STYLES`]), or
+///   on Anthropic Messages through a signed `controls.effort_budgets` entry
+///   for the level;
 /// * where the catalogue lists `controls.effort_levels`, the level is one of
 ///   them. Absent, every level is forwarded (see
 ///   [`f2z_ai_proto::catalog::ModelControls::effort_levels`]).
@@ -587,51 +645,240 @@ pub const REASONING_EFFORT_STYLES: [ApiStyle; 2] =
 ///
 /// # Errors
 ///
-/// `400 invalid_request`, `details.field = "reasoning_effort"`,
-/// `details.reason = "reasoning_effort_unsupported"`; for a level outside
-/// the list, `details.effort_levels` names the ones the model takes.
-/// A signed tools conflict has `details.conflict = "tools"`.
+/// `400 invalid_request`, `details.field = "reasoning_effort"` (or
+/// `"reasoning.effort"`), `details.reason = "reasoning_effort_unsupported"`;
+/// for a level outside the list, `details.effort_levels` names the ones the
+/// model takes. A signed tools conflict has `details.conflict = "tools"`.
 pub fn check_reasoning_effort(
     request: &ChatRequest,
     model: &CatalogModel,
 ) -> Result<(), ApiFailure> {
-    let Some(effort) = request.reasoning_effort else {
+    let Some(effort) = request.effort() else {
         return Ok(());
     };
-    if !REASONING_EFFORT_STYLES.contains(&model.api_style) || !model.capabilities.reasoning_effort {
+    let field = effort_field(request);
+    let native = REASONING_EFFORT_STYLES.contains(&model.api_style);
+    let tabled = model.api_style == ApiStyle::AnthropicMessages;
+    if !(native || tabled) || !model.capabilities.reasoning_effort {
         return Err(reasoning_effort_unsupported(
+            field,
             "this model does not support reasoning_effort",
         ));
     }
-    if model.controls.tools_require_effort_none
+    if native
+        && model.controls.tools_require_effort_none
         && !request.tools.is_empty()
         && effort.as_str() != "none"
     {
         return Err(reasoning_effort_unsupported(
+            field,
             "this model requires reasoning_effort none when tools are present",
         )
         .detail("conflict", "tools"));
     }
-    match &model.controls.effort_levels {
-        Some(levels) if !levels.iter().any(|level| level == effort.as_str()) => Err(
-            reasoning_effort_unsupported("this model does not support this reasoning_effort level")
-                .detail("effort_levels", levels.clone()),
-        ),
-        _ => Ok(()),
+    if let Some(levels) = &model.controls.effort_levels
+        && !levels.iter().any(|level| level == effort.as_str())
+    {
+        return Err(reasoning_effort_unsupported(
+            field,
+            "this model does not support this reasoning_effort level",
+        )
+        .detail("effort_levels", levels.clone()));
     }
+    if tabled {
+        // No signed table, no translation: the adapter has no effort control.
+        let Some(budgets) = model
+            .controls
+            .effort_budgets
+            .as_ref()
+            .filter(|b| !b.is_empty())
+        else {
+            return Err(reasoning_effort_unsupported(
+                field,
+                "this model does not support reasoning_effort",
+            ));
+        };
+        if !budgets.contains_key(effort.as_str()) {
+            return Err(reasoning_effort_unsupported(
+                field,
+                "this model does not support this reasoning_effort level",
+            )
+            .detail("effort_levels", budgets.keys().cloned().collect::<Vec<_>>()));
+        }
+    }
+    Ok(())
 }
 
 /// Whether `/v1/models` may advertise `reasoning_effort` for `model`: the
-/// signed capability, on an adapter that translates it.
+/// signed capability, on an adapter that translates it (natively, or on
+/// Anthropic Messages through a non-empty signed `controls.effort_budgets`).
 #[must_use]
 pub fn reasoning_effort_supported(model: &CatalogModel) -> bool {
-    model.capabilities.reasoning_effort && REASONING_EFFORT_STYLES.contains(&model.api_style)
+    model.capabilities.reasoning_effort
+        && (REASONING_EFFORT_STYLES.contains(&model.api_style)
+            || (model.api_style == ApiStyle::AnthropicMessages
+                && model
+                    .controls
+                    .effort_budgets
+                    .as_ref()
+                    .is_some_and(|b| !b.is_empty())))
 }
 
-fn reasoning_effort_unsupported(message: &'static str) -> ApiFailure {
+fn reasoning_effort_unsupported(field: &'static str, message: &'static str) -> ApiFailure {
     ApiFailure::new(ErrorCode::InvalidRequest, message)
-        .detail("field", "reasoning_effort")
+        .detail("field", field)
         .detail("reason", REASONING_EFFORT_UNSUPPORTED)
+}
+
+/// The adapters that translate `reasoning.budget_tokens`: Anthropic
+/// Messages' `thinking.budget_tokens`. OpenAI and xAI take an effort, not a
+/// budget.
+pub const REASONING_BUDGET_STYLES: [ApiStyle; 1] = [ApiStyle::AnthropicMessages];
+
+/// The adapters that return reasoning text on request (`reasoning.summary`):
+/// Responses (`reasoning.summary`) and Anthropic Messages (thinking blocks).
+/// Chat Completions has no control for it (xAI streams `reasoning_content`
+/// unasked on the models that have it; it is relayed as `reasoning_delta`).
+pub const REASONING_SUMMARY_STYLES: [ApiStyle; 2] =
+    [ApiStyle::OpenaiResponses, ApiStyle::AnthropicMessages];
+
+/// Whether `/v1/models` may advertise `reasoning_budget` for `model`.
+#[must_use]
+pub fn reasoning_budget_supported(model: &CatalogModel) -> bool {
+    model.capabilities.reasoning_budget && REASONING_BUDGET_STYLES.contains(&model.api_style)
+}
+
+/// Whether `/v1/models` may advertise `reasoning_summary` for `model`.
+#[must_use]
+pub fn reasoning_summary_supported(model: &CatalogModel) -> bool {
+    model.capabilities.reasoning_summary && REASONING_SUMMARY_STYLES.contains(&model.api_style)
+}
+
+/// The thinking budget the request asks `model` for, in output tokens:
+/// `reasoning.budget_tokens`, or — on a budget-only adapter — the signed
+/// `controls.effort_budgets` entry for its effort. `None` when the call does
+/// not enable budgeted thinking. Valid only after [`check_reasoning`].
+#[must_use]
+pub fn reasoning_budget(request: &ChatRequest, model: &CatalogModel) -> Option<u64> {
+    if !REASONING_BUDGET_STYLES.contains(&model.api_style) {
+        return None;
+    }
+    request.reasoning.and_then(|r| r.budget_tokens).or_else(|| {
+        let effort = request.effort()?;
+        model
+            .controls
+            .effort_budgets
+            .as_ref()?
+            .get(effort.as_str())
+            .copied()
+    })
+}
+
+/// Refuse every reasoning control (zuu#1151) `model` cannot honour — before
+/// any hold, charge or provider request, and never by dropping one:
+/// the effort ([`check_reasoning_effort`]); a `reasoning.budget_tokens`
+/// without signed `capabilities.reasoning_budget` on an adapter that takes
+/// a budget ([`REASONING_BUDGET_STYLES`]), or beside an effort (one or the
+/// other decides the budget, never both); a `reasoning.summary` without
+/// signed `capabilities.reasoning_summary` on an adapter that returns
+/// reasoning text ([`REASONING_SUMMARY_STYLES`]). The budget's fit under the
+/// output cap is the metering layer's (it knows the clamped cap) and each
+/// budget-taking adapter's `body`.
+///
+/// # Errors
+///
+/// `400 invalid_request`, `details.field` naming the member,
+/// `details.reason` = [`REASONING_EFFORT_UNSUPPORTED`] or
+/// [`REASONING_UNSUPPORTED`].
+pub fn check_reasoning(request: &ChatRequest, model: &CatalogModel) -> Result<(), ApiFailure> {
+    check_reasoning_effort(request, model)?;
+    let Some(reasoning) = request.reasoning else {
+        return Ok(());
+    };
+    if reasoning.budget_tokens.is_some() {
+        if !reasoning_budget_supported(model) {
+            return Err(reasoning_unsupported(
+                "reasoning.budget_tokens",
+                "this model does not support reasoning.budget_tokens",
+            ));
+        }
+        if request.effort().is_some() {
+            return Err(reasoning_unsupported(
+                "reasoning.budget_tokens",
+                "send reasoning.budget_tokens or an effort, not both",
+            )
+            .detail("conflict", effort_field(request)));
+        }
+    }
+    if reasoning.summary.is_some() && !reasoning_summary_supported(model) {
+        return Err(reasoning_unsupported(
+            "reasoning.summary",
+            "this model does not support reasoning.summary",
+        ));
+    }
+    // Anthropic signs a thinking block over its text: a block whose text
+    // was withheld could not be sent back to continue a tool loop.
+    if reasoning.summary == Some(f2z_ai_proto::ReasoningSummary::None)
+        && model.api_style == ApiStyle::AnthropicMessages
+    {
+        return Err(reasoning_unsupported(
+            "reasoning.summary",
+            "this model returns its thinking with the signature that continues it",
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse a thinking budget that does not fit strictly below the output cap
+/// the provider is given (Anthropic requires `budget_tokens < max_tokens`).
+/// The adapter-side half of the metering layer's check, which refuses first
+/// with the clamping bound's code.
+///
+/// # Errors
+///
+/// `400 invalid_request`, `details.reason = "reasoning_budget"`.
+pub fn check_reasoning_budget_fits(
+    request: &ChatRequest,
+    model: &CatalogModel,
+    max_output_tokens: u64,
+) -> Result<Option<u64>, ApiFailure> {
+    match reasoning_budget(request, model) {
+        Some(budget) if budget >= max_output_tokens => Err(reasoning_budget_refusal(
+            ErrorCode::InvalidRequest,
+            "the reasoning budget must be below max_output_tokens",
+            budget,
+            max_output_tokens,
+        )),
+        budget => Ok(budget),
+    }
+}
+
+/// The refusal of a budget that does not fit under `max_output_tokens`.
+#[must_use]
+pub fn reasoning_budget_refusal(
+    code: ErrorCode,
+    message: &'static str,
+    budget: u64,
+    max_output_tokens: u64,
+) -> ApiFailure {
+    ApiFailure::new(code, message)
+        .detail("field", "reasoning.budget_tokens")
+        .detail("reason", REASONING_BUDGET)
+        .detail("budget_tokens", budget)
+        .detail("max_output_tokens", max_output_tokens)
+}
+
+fn reasoning_unsupported(field: &'static str, message: &'static str) -> ApiFailure {
+    ApiFailure::new(ErrorCode::InvalidRequest, message)
+        .detail("field", field)
+        .detail("reason", REASONING_UNSUPPORTED)
+}
+
+/// Whether a reasoning part's provider state may go to `model`: only to the
+/// provider that produced it. Anything else is dropped from the history.
+#[must_use]
+pub fn reasoning_for(state: Option<&f2z_ai_proto::ProviderState>, model: &CatalogModel) -> bool {
+    state.is_some_and(|s| s.provider == model.provider)
 }
 
 /// `details.reason` on every refusal of a tool feature the model (or its

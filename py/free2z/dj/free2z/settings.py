@@ -889,6 +889,11 @@ ZCASH_AUTH_ADMISSION_NAMESPACE = os.environ.get("DBNAME", "free2z")
 # once on each side; old keys are never read by new pods and expire on their
 # own TTL (five minutes for login scopes, one day for a password-reset link).
 TOTP_ATTEMPT_NAMESPACE = os.environ.get("DBNAME", "free2z")
+# Native password login (/api/token/password/) has no captcha, so failed
+# passwords across ALL accounts are capped per ten-minute window; past the
+# cap the route refuses every password attempt until the window expires.
+# Policy and trade-offs: dj/apps/otp/password_admission.py.
+PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = 100
 # The cache backend is a declared part of this deployment's topology, not an
 # implicit default.  Leaving CACHES unset makes Django synthesize a
 # LocMemCache -- the right backend for this module, arrived at the wrong way,
@@ -2029,32 +2034,19 @@ SMOKE_TEST_ACCOUNT_USERNAME = os.environ.get("SMOKE_TEST_ACCOUNT_USERNAME", "")
 
 # Cloudflare RealtimeKit (ex-Dyte) control plane -- dj.apps.dyte.client.
 #
-# Two credential shapes are supported so a rollout is never blocked on which
-# one the Cloudflare dashboard hands out:
+# https://api.cloudflare.com/client/v4/accounts/{RTK_ACCOUNT_ID}/realtime/kit/
+# {RTK_APP_ID}/...  with  Authorization: Bearer {RTK_API_TOKEN} (a Cloudflare
+# API token with Realtime or Realtime Admin permission). RTK_APP_ID is the
+# RealtimeKit app id. The startup `rtk_api_mode_selected` log line reports
+# whether all three are present. Every value is server-only (k8s secret
+# `free2z`), never a Vite/public env. Values are stripped because a secret
+# created from a file often ends in a newline.
 #
-#   v4 -- https://api.cloudflare.com/client/v4/accounts/{RTK_ACCOUNT_ID}/
-#         realtime/kit/{RTK_APP_ID}/...  with  Authorization: Bearer
-#         {RTK_API_TOKEN} (a Cloudflare API token with Realtime or Realtime
-#         Admin permission). RTK_APP_ID is the RealtimeKit app id, which is
-#         the former Dyte organization id.
-#   v2 -- {RTK_API_BASE_URL}/v2/...  with HTTP Basic DYTE_ORG:DYTE_KEY (the
-#         legacy Dyte org API key).
-#
-# RTK_API_MODE picks one: "auto" (default) uses v4 when all three RTK_* v4
-# values are set and v2 otherwise; "v4"/"v2" force that mode and fail closed
-# when its credentials are missing. Anything else is treated as "auto" and
-# reported by the startup `rtk_api_mode_selected` log line. Every value is
-# server-only (k8s secret `free2z`), never a Vite/public env. Values are
-# stripped because a secret created from a file often ends in a newline.
-RTK_API_MODE = os.environ.get("RTK_API_MODE", "auto").strip().lower() or "auto"
+# The legacy Dyte-compatible v2 Basic mode (DYTE_ORG/DYTE_KEY, RTK_API_MODE,
+# RTK_API_BASE_URL) was retired in zuu#1275; those variables are ignored.
 RTK_ACCOUNT_ID = os.environ.get("RTK_ACCOUNT_ID", "").strip()
 RTK_APP_ID = os.environ.get("RTK_APP_ID", "").strip()
 RTK_API_TOKEN = os.environ.get("RTK_API_TOKEN", "").strip()
-DYTE_KEY = os.environ.get("DYTE_KEY", "").strip()
-DYTE_ORG = os.environ.get("DYTE_ORG", "").strip()
-# Legacy v2 REST host. Same endpoints, schemas and Basic auth as api.dyte.io.
-RTK_API_BASE_URL = os.environ.get(
-    "RTK_API_BASE_URL", "https://api.realtime.cloudflare.com").strip()
 
 # Register the consumer on every worker before a later deployment enables
 # producers. Obligations stay in CreatorMeeting.host_evictions while disabled.
@@ -2390,6 +2382,23 @@ PUBSUB = {
         "TAG_ZPAGE": f"projects/{PROJECT_ID}/subscriptions/page-update-tagzpage-{NAMESPACE}",
     },
 }
+
+# COMMENT_TAGGING_TRANSPORT -- which path AI-tags a new comment (#1264).
+#   pubsub  (CODE DEFAULT) the resident `tag_comments` Pub/Sub listener tags
+#           it, exactly as before. Nothing enqueues `comments.tag_comment`.
+#   task    the comment post_save enqueues `comments.tag_comment` (queue
+#           `detect`) in the creating transaction, and the listener stops
+#           tagging: it forwards each delivery to the same task and acks.
+# Both paths claim CommentConsumerClaim(consumer="tag_comments") before the
+# paid call, so a rollout where some pods read one value and some the other
+# still buys at most one tagging completion per comment.
+# Register first, produce second: the task ships with this default, and the
+# switch is flipped only once every worker runs a release that registers it.
+# Read by the web pods (enqueue) and the listener; a typo falls back to
+# `pubsub`, the path that already works.
+COMMENT_TAGGING_TRANSPORT = _lenient_choice_env(
+    "COMMENT_TAGGING_TRANSPORT", {"pubsub", "task"}, "pubsub",
+)
 
 # Where django_redis logs the exceptions it SWALLOWS.
 #
@@ -3121,6 +3130,36 @@ F2ZP2P_COMMENT_CREATED_AUTHOR_HOURLY_CAP = _int_env(
     "F2ZP2P_COMMENT_CREATED_AUTHOR_HOURLY_CAP",
     F2ZP2P_AUTHOR_HOURLY_CAP, minimum=0,
 )
+# Original AI art (issue #1289): one scheduled post per slot carrying a
+# generated image, themed on a recent public zPage whose own announcement
+# was posted with model-reviewed copy, else on a Free2Z/Zcash motif. Recorded
+# by the announcement sweep (F2ZP2P_SWEEP_CRON) for the CURRENT slot only --
+# a missed slot is never backfilled. OFF by default: nothing is recorded,
+# anywhere, until this is set. Slots start every INTERVAL_HOURS hours,
+# shifted by OFFSET_HOURS from 00:00 UTC (default: daily at 15:00 UTC).
+F2ZP2P_AI_ART_ENABLED = _boolean_env("F2ZP2P_AI_ART_ENABLED", False)
+F2ZP2P_AI_ART_HOURLY_CAP = _int_env(
+    "F2ZP2P_AI_ART_HOURLY_CAP", 1, minimum=0,
+)
+# 2, not 1: the kind caps are ROLLING windows, and slot N+1 opens exactly
+# 24h after slot N, so a daily cap of 1 would suppress every other daily slot.
+F2ZP2P_AI_ART_DAILY_CAP = _int_env("F2ZP2P_AI_ART_DAILY_CAP", 2, minimum=0)
+F2ZP2P_AI_ART_AUTHOR_HOURLY_CAP = _int_env(
+    "F2ZP2P_AI_ART_AUTHOR_HOURLY_CAP", 1, minimum=0,
+)
+F2ZP2P_AI_ART_INTERVAL_HOURS = _int_env(
+    "F2ZP2P_AI_ART_INTERVAL_HOURS", 24, minimum=1,
+)
+F2ZP2P_AI_ART_OFFSET_HOURS = _int_env(
+    "F2ZP2P_AI_ART_OFFSET_HOURS", 15, minimum=0,
+)
+# How far back a zPage's own (posted) announcement may be to theme a piece.
+F2ZP2P_AI_ART_SOURCE_DAYS = _int_env(
+    "F2ZP2P_AI_ART_SOURCE_DAYS", 7, minimum=1,
+)
+# Whether an art post carries a link (the themed zPage, else the home page).
+# Off by default: the image is the point, and a plain post costs ~13x less.
+F2ZP2P_AI_ART_LINKS = _boolean_env("F2ZP2P_AI_ART_LINKS", False)
 # Whether COMMENT announcements carry the free2z.cash link. zPage
 # announcements always do (the link is the point). Without it a comment post
 # costs $0.015 instead of $0.20 -- an owner cost/traffic decision.
@@ -3424,7 +3463,7 @@ if os.getenv('ENABLE_DEBUG_TOOLBAR', False):
 MCP_AI_ENABLED = _boolean_env("MCP_AI_ENABLED", False)
 
 # Versioned producer API uses Cloudflare's current, documented REST surface.
-# Empty by default; compatibility viewer and producer app identities must agree.
+# Empty by default; the viewer app (RTK_APP_ID) and producer app must agree.
 RTK_PRODUCER_ACCOUNT_ID = os.environ.get('RTK_PRODUCER_ACCOUNT_ID', '')
 RTK_PRODUCER_APP_ID = os.environ.get('RTK_PRODUCER_APP_ID', '')
 RTK_PRODUCER_API_TOKEN = os.environ.get('RTK_PRODUCER_API_TOKEN', '')

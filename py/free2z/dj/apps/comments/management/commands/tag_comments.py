@@ -31,12 +31,15 @@ from gcp.pubsub.client import PubSubClient
 from f2z.openai.util import tag_content
 
 from dj.apps.comments.models import Comment, claim_comment_consumer
+from dj.apps.comments.tasks import defer_tag_comment
 
 import openai
 
 from django.db import DatabaseError, close_old_connections
 
 
+# Shared with ``dj.apps.comments.tasks.CONSUMER``: one claim per comment
+# across both transports.
 CONSUMER = "tag_comments"
 logger = logging.getLogger(__name__)
 
@@ -83,6 +86,20 @@ def callback(message):
 
     # take the message data and convert it to a dictionary
     data = json.loads(message.data.decode('utf-8'))
+
+    if settings.COMMENT_TAGGING_TRANSPORT == "task":
+        # The Procrastinate task owns tagging (#1264); this path is disabled.
+        # Forward instead of dropping, so a comment whose web pod still
+        # produced only the Pub/Sub event during the switch is tagged anyway.
+        # The task takes the same claim, so a comment that also got its own
+        # job is tagged once.
+        try:
+            defer_tag_comment(data['uuid'])
+        except DatabaseError as exc:
+            # Nothing has been enqueued or paid for; redelivery is safe.
+            raise RetryableCommentConsumerFailure() from exc
+        message.ack()
+        return
 
     try:
         comment = Comment.objects.get(uuid=data['uuid'])
