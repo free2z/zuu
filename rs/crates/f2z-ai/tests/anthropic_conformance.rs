@@ -30,7 +30,7 @@ use axum::http::StatusCode;
 use f2z_ai::catalog::VerifiedCatalog;
 use f2z_ai::provider::openai_chat::UsageConvention;
 use f2z_ai::provider::sse::Decoder;
-use f2z_ai::provider::{Content, Step, for_style};
+use f2z_ai::provider::{Content, ReasoningState, Step, for_style};
 use f2z_ai_proto::catalog::ApiStyle;
 use f2z_ai_proto::chat::{ChatRequest, ChatResponse, FinishReason, ToolCall};
 use f2z_ai_proto::event::{Done, Meta, ToolCallDelta};
@@ -83,6 +83,8 @@ struct Parsed {
     tool_calls: Vec<ToolCall>,
     finish_reason: Option<FinishReason>,
     usage: Option<f2z_ai_proto::Usage>,
+    reasoning: String,
+    reasoning_states: Vec<ReasoningState>,
 }
 
 fn parse(request: &ChatRequest, sse: &str) -> Parsed {
@@ -112,6 +114,8 @@ fn parse(request: &ChatRequest, sse: &str) -> Parsed {
         tool_calls: Vec::new(),
         finish_reason: ending.finish_reason,
         usage: ending.usage.reported(),
+        reasoning: String::new(),
+        reasoning_states: Vec::new(),
     };
     for item in content {
         match item {
@@ -125,6 +129,10 @@ fn parse(request: &ChatRequest, sse: &str) -> Parsed {
             // what this conformance pins.
             Content::ToolCallDelta(_) => {}
             Content::Logprobs(_) => panic!("Anthropic emitted unsupported logprobs"),
+            Content::Reasoning { text, state } => {
+                parsed.reasoning.push_str(&text);
+                parsed.reasoning_states.extend(state);
+            }
         }
     }
     parsed
@@ -665,4 +673,145 @@ async fn tool_calls_end_to_end_keep_ids_and_finish_tool_calls() {
     );
     assert_eq!(reply.message.tool_calls, calls);
     assert_eq!(reply.finish_reason, FinishReason::ToolCalls);
+}
+
+/// zuu#1151: Anthropic extended thinking across a two-round tool loop. Round
+/// one sends `thinking` with the request's budget and streams the thinking
+/// text, its signature (closing the reasoning part) and a tool call; round
+/// two sends that thinking block back, unmodified and first in the assistant
+/// turn, beside the tool result — and drops reasoning state another provider
+/// produced. Synthetic, in the documented shape (platform.claude.com
+/// extended thinking, "Preserving thinking blocks" during tool use).
+#[test]
+fn thinking_round_trips_through_a_two_round_tool_loop() {
+    const SIGNATURE: &str = "EqQBCkgIARABGAIiQGZpeHR1cmUtc2lnbmF0dXJl";
+    let mut catalog = serde_json::to_value(catalog(10_000).catalog()).unwrap();
+    for model in catalog["models"].as_array_mut().unwrap() {
+        model["capabilities"] = json!({"tools": true, "reasoning": true, "reasoning_budget": true});
+    }
+    let catalog = VerifiedCatalog::from_verified(serde_json::from_value(catalog).unwrap()).unwrap();
+    let model = catalog
+        .catalog()
+        .callable_model(ANTHROPIC.id)
+        .unwrap()
+        .clone();
+    let tools = json!([{"name": "lookup", "description": "Look a fraction up.",
+                        "parameters": {"type": "object", "properties": {"q": {"type": "string"}}}}]);
+    let body_of = |request: &ChatRequest| {
+        let mut adapter = for_style(
+            ApiStyle::AnthropicMessages,
+            UsageConvention::CompletionIncludesReasoning,
+        )
+        .unwrap();
+        adapter.bind(request);
+        adapter.body(request, &model, 2048).unwrap().to_value()
+    };
+
+    // Round one.
+    let first = chat(
+        ANTHROPIC.id,
+        &json!({"max_output_tokens": 2048, "reasoning": {"budget_tokens": 1024}, "tools": tools}),
+    );
+    let body = body_of(&first);
+    assert_eq!(
+        body["thinking"],
+        json!({"type": "enabled", "budget_tokens": 1024})
+    );
+    assert_eq!(body["max_tokens"], 2048);
+    assert!(body.get("reasoning").is_none() && body.get("reasoning_effort").is_none());
+    let sse = [
+        json!({"type": "message_start", "message": {"usage": {"input_tokens": 30, "output_tokens": 1}}}),
+        json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Look it "}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "up."}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": SIGNATURE}}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": {}}}),
+        json!({"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": "{\"q\":\"half\"}"}}),
+        json!({"type": "content_block_stop", "index": 1}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 77}}),
+        json!({"type": "message_stop"}),
+    ]
+    .iter()
+    .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+    .collect::<String>();
+    let parsed = parse(&first, &sse);
+    assert_eq!(parsed.reasoning, "Look it up.");
+    assert_eq!(
+        parsed.reasoning_states,
+        vec![ReasoningState::Signature(SIGNATURE.into())]
+    );
+    assert_eq!(parsed.finish_reason, Some(FinishReason::ToolCalls));
+    assert_eq!(parsed.tool_calls.len(), 1);
+    // Thinking is billed inside output_tokens, never beside it.
+    let usage = parsed.usage.unwrap();
+    assert_eq!((usage.output_tokens, usage.reasoning_tokens), (77, 0));
+
+    // Round two: the history the client sends back.
+    let state = ReasoningState::Signature(SIGNATURE.into()).tagged("anthropic");
+    let second: ChatRequest = serde_json::from_value(json!({
+        "model": ANTHROPIC.id, "max_output_tokens": 2048,
+        "reasoning": {"budget_tokens": 1024}, "tools": tools,
+        "messages": [
+            {"role": "user", "content": [{"type": "text", "text": "Go."}]},
+            {"role": "assistant",
+             "content": [
+                 {"type": "reasoning", "text": parsed.reasoning, "provider_state": state},
+                 {"type": "reasoning", "text": "elsewhere",
+                  "provider_state": {"provider": "openai", "signature": "not-anthropic"}},
+                 {"type": "reasoning", "text": "no state"}
+             ],
+             "tool_calls": [{"id": "toolu_1", "name": "lookup", "arguments": "{\"q\":\"half\"}"}]},
+            {"role": "tool", "tool_call_id": "toolu_1", "content": [{"type": "text", "text": "1/2"}]}
+        ]
+    }))
+    .unwrap();
+    let body = body_of(&second);
+    assert_eq!(
+        body["messages"][1],
+        json!({"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "Look it up.", "signature": SIGNATURE},
+            {"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": {"q": "half"}}
+        ]})
+    );
+    assert_eq!(body["messages"][2]["content"][0]["type"], "tool_result");
+
+    // A redacted block goes back as one.
+    let mut redacted = second.clone();
+    redacted.messages[1].content = vec![f2z_ai_proto::chat::ContentPart::Reasoning {
+        text: String::new(),
+        provider_state: Some(ReasoningState::Redacted("ZW5jcnlwdGVk".into()).tagged("anthropic")),
+    }];
+    assert_eq!(
+        body_of(&redacted)["messages"][1]["content"][0],
+        json!({"type": "redacted_thinking", "data": "ZW5jcnlwdGVk"})
+    );
+}
+
+/// A budget that does not fit below `max_tokens` is refused by the adapter
+/// itself too (Anthropic requires `budget_tokens < max_tokens`), never sent.
+#[test]
+fn the_adapter_refuses_a_budget_that_does_not_fit_below_max_tokens() {
+    let mut catalog = serde_json::to_value(catalog(10_000).catalog()).unwrap();
+    for model in catalog["models"].as_array_mut().unwrap() {
+        model["capabilities"] = json!({"reasoning": true, "reasoning_budget": true});
+    }
+    let catalog = VerifiedCatalog::from_verified(serde_json::from_value(catalog).unwrap()).unwrap();
+    let model = catalog
+        .catalog()
+        .callable_model(ANTHROPIC.id)
+        .unwrap()
+        .clone();
+    let request = chat(ANTHROPIC.id, &json!({"reasoning": {"budget_tokens": 1024}}));
+    let adapter = for_style(
+        ApiStyle::AnthropicMessages,
+        UsageConvention::CompletionIncludesReasoning,
+    )
+    .unwrap();
+    let refused = adapter.body(&request, &model, 1024).unwrap_err();
+    assert_eq!(
+        refused.detail_of("reason"),
+        Some(&json!("reasoning_budget"))
+    );
+    assert!(adapter.body(&request, &model, 1025).is_ok());
 }

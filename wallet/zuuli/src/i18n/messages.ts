@@ -965,6 +965,12 @@ export const MESSAGE_KEYS = {
     "features.wallet.funding.activityTab.totalBought",
   featuresWalletFundingActivityTabAdded2Zs:
     "features.wallet.funding.activityTab.added2Zs",
+  featuresWalletFundingActivityTabLatestOfTotal:
+    "features.wallet.funding.activityTab.latestOfTotal",
+  featuresWalletFundingActivityTabUnprovenExcluded:
+    "features.wallet.funding.activityTab.unprovenExcluded",
+  featuresWalletFundingActivityTabIssuanceUnavailable:
+    "features.wallet.funding.activityTab.issuanceUnavailable",
   featuresWalletFundingAccountBillingRefreshed:
     "features.wallet.funding.accountBilling.refreshed",
   featuresWalletFundingAccountBillingRefreshFailed:

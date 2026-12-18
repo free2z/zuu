@@ -279,7 +279,7 @@ def test_host_usage_is_owner_only_current_session_and_marks_partial(
     client.force_authenticate(owner)
     response = client.get(f'/api/dyte/{owner.username}/broadcast-usage')
     assert response.status_code == 200
-    assert response.data['amount_2z'] == 3
+    assert response.data['amount_2z'] == '3.000'
     assert response.data['complete'] is False
     assert response.data['status'] == 'available'
     assert response.data['as_of'] is not None
@@ -292,6 +292,122 @@ def test_host_usage_is_owner_only_current_session_and_marks_partial(
     client.force_authenticate(owner)
     response = client.get(f'/api/dyte/{stranger.username}/broadcast-usage')
     assert response.status_code == 403
+
+
+def _live_broadcast_with_fees(owner, amounts, *, session=None):
+    """A live public broadcast whose current provider session settled ``amounts``."""
+    session = session or uuid.uuid4()
+    cm = CreatorMeeting.objects.create(
+        creator=owner, meeting_id=str(uuid.uuid4()), meeting_type=BROADCAST,
+        live_now=True, host_session_id=uuid.uuid4(), provider_session_id=session,
+    )
+    ct = ContentType.objects.get_for_model(CreatorMeeting)
+    for amount in amounts:
+        Event.objects.create(
+            type='PLATFORM_FEE', receiving_user=owner, amount=amount,
+            content_type=ct, object_id=str(cm.pk), provider_session_id=session,
+        )
+    return cm, ct
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('amounts, expected', [
+    # #1743: 0.750 used to be reported as 0 by an int() cast.
+    ([Decimal('0.250'), Decimal('0.500')], '0.750'),
+    # The smallest representable fee survives on its own...
+    ([Decimal('0.001')], '0.001'),
+    # ...and just below a whole 2Z is not rounded up or down.
+    ([Decimal('0.999')], '0.999'),
+    # Milli-2Z carry into the whole part exactly.
+    ([Decimal('0.999'), Decimal('0.001')], '1.000'),
+    ([Decimal('1.499'), Decimal('1.001')], '2.500'),
+    # A fraction below half is not dropped and above half is not rounded up.
+    ([Decimal('2.4'), Decimal('3.6')], '6.000'),
+    ([Decimal('40'), Decimal('0.125')], '40.125'),
+    # No settled fee yet is an explicit zero, still at milli precision.
+    ([], '0.000'),
+])
+def test_host_usage_reports_fractional_amounts_exactly(
+    creator_factory, amounts, expected,
+):
+    from rest_framework.test import APIClient
+
+    owner = creator_factory()
+    _live_broadcast_with_fees(owner, amounts)
+
+    client = APIClient()
+    client.force_authenticate(owner)
+    response = client.get(f'/api/dyte/{owner.username}/broadcast-usage')
+    assert response.status_code == 200
+    body = json.loads(response.content)
+    # A decimal *string* on the wire: never a JSON float, never truncated.
+    assert body['amount_2z'] == expected
+    assert Decimal(body['amount_2z']) == sum(amounts, Decimal('0'))
+    assert body['complete'] is False
+    assert body['status'] == 'available'
+
+
+@pytest.mark.django_db
+def test_host_usage_fractional_total_is_owner_only_and_session_scoped(
+    creator_factory,
+):
+    from rest_framework.test import APIClient
+
+    owner = creator_factory()
+    stranger = creator_factory()
+    cm, ct = _live_broadcast_with_fees(
+        owner, [Decimal('0.250'), Decimal('0.500')],
+    )
+    # A fractional fee from an earlier provider session of the same room and
+    # one on another of the owner's meetings must not leak into the total.
+    Event.objects.create(
+        type='PLATFORM_FEE', receiving_user=owner, amount=Decimal('0.125'),
+        content_type=ct, object_id=str(cm.pk), provider_session_id=uuid.uuid4(),
+    )
+    other = CreatorMeeting.objects.create(
+        creator=owner, meeting_id=str(uuid.uuid4()), meeting_type=PAY_PER_VIEW,
+        provider_session_id=uuid.uuid4(),
+    )
+    Event.objects.create(
+        type='PLATFORM_FEE', receiving_user=owner, amount=Decimal('9.999'),
+        content_type=ct, object_id=str(other.pk),
+        provider_session_id=other.provider_session_id,
+    )
+    # Another user's fractional fee on the same session is not the owner's.
+    Event.objects.create(
+        type='PLATFORM_FEE', receiving_user=stranger, amount=Decimal('0.333'),
+        content_type=ct, object_id=str(cm.pk),
+        provider_session_id=cm.provider_session_id,
+    )
+
+    client = APIClient()
+    client.force_authenticate(owner)
+    body = json.loads(
+        client.get(f'/api/dyte/{owner.username}/broadcast-usage').content,
+    )
+    assert body['amount_2z'] == '0.750'
+    assert body['complete'] is False
+
+    client.force_authenticate(stranger)
+    assert client.get(
+        f'/api/dyte/{owner.username}/broadcast-usage',
+    ).status_code == 403
+
+
+@pytest.mark.django_db
+def test_host_usage_unavailable_without_live_broadcast_is_null(creator_factory):
+    from rest_framework.test import APIClient
+
+    owner = creator_factory()
+    client = APIClient()
+    client.force_authenticate(owner)
+    response = client.get(f'/api/dyte/{owner.username}/broadcast-usage')
+    assert response.status_code == 200
+    body = json.loads(response.content)
+    assert body['amount_2z'] is None
+    assert body['complete'] is False
+    assert body['status'] == 'unavailable'
+    assert body['as_of']
 
 
 @pytest.mark.django_db

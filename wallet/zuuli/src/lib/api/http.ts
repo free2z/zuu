@@ -1,8 +1,8 @@
 // Transport for the free2z API.
 //
-// Auth: Knox tokens. The token goes in `Authorization: Token <key>`. Knox's
-// login endpoint (`/api/token/login/`) authenticates via HTTP Basic auth
-// (username:password), not a JSON body — see `basicLogin` below.
+// Auth: Knox tokens. The token goes in `Authorization: Token <key>`. A
+// password sign-in mints one at `/api/token/password/` (JSON body; the server
+// enforces TOTP before any token exists) — see `passwordTokenLogin` below.
 //
 // CORS: the free2z backend only whitelists a handful of web origins, so the
 // Tauri webview's own origin is NOT allowed. On desktop we therefore route
@@ -203,17 +203,42 @@ export async function request<T>(
   return data as T;
 }
 
-/** Knox login: mint a token without publishing a process-wide session. */
-export async function basicLogin(
+/** Body of a successful `POST /api/token/password/`. */
+export interface PasswordTokenResponse {
+  token: string;
+  expiry?: string | null;
+  username?: string;
+}
+
+/**
+ * Password sign-in: mint a Knox token without publishing a process-wide
+ * session. The server verifies the password AND, for an account with 2FA,
+ * the TOTP `otpToken` in the same request; until a valid code is sent it
+ * answers 401 `{"code": "otp_required"}` and issues nothing.
+ */
+export async function passwordTokenLogin(
   username: string,
   password: string,
-): Promise<string> {
-  const basic = btoa(`${username}:${password}`);
-  const res = await request<{ token: string; expiry?: string }>(
-    "/api/token/login/",
-    { method: "POST", anonymous: true, headers: { Authorization: `Basic ${basic}` } },
-  );
-  return res.token;
+  otpToken?: string,
+): Promise<PasswordTokenResponse> {
+  const body: Record<string, string> = { username, password };
+  if (otpToken) body.otp_token = otpToken;
+  return request<PasswordTokenResponse>("/api/token/password/", {
+    method: "POST",
+    anonymous: true,
+    body,
+  });
+}
+
+/** The server's machine-readable error `code`, if the failure carried one. */
+export function apiErrorCode(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const data = error.body;
+  if (data && typeof data === "object") {
+    const code = (data as Record<string, unknown>).code;
+    if (typeof code === "string") return code;
+  }
+  return null;
 }
 
 function safeJson(text: string): unknown {

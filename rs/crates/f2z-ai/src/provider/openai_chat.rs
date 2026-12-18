@@ -128,8 +128,9 @@ impl Provider for OpenAiChat {
         super::check_response_format(request, model)?;
         super::check_tool_translation(request, model)?;
         // Only where the catalogue declares it (and the level, where listed):
-        // refused, never dropped.
-        super::check_reasoning_effort(request, model)?;
+        // refused, never dropped. A budget or a summary has no Chat
+        // Completions member, so `check_reasoning` refuses those here.
+        super::check_reasoning(request, model)?;
         let messages: Vec<Value> = request
             .messages
             .iter()
@@ -146,12 +147,16 @@ impl Provider for OpenAiChat {
                     let content: Vec<Value> = message
                         .content
                         .iter()
-                        .map(|part| match part {
-                            ContentPart::Text { text } => json!({"type": "text", "text": text}),
-                            ContentPart::Image { media_type, data } => json!({
+                        .filter_map(|part| match part {
+                            ContentPart::Text { text } => {
+                                Some(json!({"type": "text", "text": text}))
+                            }
+                            ContentPart::Image { media_type, data } => Some(json!({
                                 "type": "image_url",
                                 "image_url": {"url": data_url(media_type, data)},
-                            }),
+                            })),
+                            // Only on an assistant turn (`chat::validate`).
+                            ContentPart::Reasoning { .. } => None,
                         })
                         .collect();
                     json!({"role": "user", "content": content})
@@ -211,7 +216,7 @@ impl Provider for OpenAiChat {
         // OpenAI's and xAI's Chat Completions both name it
         // `reasoning_effort`, a top-level string. Only when set: a request
         // without it is byte-for-byte what it was before the field existed.
-        if let Some(effort) = request.reasoning_effort {
+        if let Some(effort) = request.effort() {
             body.insert("reasoning_effort".into(), json!(effort.as_str()));
         }
         let mut caller = Vec::new();
@@ -466,6 +471,18 @@ impl StreamParser for Parser {
                     out.push(Content::Logprobs(probs.clone()));
                 }
                 if let Some(delta) = choice.get("delta") {
+                    // xAI streams its reasoning as `reasoning_content`
+                    // (grok-3-mini); billed as output either way, relayed as
+                    // `reasoning_delta` (zuu#1151). Before the content of the
+                    // same chunk, as the model produced it.
+                    if let Some(text) = delta.get("reasoning_content").and_then(Value::as_str)
+                        && !text.is_empty()
+                    {
+                        out.push(Content::Reasoning {
+                            text: text.to_owned(),
+                            state: None,
+                        });
+                    }
                     // A refusal is the model's answer, streamed like text.
                     for field in ["content", "refusal"] {
                         if let Some(text) = delta.get(field).and_then(Value::as_str)

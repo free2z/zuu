@@ -122,7 +122,7 @@ class SeriesSerializer(serializers.ModelSerializer):
             getattr(request, "user", None),
             "page__creator",
         ).select_related(
-            "page__creator", "page__featured_image"
+            "page__creator", "page__featured_image", "page__body_image"
         ).prefetch_related(
             localized_list_translation_prefetch(
                 "page__",
@@ -142,6 +142,7 @@ class SeriesSerializer(serializers.ModelSerializer):
             ),
             "page__tags",
             "page__featured_image__webp", "page__featured_image__variants",
+            "page__body_image__webp", "page__body_image__variants",
             "page__creator__avatar_image__webp",
             "page__creator__avatar_image__variants",
         )

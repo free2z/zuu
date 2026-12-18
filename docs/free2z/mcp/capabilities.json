@@ -2781,6 +2781,16 @@
       "next_step": "Review its selected-account permissions, privacy, side effects and retry contract before registering it; use the native UI meanwhile."
     },
     {
+      "operation_id": "token_password_login",
+      "method": "POST",
+      "path": "/api/token/password/",
+      "summary": "Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.",
+      "supported": false,
+      "keywords": "",
+      "reason": "This native operation has no reviewed hosted delegation adapter.",
+      "next_step": "Review its selected-account permissions, privacy, side effects and retry contract before registering it; use the native UI meanwhile."
+    },
+    {
       "operation_id": "tuzis_donate_create",
       "method": "POST",
       "path": "/api/tuzis/donate/{username}",

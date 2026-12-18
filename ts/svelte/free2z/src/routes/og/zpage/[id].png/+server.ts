@@ -36,6 +36,8 @@ type OgArticle = {
   category?: string;
   creator?: { username?: string };
   featured_image?: OgFeaturedImage;
+  /** Server-chosen preview (#51): featured image, else a safe body image. */
+  preview_image?: OgFeaturedImage | null;
 };
 
 /**
@@ -531,7 +533,9 @@ async function renderZpageCard(
     // 512Mi SSR process. Legacy thumbnail/original fallbacks are retained for
     // rows uploaded before the  ladder was generated; fetchCoverImage still
     // rejects any fallback whose decoded dimensions exceed the memory bound.
-    const coverSource = selectCoverSource(article.featured_image);
+    const coverSource = selectCoverSource(
+      article.preview_image ?? article.featured_image,
+    );
     const cover = await fetchCoverImage(fetch, coverSource, mediaBase);
     let outcome: CoverOutcome = cover.outcome;
     if (outcome === "permanent" || outcome === "transient") {

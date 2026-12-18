@@ -1,0 +1,297 @@
+{
+  "name": "anthropic_budget_thinking",
+  "feature": "reasoning",
+  "source": "Anthropic Messages extended thinking (platform.claude.com/docs/en/build-with-claude/extended-thinking, 'Streaming thinking'; anthropic-sdk-python 1.17.0 ThinkingConfigEnabledParam, ThinkingDelta, SignatureDelta, RedactedThinkingBlockParam): a thinking block streams thinking_delta then one signature_delta before its content_block_stop; thinking tokens are inside output_tokens. Synthetic, documented shape.",
+  "api_style": "anthropic_messages",
+  "provider": "anthropic",
+  "catalog_model": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_budget": true
+    }
+  },
+  "request": {
+    "model": "m-anthropic",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of a pie?"
+          }
+        ]
+      }
+    ],
+    "max_output_tokens": 2048,
+    "reasoning": {
+      "budget_tokens": 1024
+    }
+  },
+  "expect": {
+    "refusal": null,
+    "provider_request": {
+      "model": "m-anthropic-upstream",
+      "max_tokens": 2048,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Half of a pie?"
+            }
+          ]
+        }
+      ],
+      "thinking": {
+        "type": "enabled",
+        "budget_tokens": 1024
+      },
+      "tools": null,
+      "tool_choice": null,
+      "reasoning_effort": null,
+      "reasoning": null,
+      "service_tier": null,
+      "store": null
+    },
+    "provider_stream": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_01Think\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":25,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Halve one \"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"whole: 1/2.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"EqQBCkgIARABGAIiQDhKZ2ZpeHR1cmUtc2lnbmF0dXJlLW9wYXF1ZQ==\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"A half\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" is 1/2.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":96}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    "events": [
+      {
+        "type": "reasoning_delta",
+        "text": "Halve one "
+      },
+      {
+        "type": "reasoning_delta",
+        "text": "whole: 1/2."
+      },
+      {
+        "type": "reasoning_delta",
+        "text": "",
+        "provider_state": {
+          "provider": "anthropic",
+          "signature": "EqQBCkgIARABGAIiQDhKZ2ZpeHR1cmUtc2lnbmF0dXJlLW9wYXF1ZQ=="
+        }
+      },
+      {
+        "type": "delta",
+        "text": "A half"
+      },
+      {
+        "type": "delta",
+        "text": " is 1/2."
+      }
+    ],
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 25,
+      "output_tokens": 96,
+      "reasoning_tokens": 0,
+      "tool_calls": 0
+    },
+    "hold_extends": 0,
+    "encodings": {
+      "chat_completions": {
+        "chunks": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "hold_2z": 27,
+              "input_tokens_estimate": 138,
+              "max_output_tokens": 2048,
+              "model": "m-anthropic",
+              "provider": "anthropic",
+              "requested_model": "m-anthropic"
+            },
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "reasoning_content": "Halve one "
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "reasoning_content": "whole: 1/2."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "A half"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " is 1/2."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {},
+                "finish_reason": "stop",
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "f2z": {
+              "call_id": "$CALL_ID",
+              "cap_remaining_milli_2z": null,
+              "charged_2z": 1,
+              "collected_milli_2z": 1000,
+              "finish_reason": "stop",
+              "hold_2z": 27,
+              "input_tokens_estimate": 138,
+              "max_output_tokens": 2048,
+              "model": "m-anthropic",
+              "provider": "anthropic",
+              "receipt_id": "$RECEIPT_ID",
+              "released_2z": 26,
+              "requested_model": "m-anthropic",
+              "settlement": "settled",
+              "shortfall_milli_2z": 0,
+              "usage_source": "provider"
+            },
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 96,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "prompt_tokens": 25,
+              "prompt_tokens_details": {
+                "cached_tokens": 0
+              },
+              "total_tokens": 121
+            }
+          }
+        ],
+        "response": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "A half is 1/2.",
+                "reasoning_content": "Halve one whole: 1/2.",
+                "role": "assistant"
+              }
+            }
+          ],
+          "created": "$CREATED",
+          "f2z": {
+            "call_id": "$CALL_ID",
+            "cap_remaining_milli_2z": null,
+            "charged_2z": 1,
+            "collected_milli_2z": 1000,
+            "finish_reason": "stop",
+            "hold_2z": 27,
+            "message": {
+              "content": [
+                {
+                  "provider_state": {
+                    "provider": "anthropic",
+                    "signature": "EqQBCkgIARABGAIiQDhKZ2ZpeHR1cmUtc2lnbmF0dXJlLW9wYXF1ZQ=="
+                  },
+                  "text": "Halve one whole: 1/2.",
+                  "type": "reasoning"
+                },
+                {
+                  "text": "A half is 1/2.",
+                  "type": "text"
+                }
+              ]
+            },
+            "model": "m-anthropic",
+            "provider": "anthropic",
+            "receipt_id": "$RECEIPT_ID",
+            "released_2z": 26,
+            "requested_model": "m-anthropic",
+            "settlement": "settled",
+            "shortfall_milli_2z": 0,
+            "usage": {
+              "cache_write_tokens": 0,
+              "cached_input_tokens": 0,
+              "images": 0,
+              "input_tokens": 25,
+              "output_tokens": 96,
+              "reasoning_tokens": 0,
+              "tool_calls": 0
+            },
+            "usage_source": "provider"
+          },
+          "id": "$CALL_ID",
+          "model": "m-anthropic",
+          "object": "chat.completion",
+          "usage": {
+            "completion_tokens": 96,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "prompt_tokens": 25,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 121
+          }
+        }
+      }
+    }
+  }
+}

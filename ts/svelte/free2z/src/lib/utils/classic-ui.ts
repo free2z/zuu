@@ -21,6 +21,7 @@ const NEW_UI_STATIC_ROOTS = new Set([
   "creators",
   "dashboard",
   "edit",
+  "following",
   "healthz",
   "live",
   "login",

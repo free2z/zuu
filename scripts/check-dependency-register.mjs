@@ -156,19 +156,19 @@ const TRACKED = [
     id: "z/zcash/librustzcash",
     kind: "submodule",
     forkUrl: "https://github.com/free2z/librustzcash",
-    forkBranch: "f2z/parameter-download-tls-nu7",
+    forkBranch: "f2z/parameter-download-tls-nu8",
     // Upstream `main` plus one security overlay: the parameter-download TLS
     // port. Upstream absorbed the former RustCrypto pin removal (#3010's
     // content) on its own, so there is no longer a separate upstream PR head.
-    forkRev: "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e",
+    forkRev: "bc3105033ed6e2edb905b02dc49b64efa3372cb5",
     exitInstructions: "Verify upstream carries a maintained parameter-download TLS client before dropping this fork. Re-run all incident-chain and native wallet checks.",
     upstreamRepo: "zcash/librustzcash",
     upstreamBranch: "main",
     driftLimit: DEFAULT_DRIFT_LIMIT,
     registerTokens: [
       "https://github.com/free2z/librustzcash",
-      "f2z/parameter-download-tls-nu7",
-      "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e",
+      "f2z/parameter-download-tls-nu8",
+      "bc3105033ed6e2edb905b02dc49b64efa3372cb5",
       "free2z/zuu#1235",
     ],
   },
@@ -1418,11 +1418,11 @@ function runSelfTest() {
       "the fork submodule quietly moves to another branch",
       withGitmodules(
         baseline.gitmodules.replace(
-          "branch = f2z/parameter-download-tls-nu7",
+          "branch = f2z/parameter-download-tls-nu8",
           "branch = f2z/some-other-branch",
         ),
       ),
-      "registered fork branch f2z/parameter-download-tls-nu7",
+      "registered fork branch f2z/parameter-download-tls-nu8",
     ],
     [
       "a second, unregistered fork appears in z/",
@@ -1636,11 +1636,11 @@ function runSelfTest() {
       "the register forgets which commit the librustzcash bridge builds",
       withRegister(
         baseline.register.replaceAll(
-          "60e8e5a4406e89e813e2ef8bfdbb41a877c4605e",
+          "bc3105033ed6e2edb905b02dc49b64efa3372cb5",
           "the reviewed commit",
         ),
       ),
-      "does not mention `60e8e5a4406e89e813e2ef8bfdbb41a877c4605e`",
+      "does not mention `bc3105033ed6e2edb905b02dc49b64efa3372cb5`",
     ],
     [
       "the register drops a deliberate hold from section 3",
