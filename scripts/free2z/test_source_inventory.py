@@ -26,6 +26,10 @@ class InventoryTest(unittest.TestCase):
         ]:
             self.assertEqual(module.classify(path, SCOPE)[0]['kind'], kind)
         self.assertEqual(module.classify('ts/svelte/free2z/src/New.test.ts', SCOPE)[1], 'tests-or-migrations')
+        self.assertEqual(
+            module.classify('ts/svelte/free2z/src/lib/assets/video-effects/selfie_segmenter.tflite', SCOPE)[1],
+            'non-inventory-asset',
+        )
         with self.assertRaises(ValueError):
             module.classify('ts/react/free2z/src/unknown.xyz', SCOPE)
         with self.assertRaises(ValueError):

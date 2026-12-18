@@ -2,6 +2,13 @@
   import { onMount } from "svelte";
   import ConcurrentScreenShares from "$lib/components/stream/ConcurrentScreenShares.svelte";
 
+  /** Remote sharers added after Ada and Bea, named Cy, Dee, Eli, ... */
+  export let extraSharers: string[] = [];
+  /** RealtimeKit preset values for the local participant. */
+  export let canShare = false;
+  export let maxShares = -1;
+  export let selfSharing = true;
+
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const peers = new Map<string, any>();
   const calls: string[] = [];
@@ -35,11 +42,20 @@
   peers.set("remote-b", peer("remote-b", "Bea"));
   joined.set("remote-a", peers.get("remote-a"));
   joined.set("remote-b", peers.get("remote-b"));
+  for (const name of extraSharers) {
+    const id = `remote-${name.toLowerCase()}`;
+    peers.set(id, peer(id, name));
+    joined.set(id, peers.get(id));
+  }
   const self = Object.assign(emitter("self"), {
     id: "self",
     name: "You",
-    screenShareEnabled: true,
+    screenShareEnabled: selfSharing,
     screenShareTracks: { video: {} },
+    permissions: Object.assign(emitter("permissions"), {
+      canProduceScreenshare: canShare ? "ALLOWED" : "NOT_ALLOWED",
+    }),
+    config: { maxScreenShareCount: maxShares },
   });
   let pending: Array<{
     ids: string[];

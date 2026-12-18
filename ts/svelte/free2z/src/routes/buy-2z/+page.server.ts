@@ -23,7 +23,8 @@ const CHECKOUT_REF_PATTERN = /^[a-zA-Z0-9_-]{3,128}$/;
  * - `ref`: a `/checkout/<ref>` reference, by pattern.
  * - `client_id`: the app that sent the visitor, forwarded as `app` only when
  *   usable ($lib/sdk-flow `usableClientId`). The billing page never renders
- *   it; it only switches on one neutral "go back to your app" line.
+ *   it; it switches on one "go back to your app" line, which names the app
+ *   by its registered name only when the user has a live grant for it.
  */
 function billingQuery(url: URL): URLSearchParams {
   const query = new URLSearchParams();

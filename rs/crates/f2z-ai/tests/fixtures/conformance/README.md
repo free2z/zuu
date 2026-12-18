@@ -196,7 +196,14 @@ that directory is removed in the same follow-up.
 ### Chat Completions wire expectations
 
 Every success fixture pins the entire non-streamed `response` and the ordered
-full `chunks` array. Refusals pin the full `body` error envelope. The runner uses
+full `chunks` array. The compat run also holds the provider request to the
+fixture's `expect.provider_request`, so the decoder is held to the native
+request. Two differences are tolerated: member order inside a JSON Schema
+(zuu#1793, open), and `n: 1`, which the decoder accepts without forwarding.
+`anthropic_compat_tool_loop_round1` / `_round2` are the two rounds of an
+Anthropic tool loop with thinking. `a_compat_tool_loop_with_thinking_round_trips_the_signature`
+chains them: it builds round two's assistant turn only from round one's compat
+wire, streamed and not (zuu#1792). Refusals pin the full `body` error envelope. The runner uses
 JSON equality, including unexpected fields; it does not compare a projection or
 subset. Only generated call UUIDs, receipt UUIDs and integer creation timestamps
 are replaced with typed, consistency-checked sentinels. Tool-call IDs, model IDs,

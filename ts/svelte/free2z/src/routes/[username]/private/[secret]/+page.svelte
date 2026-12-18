@@ -14,6 +14,7 @@
   import { withoutNativeRecording } from "$lib/utils/recording-controls";
   import HostRecordingControls from "$lib/components/stream/HostRecordingControls.svelte";
   import MeetingRecordingNotice from "$lib/components/stream/MeetingRecordingNotice.svelte";
+  import VideoEffectsPanel from "$lib/components/stream/VideoEffectsPanel.svelte";
   import { defineCustomElements } from "@cloudflare/realtimekit-ui/loader";
   import {
     Loader2,
@@ -584,6 +585,8 @@
             privateSecret={boundRoom.secret}
           />
         {/if}
+        <!-- #1416: outgoing-video preview and opt-in background effects. -->
+        <VideoEffectsPanel {meeting} />
       </div>
       <div class="relative flex min-h-0 w-full flex-1 flex-col">
         <!-- @ts-ignore -->

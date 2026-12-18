@@ -684,7 +684,10 @@ https://free2z.cash/buy-2z?client_id=<your registered client_id>
   back, `client_id` included. Signed in, it shows the user's balance and the
   ways to get 2Z: Zcash first (a shielded address and the account's memo),
   card second. `client_id` only says which app sent the user; nothing is
-  granted, charged or changed by opening the URL.
+  granted, charged or changed by opening the URL. The page tells the user to
+  go back to the app when they are done, naming it by its registered name
+  when the user has connected (consented to) that app. It never shows text
+  from the URL itself: for any other `client_id` it says "your app".
 - **No return redirect.** v1 has no return-URL parameter: Zcash credits after
   confirmations, so the app re-reads `balance()` when it comes back to the
   foreground.

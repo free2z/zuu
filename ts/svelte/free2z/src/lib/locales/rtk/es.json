@@ -428,5 +428,20 @@
   "debugger.system.battery.charging.label": "Estado de carga de la batería",
   "debugger.system.battery.charging.description": "El dispositivo ofrece un rendimiento óptimo cuando está conectado a la corriente.",
   "debugger.system.battery.charging.is_charging": "Cargando",
-  "debugger.system.battery.charging.is_not_charging": "No se está cargando"
+  "debugger.system.battery.charging.is_not_charging": "No se está cargando",
+  "screenshare.visibility.none": "Nadie está viendo tu pantalla.",
+  "screenshare.visibility.all": "Todos están viendo tu pantalla.",
+  "screenshare.visibility.not_viewing": "No están viendo la pantalla:",
+  "screenshare.visibility.more": "Más participantes",
+  "mic_toggle.audio_devices": "Dispositivos de audio",
+  "camera_toggle.video_devices": "Dispositivos de video",
+  "camera_toggle.mirror_video": "Reflejar mi vista previa",
+  "not_found_microphone": "No se encontró ningún micrófono",
+  "not_found_speaker": "No se encontró ningún altavoz",
+  "not_found_camera": "No se encontró ninguna cámara",
+  "device_selector_permission_needed_microphone": "Se necesita permiso para usar el micrófono",
+  "device_selector_permission_needed_speaker": "Se necesita permiso para usar los altavoces",
+  "device_selector_permission_needed_camera": "Se necesita permiso para usar la cámara",
+  "notifications.chat_message_edited": "editó un mensaje",
+  "notifications.chat_message_deleted": "eliminó un mensaje"
 }

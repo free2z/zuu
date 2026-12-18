@@ -428,5 +428,20 @@
   "debugger.system.battery.charging.label": "État de charge de la batterie",
   "debugger.system.battery.charging.description": "Un appareil branché sur secteur offre des performances optimales.",
   "debugger.system.battery.charging.is_charging": "En charge",
-  "debugger.system.battery.charging.is_not_charging": "Pas en charge"
+  "debugger.system.battery.charging.is_not_charging": "Pas en charge",
+  "screenshare.visibility.none": "Personne ne regarde votre écran.",
+  "screenshare.visibility.all": "Tout le monde regarde votre écran.",
+  "screenshare.visibility.not_viewing": "Ne regardent pas votre écran :",
+  "screenshare.visibility.more": "Plus de participants",
+  "mic_toggle.audio_devices": "Périphériques audio",
+  "camera_toggle.video_devices": "Périphériques vidéo",
+  "camera_toggle.mirror_video": "Afficher mon aperçu en miroir",
+  "not_found_microphone": "Aucun microphone détecté",
+  "not_found_speaker": "Aucun haut-parleur détecté",
+  "not_found_camera": "Aucune caméra détectée",
+  "device_selector_permission_needed_microphone": "Autorisation d’utiliser le microphone requise",
+  "device_selector_permission_needed_speaker": "Autorisation d’utiliser les haut-parleurs requise",
+  "device_selector_permission_needed_camera": "Autorisation d’utiliser la caméra requise",
+  "notifications.chat_message_edited": "a modifié un message",
+  "notifications.chat_message_deleted": "a supprimé un message"
 }

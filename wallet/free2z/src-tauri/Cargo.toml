@@ -60,7 +60,7 @@ tauri-plugin-opener = "2"
 # `src/lib/api/http.ts`) and needs no jar, so this surface's HTTP client is
 # stateless: it carries only the credentials the caller put on the request.
 # The rest of the default set is kept verbatim.
-tauri-plugin-http = { version = "2.5.9", default-features = false, features = [
+tauri-plugin-http = { version = "2.10.0", default-features = false, features = [
     "rustls-tls",
     "http2",
     "charset",
@@ -68,6 +68,9 @@ tauri-plugin-http = { version = "2.5.9", default-features = false, features = [
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Decodes the `client-config` fetch header exactly as tauri-plugin-http does,
+# so the Android purchase bridge judges the same bytes the plugin executes.
+percent-encoding = "2.3"
 
 [dev-dependencies]
 # `tauri::test::mock_builder` + the REAL `generate_context!()` ACL. This is the

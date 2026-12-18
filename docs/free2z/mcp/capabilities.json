@@ -1258,6 +1258,16 @@
       "next_step": "Add a separately reviewed delegated-finance policy and strong account authentication proof; use the account browser flow meanwhile."
     },
     {
+      "operation_id": "economy_credit_activity",
+      "method": "GET",
+      "path": "/api/economy/credit-activity/",
+      "summary": "Posted 2Z usage-credit journal activity for the signed-in account (#1300).",
+      "supported": false,
+      "keywords": "",
+      "reason": "Native financial self-service rejects bearer delegation, including agreements, payouts and signatures.",
+      "next_step": "Add a separately reviewed delegated-finance policy and strong account authentication proof; use the account browser flow meanwhile."
+    },
+    {
       "operation_id": "economy_earnings",
       "method": "GET",
       "path": "/api/economy/earnings/",
