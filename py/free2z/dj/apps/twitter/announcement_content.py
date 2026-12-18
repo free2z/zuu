@@ -69,16 +69,21 @@ class Facts:
     is_reply: bool = False
     og_card_url: str = ""   # zPage Svelte OG card, for the image fallback
     include_link: bool = True  # False: a plain post (X bills ~13x less)
+    # AI art only: the slot's style/subject caption and the image prompt.
+    art_caption: str = ""
+    art_prompt: str = ""
 
     @property
     def digest(self) -> str:
         """Fingerprint of everything copy may be derived from."""
-        payload = json.dumps(
-            [self.kind, self.url, self.title, self.creator, self.x_handle,
-             self.description, self.excerpt, self.is_reply, self.include_link,
-             self.og_card_url],
-            ensure_ascii=False,
-        )
+        fields = [self.kind, self.url, self.title, self.creator, self.x_handle,
+                  self.description, self.excerpt, self.is_reply,
+                  self.include_link, self.og_card_url]
+        if self.art_caption or self.art_prompt:
+            # Only for the art kind, so rows of the older kinds keep the
+            # digest their already-generated copy was stored under.
+            fields += [self.art_caption, self.art_prompt]
+        payload = json.dumps(fields, ensure_ascii=False)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -308,7 +313,13 @@ def template_copy(facts: Facts, *, neutral: bool = False) -> str:
     from dj.apps.twitter.models import Announcement
 
     credit = _credit(facts)
-    if facts.kind == Announcement.ZPAGE_FIRST_PUBLISHED:
+    if facts.kind == Announcement.AI_ART:
+        if facts.title and not neutral:
+            lines = [f"Original art for Free2Z: {facts.art_caption}",
+                     f"Inspired by “{_short(facts.title, 80)}” by {credit}"]
+        else:
+            lines = [f"Original art for Free2Z: {facts.art_caption}"]
+    elif facts.kind == Announcement.ZPAGE_FIRST_PUBLISHED:
         if neutral or not facts.title:
             lines = [f"New on Free2Z by {credit}"]
         else:
@@ -458,6 +469,17 @@ NEUTRAL_THEME = "a lively online conversation"
 
 
 def generate_copy(facts: Facts, *, use_llm: bool = True) -> Copy:
+    from dj.apps.twitter.models import Announcement
+
+    if facts.kind == Announcement.AI_ART:
+        # Deterministic copy, no model call: the only page text it carries is
+        # the title of a page whose own announcement the model already
+        # reviewed (see announcements.ai_art_candidates).
+        return Copy(
+            text=template_copy(facts),
+            image_prompt=_short(facts.art_prompt, IMAGE_PROMPT_CHARS),
+            source=TEMPLATE_SOURCE,
+        )
     fallback_theme = facts.title or NEUTRAL_THEME
     if use_llm:
         from dj.apps.twitter import deadline
@@ -498,6 +520,58 @@ def generate_copy(facts: Facts, *, use_llm: bool = True) -> Copy:
         image_prompt=_short(sanitize_post(fallback_theme), IMAGE_PROMPT_CHARS),
         source=TEMPLATE_SOURCE,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Original AI art: styles and motifs
+# --------------------------------------------------------------------------- #
+#(caption, image-prompt style). The style rotates every slot and the motif
+#every full round of styles, so consecutive posts never share a style and
+#the house-themed text/prompt only repeats after len(STYLES) x len(MOTIFS)
+#slots (style = slot % S, motif = (slot // S) % M: every pair once).
+ART_STYLES = (
+    ("woodcut", "a bold black-and-white woodcut print with heavy carved lines"),
+    ("watercolor", "a loose, luminous watercolor with soft bleeding edges"),
+    ("risograph", "a two-color risograph print with grainy overlapping inks"),
+    ("paper cut", "a layered paper-cut diorama with deep soft shadows"),
+    ("isometric", "a clean isometric miniature world with crisp geometry"),
+    ("ukiyo-e", "an ukiyo-e inspired print with flat color and fine linework"),
+    ("stained glass", "a stained-glass window with jewel-toned panes"),
+    ("gouache", "a matte gouache painting in warm mid-century colors"),
+    ("pixel art", "detailed 16-bit pixel art with a limited palette"),
+    ("linocut", "a textured two-tone linocut with expressive cuts"),
+)
+ART_MOTIFS = (
+    ("shielded by default", "a lantern-lit harbour where every boat "
+     "sails under a closed, glowing shield"),
+    ("creators, paid directly", "a bustling night market where makers "
+     "trade glowing coins hand to hand"),
+    ("privacy as a garden", "a walled garden of luminous plants tended "
+     "by quiet gardeners"),
+    ("the open ledger", "an endless library whose books are sealed with "
+     "golden wax"),
+    ("a new block", "a lighthouse sending a fresh beam across a calm sea "
+     "of stars"),
+    ("many voices", "a circle of mismatched lanterns rising together into "
+     "the dusk"),
+    ("the long game", "a mountain path lined with small stone cairns, "
+     "each a little higher"),
+)
+
+
+def art_theme(slot: int, title: str = "") -> tuple[str, str]:
+    """``(caption, image theme)`` for one art slot. Deterministic."""
+    style_name, style = ART_STYLES[slot % len(ART_STYLES)]
+    if title:
+        subject = f"an evocative scene inspired by the theme “{_short(title, 100)}”"
+        caption = style_name
+    else:
+        motif_name, subject = ART_MOTIFS[
+            (slot // len(ART_STYLES)) % len(ART_MOTIFS)
+        ]
+        caption = f"{motif_name}, in {style_name}"
+    prompt = sanitize_post(f"{style}: {subject}.")
+    return caption, _short(prompt, IMAGE_PROMPT_CHARS)
 
 
 # --------------------------------------------------------------------------- #
