@@ -1378,6 +1378,7 @@
         "cardTab": "Carte",
         "description": "Achetez des 2Z pour partager des crédits, vous abonner et promouvoir des contenus.",
         "returnToApp": "Une fois terminé, revenez à votre application. Elle affichera votre nouveau solde dès que votre paiement sera crédité.",
+        "returnToNamedApp": "Une fois terminé, revenez à « {app} ». L'application affichera votre nouveau solde dès que votre paiement sera crédité.",
         "title": "Recharger le solde",
         "zcashTab": "Zcash"
       },

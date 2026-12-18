@@ -1378,6 +1378,7 @@
         "cardTab": "Card",
         "description": "Purchase 2Z to share usage credits, subscribe, and boost content.",
         "returnToApp": "When you're done, go back to your app. It will pick up your new balance once your payment is credited.",
+        "returnToNamedApp": "When you're done, go back to “{app}”. The app will pick up your new balance once your payment is credited.",
         "title": "Top Up Balance",
         "zcashTab": "Zcash"
       },
