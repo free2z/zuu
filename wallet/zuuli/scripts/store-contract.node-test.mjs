@@ -297,6 +297,8 @@ test("provider locale mappings must be one-to-one", async (t) => {
 // Current-source checking is independently usable for an unapproved draft.
 // It is the same provenance check publication requires, without inventing approval.
 test("current-source draft validation exercises publish provenance while approval stays blocked", async (t) => {
+  const live = await validateStoreContract();
+  assert.equal(live.publicationReady, false);
   await rejectsCode(() => validateStoreContract({ publish: true }), "NOT_PUBLICATION_READY");
   const root = await currentSourceFixture();
   t.after(() => removeFixture(root));
@@ -332,7 +334,10 @@ test("publish cannot opt out of current source validation", async (t) => {
   // Positive control: the approved fixture publishes while its source is current.
   await validateStoreContract({ root, publish: true });
   await writeFile(resolve(root, "index.html"), "changed production renderer\n");
-  await rejectsCode(() => validateStoreContract({ root, publish: true, enforceCurrentSource: false }), "STALE_CAPTURE");
+  await rejectsCode(() => validateStoreContract({ root, publish: true }), "STALE_CAPTURE");
+  await rejectsCode(() => validateStoreContract({ root, publish: true, enforceCurrentSource: true }), "STALE_CAPTURE");
+  const synthetic = await validateStoreContract({ root, publish: true, enforceCurrentSource: false });
+  assert.equal(synthetic.publicationReady, true);
 });
 
 test("synthetic approval control completes local publish validation without approving the actual catalog", async (t) => {
@@ -349,7 +354,9 @@ test("synthetic approval control completes local publish validation without appr
   await writeJson(manifestPath, value);
   // Only a temporary manifest supplies synthetic approval, and only a temporary
   // copy supplies current provenance. The saved pixels, rendered-text digests,
-  // production source bytes and the git commit comparison are all real.
+  // production source bytes and the git commit comparison are all real. The
+  // live tree is not checked here, so an ordinary src edit does not fail this
+  // control. `--publish` and `--current-source` still reject a stale record.
   const result = await validateStoreContract({ root, manifestPath, publish: true });
   assert.equal(result.screenshotSets.reduce((sum, set) => sum + set.count, 0), 20);
   assert.deepEqual(await readFile(resolve(projectRoot, "store/manifest.json")), actualManifest);

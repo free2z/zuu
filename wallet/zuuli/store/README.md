@@ -103,8 +103,10 @@ The contract tests also complete the full local publish check using a temporary
 synthetic approval manifest against a temporary copy of the current source and
 the real PNGs, whose capture provenance is rebound to a local commit of that
 copy. That positive control never modifies the actual manifest, record or
-config, and never grants listing approval. Negative tests prove that
-`--current-source` and `--publish` still refuse drifted render inputs.
+config, and never grants listing approval. It does not require the live tree's
+capture record to match current product source, so an ordinary `src` edit does
+not fail this control. `--publish` and `--current-source` still reject stale
+provenance.
 
 Every ZUULI pull request instead runs `node scripts/store-render-equivalence.mjs`
 (`zuuli / frontend`, #1782). It never accepts a changed capture contract. If

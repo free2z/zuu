@@ -63,6 +63,9 @@ FORBIDDEN_USERNAMES = [
     # reached at `/tag` again.
     "tag",
     "trending",
+    # `/following`, the signed-in reader's feed. Probed 2026-12-14:
+    # GET /api/creator/following/ -> 404, so no live creator holds it.
+    "following",
     # The OIDC provider's pages: the consent screen at
     # `/oauth/authorize`, the account's connected apps at `/account/apps`,
     # and the developer console at `/developers/apps`. Probed 2026-09-27:

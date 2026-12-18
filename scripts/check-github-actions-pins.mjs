@@ -89,6 +89,28 @@ const RUST_ROOT_CONTRACTS = [
           "wallet/zuuli/src-tauri/unknown-input.bin",
           "z/openmls/openmls",
           "rs/crates/f2z-diagnostics/src/lib.rs",
+          // Everything a macOS/Windows/iOS job builds from or executes must
+          // keep selecting it; the #1785 CI-policy carve-out may not reach any
+          // of these. The workflow itself, its cache action, the toolchain
+          // pins, the submodules, and each script a Rust job runs.
+          ".github/workflows/zuuli.yml",
+          ".github/actions/zuuli-rust-cache/action.yml",
+          "rust-toolchain.toml",
+          "wallet/rust-toolchain.toml",
+          "rs/rust-toolchain.toml",
+          ".gitmodules",
+          "z/zcash/librustzcash",
+          "scripts/check-rust-toolchain.sh",
+          "scripts/check-rust-clippy.sh",
+          "scripts/check-rust-fmt.sh",
+          "scripts/check-rust-deny.sh",
+          "scripts/check-f2z-sdk-mobile.py",
+          "scripts/check-tauri-plugin-permissions.mjs",
+          "scripts/check-librustzcash-compat.mjs",
+          "scripts/check-zuuli-android-gate.mjs",
+          ".github/scripts/RemoveDistrustedRoots.java",
+          "wallet/zuuli/src-tauri/gen/apple/project.yml",
+          "wallet/plugins/tauri-plugin-notify/tests/check-mobile.py",
         ],
       },
       {
@@ -215,6 +237,51 @@ const RUST_ROOT_CONTRACTS = [
       ],
       [
         "wallet/free2z/src-tauri/src/http.test.ts",
+        { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
+      ],
+      // #1785: CI-policy inputs no Rust or native job reads. Each still runs
+      // the frontend suites (zuuli/surfaces) but skips every macOS, Windows and
+      // iOS job; their own checkers run unconditionally in `changes`/`gate`.
+      ...["scripts/check-ci-trust.mjs", "scripts/ci-trust-bootstrap.mjs",
+        "scripts/check-github-actions-pins.mjs",
+        "scripts/check-zuuli-store-capture-image.mjs",
+        ".github/containers/zuuli-store-capture/Dockerfile",
+        "docs/zuuli/build/ZUULI-LINUX-BUILD-IMAGE.md",
+        "docs/zuuli/build/ZUULI-STORE-CAPTURE-IMAGE.md",
+        ".github/workflows/e2e2z-release.yml", ".github/workflows/free2z-release.yml",
+        ".github/workflows/zuuli-store-capture-image.yml",
+        ".github/workflows/zuuli-packaging.yml", ".github/workflows/zuuli-release.yml",
+        ".github/workflows/zuuli-store-audit.yml", ".github/workflows/zuuli-store-publish.yml",
+        ".github/workflows/zuuli-testflight-bootstrap.yml",
+        ".github/workflows/zuuli-testflight-recovery.yml",
+        ".github/workflows/cache-cleanup.yml"].map((file) => [file,
+        { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" }]),
+      // The carve-out is per-file: a policy file beside any real platform
+      // input still selects the whole native matrix.
+      [
+        "scripts/check-ci-trust.mjs\0wallet/zuuli/src-tauri/src/lib.rs",
+        { zuuli: "true", rust: "true", zuuallet_schema: "true", surfaces: "true" },
+      ],
+      [
+        "scripts/check-github-actions-pins.mjs\0scripts/check-rust-clippy.sh",
+        { zuuli: "true", rust: "true", zuuallet_schema: "true", surfaces: "true" },
+      ],
+      [
+        ".github/workflows/zuuli-release.yml\0wallet/zuuli/src-tauri/tauri.conf.json",
+        { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
+      ],
+      [
+        ".github/workflows/zuuli-release.yml\0.github/workflows/zuuli.yml",
+        { zuuli: "true", rust: "true", zuuallet_schema: "true", surfaces: "true" },
+      ],
+      // Exact paths, not prefixes: a sibling of an excused name selects nothing,
+      // and the policy checkers the carve-out deliberately omits still select.
+      [
+        "scripts/check-ci-trust.mjs.orig",
+        { zuuli: "false", rust: "false", zuuallet_schema: "false", surfaces: "false" },
+      ],
+      [
+        "scripts/check-zuuli-android-gate.mjs",
         { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" },
       ],
       // A test *and* a source file in one commit still selects the full gate:
@@ -810,7 +877,7 @@ const REQUIRED_STEP_ENVIRONMENTS = new Map([
     new Map([
       [
         "BASE_SHA",
-        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
       ],
     ]),
   ],
@@ -2712,7 +2779,7 @@ function rustRootWorkflowFailures(relativeFile, lines, contract, embeddedInputs 
     const body = lines.slice(selectorRun.index + 1, selector.end).join("\n");
     const selectorArms = [
       ...body.matchAll(
-        /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*([A-Za-z0-9_]+)=true\s*\n(?:\s*\[\[ "\$frontend_only" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
+        /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*([A-Za-z0-9_]+)=true\s*\n(?:\s*\[\[ "\$rust_excused" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
       ),
     ].filter((match) => match[2] === contract.selectorOutput);
     if (selectorArms.length !== 1) {
@@ -3117,7 +3184,7 @@ function nativeClippySelectorFailures(relativeFile, lines, changes) {
   const body = lines.slice(run.index + 1, detector.end).join("\n");
   const arms = new Map();
   for (const match of body.matchAll(
-    /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*(zuuli|zuuallet_schema)=true\s*\n(?:\s*\[\[ "\$frontend_only" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
+    /^\s*case "\$file" in\s*\n\s*([^\n)]+)\)\s*\n\s*(zuuli|zuuallet_schema)=true\s*\n(?:\s*\[\[ "\$rust_excused" == true \]\] \|\| rust=true\s*\n)?\s*;;\s*\n\s*esac\s*$/gm,
   )) {
     const output = match[2];
     if (arms.has(output)) {
@@ -4382,13 +4449,44 @@ function runRustRootWorkflowMutationTests(repoRoot) {
         'must actively select "wallet/e2e2z/src/lib/messaging/bridge.ts"');
       assertWorkflowFailure(contract, source,
         "wallet/ rejects excusing all unknown native inputs",
-        (value) => mutateJob(value, "changes", '            frontend_only=false',
-          '            frontend_only=true'),
+        (value) => mutateJob(value, "changes", '            rust_excused=false',
+          '            rust_excused=true'),
+        'selector output rust must actively select');
+      // #1785's CI-policy carve-out is an exact-path list. Widening it to a
+      // glob, or to anything a Rust/native job actually builds from, must be
+      // red: these are the ways a platform-breaking change could skip.
+      for (const [label, widened, needle] of [
+        ["every script", "scripts/*", 'must leave rust true for "scripts/check-zuuli-android-gate.mjs"'],
+        ["the required workflow", ".github/workflows/zuuli.yml",
+          'selector output rust must actively select ".github/workflows/zuuli.yml"'],
+        ["every workflow", ".github/workflows/*",
+          'selector output rust must actively select ".github/workflows/zuuli.yml"'],
+        ["a Rust script", "scripts/check-rust-clippy.sh",
+          'selector output rust must actively select "scripts/check-rust-clippy.sh"'],
+        ["the Rust cache action", ".github/actions/zuuli-rust-cache/*",
+          'selector output rust must actively select ".github/actions/zuuli-rust-cache/action.yml"'],
+        ["the toolchain pin", "rust-toolchain.toml",
+          'selector output rust must actively select "rust-toolchain.toml"'],
+        ["the Apple project", "wallet/zuuli/src-tauri/gen/apple/*",
+          'selector output rust must actively select "wallet/zuuli/src-tauri/gen/apple/project.yml"'],
+        ["wallet Rust sources", "wallet/*",
+          'selector output rust must actively select "wallet/ordinary.rs"'],
+      ]) {
+        assertWorkflowFailure(contract, source,
+          `wallet/ rejects widening the CI-policy carve-out to ${label}`,
+          (value) => mutateJob(value, "changes", "              scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|",
+            `              ${widened}|scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|`),
+          needle);
+      }
+      assertWorkflowFailure(contract, source,
+        "wallet/ rejects a carve-out that excuses the selector's whole change set",
+        (value) => mutateJob(value, "changes", "              scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|",
+          "              *|scripts/check-ci-trust.mjs|scripts/ci-trust-bootstrap.mjs|"),
         'selector output rust must actively select');
       assertWorkflowFailure(contract, source,
         "wallet/ rejects running native jobs on ordinary TSX",
-        (value) => mutateJob(value, "changes", '[[ "$frontend_only" == true ]] || rust=true',
-          '[[ "$frontend_only" == true ]] || rust=true\n                rust=true'),
+        (value) => mutateJob(value, "changes", '[[ "$rust_excused" == true ]] || rust=true',
+          '[[ "$rust_excused" == true ]] || rust=true\n                rust=true'),
         'must leave rust false');
       // The markdown-only guard is a *negative* selector: it exists to keep
       // `wallet/zuuli/*`, `wallet/free2z/*` and `wallet/e2e2z/*` from dragging
@@ -5968,8 +6066,8 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job changes step Detect release-impacting ZUULI changes environment differs from its exact reviewed allowlist",
       source: source.replace(
-        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n",
-        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n          PATH: ./ci-shims\n",
+        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n",
+        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n          PATH: ./ci-shims\n",
       ),
     },
     {
@@ -6025,7 +6123,7 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job changes step Detect release-impacting ZUULI changes environment differs from its exact reviewed allowlist",
       source: source.replace(
-        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n",
+        "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n",
         "",
       ),
     },
@@ -6079,8 +6177,8 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       needle:
         "required job changes defaults.run.working-directory differs from its exact reviewed value",
       source: source.replace(
-        "    timeout-minutes: 5\n    outputs:\n",
-        "    timeout-minutes: 5\n    defaults:\n      run:\n        working-directory: bypass\n    outputs:\n",
+        "    timeout-minutes: 10\n    outputs:\n",
+        "    timeout-minutes: 10\n    defaults:\n      run:\n        working-directory: bypass\n    outputs:\n",
       ),
     },
     {
@@ -6580,7 +6678,7 @@ function runSelfTest(repoRoot) {
     "          node scripts/check-wallet-android-sdk.mjs",
     "      - name: Detect release-impacting ZUULI changes",
     "        env:",
-    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
     "        run: true",
     "      - name: Verify the required Rust/WASM build boundary",
     "        run: |",
@@ -7806,6 +7904,65 @@ jobs:
           outputs: { zuuli: "false", rust: "false", zuuallet_schema: "false", surfaces: "" },
         },
       },
+    },
+    // #1785: a CI-policy-only change (scripts/check-ci-trust.mjs, a release
+    // workflow) selects the frontend suites and nothing that runs on macOS,
+    // Windows or iOS. The gate goes green on the deliberate skips.
+    {
+      name: "a CI-policy-only change is green with every platform job skipped (#1785)",
+      policyOutcome: "success",
+      needs: {
+        changes: {
+          result: "success",
+          outputs: { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" },
+        },
+        rust_native_clippy: { result: "skipped", outputs: {} },
+        rust_native_tests: { result: "skipped", outputs: {} },
+        rust_crypto_targets: { result: "skipped", outputs: {} },
+        sdk_native: { result: "skipped", outputs: {} },
+        sdk_mobile: { result: "skipped", outputs: {} },
+      },
+    },
+    // A skip is legitimate only when the selector said "unchanged". Every
+    // macOS/Windows/iOS job, once selected, must report success: a failed or
+    // cancelled platform build can never turn the required gate green, and an
+    // unselected platform job that ran anyway (selector/`if:` drift) is just as
+    // fatal as one that skipped when selected.
+    ...["rust_native_clippy", "rust_native_tests", "rust_crypto_targets", "sdk_native", "sdk_mobile"].flatMap((job) => [
+      ...["failure", "cancelled", "skipped"].map((result) => ({
+        name: `selected platform job ${job} cannot report ${result}`,
+        policyOutcome: "success",
+        needle: `required job ${job} must be success, got ${result}`,
+        needs: {
+          changes: { result: "success", outputs: { zuuli: "true", rust: "true", zuuallet_schema: "false", surfaces: "true" } },
+          [job]: { result },
+        },
+      })),
+      ...["failure", "cancelled", "success"].map((result) => ({
+        name: `unselected platform job ${job} cannot report ${result}`,
+        policyOutcome: "success",
+        needle: `required job ${job} must be skipped, got ${result}`,
+        needs: {
+          changes: { result: "success", outputs: { zuuli: "true", rust: "false", zuuallet_schema: "false", surfaces: "true" } },
+          [job]: { result },
+        },
+      })),
+    ]),
+    // The selector itself must succeed before any skip is honoured: a failed,
+    // cancelled or skipped change detector fails the gate closed.
+    ...["failure", "cancelled", "skipped"].map((result) => ({
+      name: `change detection that reports ${result} fails the gate closed`,
+      policyOutcome: "success",
+      needle: `change detection did not pass: ${result}`,
+      needs: {
+        changes: { result, outputs: { zuuli: "false", rust: "false", zuuallet_schema: "false", surfaces: "false" } },
+      },
+    })),
+    {
+      name: "change detection without outputs fails the gate closed",
+      policyOutcome: "success",
+      needle: "change detection outputs are missing",
+      needs: { changes: { result: "success" } },
     },
   ];
 

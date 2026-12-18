@@ -112,3 +112,14 @@ def send_comment_to_pubsub(sender, instance: Comment, created, **kwargs):
         ensure_topic=True,
         using=kwargs.get('using'),
     )
+
+    # AI tagging on the shared Procrastinate worker instead of the resident
+    # `tag_comments` listener (#1264), once COMMENT_TAGGING_TRANSPORT says
+    # so. The job row joins this transaction like the outbox row above: a
+    # rollback takes it with it and a crash cannot lose it. The Pub/Sub event
+    # is still published for `aiscore_comments`; the listener, seeing the
+    # same setting, no longer tags.
+    if settings.COMMENT_TAGGING_TRANSPORT == 'task':
+        from .tasks import defer_tag_comment
+
+        defer_tag_comment(instance.uuid, using=kwargs.get('using') or 'default')

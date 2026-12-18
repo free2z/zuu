@@ -120,19 +120,23 @@ def consume_token(otp_secret, token):
 class TotpGate(enum.Enum):
     """How:func:`check_user_totp` answered.
 
-    Three outcomes, not two, because a login has to know WHICH way it
+    More than two outcomes, because a login has to know WHICH way it
     passed: ``NOT_ENROLLED`` lets the login through without a second factor,
     ``VERIFIED`` means a code was checked and burned, and only the latter
     earns ``otp``/``mfa`` in the session's recorded ``amr``.
     """
 
     REFUSED = "refused"
+    # Refused without looking at the code: the shared per-account budget is
+    # spent. Distinct so a caller can say "wait" instead of "wrong code"
+    # (a correct code is refused too until the window passes).
+    EXHAUSTED = "exhausted"
     NOT_ENROLLED = "not-enrolled"
     VERIFIED = "verified"
 
     @property
     def passed(self) -> bool:
-        return self is not TotpGate.REFUSED
+        return self in (TotpGate.NOT_ENROLLED, TotpGate.VERIFIED)
 
     @property
     def second_factor(self):
@@ -200,8 +204,10 @@ def check_user_totp(user, token) -> TotpGate:
         # A shared per-account budget complements source-IP throttles. New
         # clients, routes or source addresses must not reopen six-digit guesses.
         attempt = claim_totp_attempt('account', user.pk, TOTP_ATTEMPT_TTL_SECONDS)
-        if attempt is None or attempt > TOTP_ATTEMPT_LIMIT:
+        if attempt is None:
             return TotpGate.REFUSED
+        if attempt > TOTP_ATTEMPT_LIMIT:
+            return TotpGate.EXHAUSTED
         if consume_token(otp_secret, token):
             user._verified_totp_binding = factor_binding(otp_secret)
             clear_totp_attempt('account', user.pk)

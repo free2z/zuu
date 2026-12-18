@@ -7,9 +7,10 @@ No automatic retries of non-idempotent provider POSTs.
 import re
 import uuid
 
-import requests
 from django.conf import settings
 from django.utils.dateparse import parse_datetime
+
+from .client import DyteClient, ProviderError, ProviderNotFoundError, v4_settings_present
 
 
 class ProviderUnavailable(Exception):
@@ -22,47 +23,35 @@ def configured():
         and settings.RTK_PRODUCER_APP_ID
         and settings.RTK_PRODUCER_API_TOKEN
         and settings.RTK_PRODUCER_HOST_PRESET
-        # Viewer joins still use the compatibility API for this same app.
-        and settings.DYTE_ORG == settings.RTK_PRODUCER_APP_ID
-        and settings.DYTE_KEY
+        # Viewer joins use the main v4 client, which must target this app.
+        and v4_settings_present()
+        and settings.RTK_APP_ID == settings.RTK_PRODUCER_APP_ID
     )
 
 
 class ProducerProvider:
-    def __init__(self):
+    def __init__(self, *, transport=None):
         if not configured():
             raise ProviderUnavailable()
-        self.base = (
-            "https://api.cloudflare.com/client/v4/accounts/"
-            f"{settings.RTK_PRODUCER_ACCOUNT_ID}/realtime/kit/"
-            f"{settings.RTK_PRODUCER_APP_ID}"
+        # The one RealtimeKit client (bounded timeouts, validated envelopes,
+        # secret-free failure logs), scoped to the producer's own token.
+        self.client = DyteClient(
+            transport=transport,
+            account_id=settings.RTK_PRODUCER_ACCOUNT_ID,
+            app_id=settings.RTK_PRODUCER_APP_ID,
+            api_token=settings.RTK_PRODUCER_API_TOKEN,
         )
 
-    def request(self, method, path, *, absent_ok=False, **kwargs):
+    def request(self, method, path, *, absent_ok=False, json=None, params=None):
         try:
-            response = requests.request(
-                method,
-                self.base + path,
-                headers={"Authorization": f"Bearer {settings.RTK_PRODUCER_API_TOKEN}"},
-                timeout=(
-                    settings.DYTE_CONNECT_TIMEOUT_SECONDS,
-                    settings.DYTE_READ_TIMEOUT_SECONDS,
-                ),
-                **kwargs,
-            )
-            if absent_ok and response.status_code == 404:
+            return self.client.request(
+                method, path.lstrip("/"), payload=json, params=params
+            ).json()["data"]
+        except ProviderNotFoundError:
+            if absent_ok:
                 return {}
-            body = response.json()
-            if response.status_code >= 300 or body.get("success") is not True:
-                raise ProviderUnavailable()
-            return body["data"]
-        except (
-            requests.RequestException,
-            ValueError,
-            KeyError,
-            TypeError,
-            AttributeError,
-        ):
+            raise ProviderUnavailable() from None
+        except ProviderError:
             # Never return/log response prose, credentials, or private URLs.
             raise ProviderUnavailable() from None
 

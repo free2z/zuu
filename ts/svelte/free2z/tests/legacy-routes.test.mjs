@@ -490,6 +490,9 @@ const CLAIMED_TOP_LEVEL_SEGMENTS = new Set([
   "sitemap-v2.xml",
   "sitemap.xml",
   "trending",
+  // The /following feed. Probed 2026-12-14: GET /api/creator/following/ ->
+  // 404, and `following` is reserved in FORBIDDEN_USERNAMES.
+  "following",
   // Introduced by. Each one probed; see above.
   "ai",
   "begin",

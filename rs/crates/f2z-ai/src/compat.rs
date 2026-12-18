@@ -134,12 +134,38 @@ pub fn decode_chat_completions(input: &[u8]) -> Result<ChatRequest, DecodeError>
             .as_object()
             .ok_or_else(|| DecodeError::new("/f2z", "object_required"))?;
         for key in ext.keys() {
-            if key != "max_output_tokens_strict" {
+            if key != "max_output_tokens_strict" && key != "reasoning" {
                 return Err(DecodeError::new(
                     &format!("/f2z/{}", pointer_segment(key)),
                     "unknown",
                 ));
             }
+        }
+        // The unified reasoning controls (zuu#1151) have no Chat Completions
+        // member beyond `reasoning_effort`, so they travel in the gateway's
+        // own extension object, in the native shape.
+        if let Some(reasoning) = ext.get("reasoning") {
+            let members = checked_object(
+                reasoning,
+                "/f2z/reasoning",
+                &["effort", "budget_tokens", "summary"],
+            )?;
+            for (key, value) in members {
+                let valid = match key.as_str() {
+                    "effort" => {
+                        matches!(value.as_str(), Some("minimal" | "low" | "medium" | "high"))
+                    }
+                    "budget_tokens" => value.as_u64().is_some(),
+                    _ => matches!(value.as_str(), Some("auto" | "none")),
+                };
+                if !valid {
+                    return Err(DecodeError::new(
+                        &format!("/f2z/reasoning/{}", pointer_segment(key)),
+                        "invalid_field",
+                    ));
+                }
+            }
+            object.insert("reasoning".into(), reasoning.clone());
         }
         if let Some(v) = ext.get("max_output_tokens_strict") {
             if !v.is_boolean() {
@@ -383,6 +409,7 @@ pub fn decode_chat_completions(input: &[u8]) -> Result<ChatRequest, DecodeError>
                     let key = match key.as_str() {
                         "max_output_tokens" => "max_completion_tokens",
                         "max_output_tokens_strict" => "f2z/max_output_tokens_strict",
+                        "reasoning" => "f2z/reasoning",
                         key => key,
                     };
                     return Err(DecodeError::new(&format!("/{key}"), "invalid_field"));
@@ -599,6 +626,19 @@ impl ChatStream {
                 }
                 chunk
             }
+            // `delta.reasoning_content`, as xAI streams it; OpenAI clients
+            // ignore the member (design §3.1.2). A delta that only carries
+            // provider state has nothing a Chat Completions client can use.
+            Event::ReasoningDelta(delta) if self.meta.is_some() => {
+                if delta.text.is_empty() {
+                    return None;
+                }
+                self.chunk(
+                    serde_json::json!({"reasoning_content":delta.text}),
+                    Value::Null,
+                    Value::Null,
+                )
+            }
             Event::ToolCallDelta(delta) if self.meta.is_some() => {
                 let next = u32::try_from(self.fragment_indices.len()).unwrap_or(u32::MAX);
                 let index = *self.fragment_indices.entry(delta.index).or_insert(next);
@@ -743,19 +783,32 @@ pub(crate) fn render_nonstream(value: Value, success: bool) -> Value {
         return value;
     }
     let message = value.get("message").unwrap_or(&Value::Null);
-    let text = message
-        .get("content")
-        .unwrap_or(&Value::Null)
-        .as_array()
-        .map(|parts| {
-            parts
-                .iter()
-                .filter_map(|p| p.get("text").and_then(Value::as_str))
-                .collect::<String>()
-        })
-        .unwrap_or_default();
+    // Text and reasoning parts both carry `text`: select by type.
+    let joined = |kind: &str| {
+        message
+            .get("content")
+            .unwrap_or(&Value::Null)
+            .as_array()
+            .map(|parts| {
+                parts
+                    .iter()
+                    .filter(|p| p.get("type").and_then(Value::as_str) == Some(kind))
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect::<String>()
+            })
+            .unwrap_or_default()
+    };
+    let text = joined("text");
+    let reasoning = joined("reasoning");
     let calls: Vec<Value> = message.get("tool_calls").unwrap_or(&Value::Null).as_array().into_iter().flatten().map(|c| serde_json::json!({"id":c["id"],"type":"function","function":{"name":c["name"],"arguments":c["arguments"]}})).collect();
     let mut assistant = serde_json::json!({"role":"assistant","content":text});
+    // xAI's (and DeepSeek's) Chat Completions member for reasoning text;
+    // OpenAI clients ignore it (design §3.1.2). Only when there is some.
+    if !reasoning.is_empty()
+        && let Some(object) = assistant.as_object_mut()
+    {
+        object.insert("reasoning_content".into(), reasoning.into());
+    }
     if !calls.is_empty()
         && let Some(object) = assistant.as_object_mut()
     {
