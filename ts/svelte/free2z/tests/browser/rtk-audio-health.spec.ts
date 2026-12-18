@@ -208,6 +208,13 @@ test("the shipped rtk-participants-audio plays the replacement track after a rec
   page,
 }) => {
   await page.goto("/search");
+  await page.evaluate(() => {
+    const button = document.createElement("button");
+    button.id = "rtk-audio-playback-probe";
+    button.textContent = "Start audio playback probe";
+    document.body.prepend(button);
+  });
+  await page.locator("#rtk-audio-playback-probe").click();
   const playing = await page.evaluate(async () => {
     const loaderModule = "/@id/@cloudflare/realtimekit-ui/loader";
     const { defineCustomElements } = await import(
@@ -242,8 +249,18 @@ test("the shipped rtk-participants-audio plays the replacement track after a rec
       permissions: {},
     });
     const logger = { error() {}, warn() {}, info() {}, debug() {}, log() {} };
+    let chromiumChecks = 0;
     const meeting = {
-      __internals__: { logger, browserSpecs: { isFirefox: () => false } },
+      __internals__: {
+        logger,
+        browserSpecs: {
+          isFirefox: () => false,
+          isChromiumBased: () => {
+            chromiumChecks++;
+            return true;
+          },
+        },
+      },
       meta: { viewType: "WEBINAR" },
       self,
       participants: { joined },
@@ -262,29 +279,106 @@ test("the shipped rtk-participants-audio plays the replacement track after a rec
     }
 
     const ctx = new AudioContext();
-    const track = () =>
-      ctx.createMediaStreamDestination().stream.getAudioTracks()[0];
-    const before = track();
-    joined.emit("audioUpdate", {
-      id: "host",
-      audioEnabled: true,
-      audioTrack: before,
-    });
-    // Reconnect: the old consumer's track is gone and a new one arrives.
-    before.stop();
-    const after = track();
-    joined.emit("audioUpdate", {
-      id: "host",
-      audioEnabled: true,
-      audioTrack: after,
-    });
-
-    const tracks = (audio.srcObject as MediaStream).getAudioTracks();
-    return tracks.map((t) => ({
-      isReplacement: t === after,
-      readyState: t.readyState,
-    }));
+    try {
+      await ctx.resume();
+      const track = (frequency: number) => {
+        const destination = ctx.createMediaStreamDestination();
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+        oscillator.frequency.value = frequency;
+        gain.gain.value = 0.01;
+        oscillator.connect(gain).connect(destination);
+        oscillator.start();
+        return destination.stream.getAudioTracks()[0];
+      };
+      const waitForSignal = async (frequency: number) => {
+        // Capture what the audio element renders. Chromium's
+        // MediaElementAudioSourceNode does not expose a srcObject stream.
+        // Only sample after replacement: captureStream can change Chromium
+        // track identity, so it must not disturb the reconnect being tested.
+        const rendered = (
+          audio as HTMLAudioElement & {
+            captureStream(): MediaStream;
+          }
+        ).captureStream();
+        const analyser = ctx.createAnalyser();
+        const source = ctx.createMediaStreamSource(rendered);
+        source.connect(analyser);
+        try {
+          const bins = new Float32Array(analyser.frequencyBinCount);
+          const bin = Math.round(
+            (frequency * analyser.fftSize) / ctx.sampleRate,
+          );
+          const deadline = Date.now() + 5_000;
+          while (Date.now() < deadline) {
+            analyser.getFloatFrequencyData(bins);
+            if (Math.max(...bins.slice(bin - 2, bin + 3)) > -60) return;
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          throw new Error(
+            `No ${frequency} Hz signal reached the audio element`,
+          );
+        } finally {
+          source.disconnect();
+          for (const track of rendered.getTracks()) track.stop();
+        }
+      };
+      const before = track(440);
+      joined.emit("audioUpdate", {
+        id: "host",
+        audioEnabled: true,
+        audioTrack: before,
+      });
+      await audio.play();
+      const playbackDeadline = Date.now() + 5_000;
+      while (audio.currentTime === 0) {
+        if (Date.now() > playbackDeadline)
+          throw new Error("Audio playback clock did not advance");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const after = track(880);
+      // Establish real playback before reconnect so UI 2.2 executes its
+      // Chromium detach/rebind branch, rather than its paused-element path.
+      before.stop();
+      if (audio.paused)
+        throw new Error("Audio stopped before track replacement");
+      joined.emit("audioUpdate", {
+        id: "host",
+        audioEnabled: true,
+        audioTrack: after,
+      });
+      // Recovery belongs to the component. Calling play() here would hide
+      // an SDK that rebinds the live track but leaves its audio element paused.
+      const recoveryDeadline = Date.now() + 5_000;
+      while (
+        audio.paused ||
+        audio.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+      ) {
+        if (Date.now() > recoveryDeadline)
+          throw new Error("Component did not resume replacement audio");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      // Snapshot the installed track before captureStream observes output.
+      const tracks = (audio.srcObject as MediaStream).getAudioTracks();
+      const result = {
+        tracks: tracks.map((t) => ({
+          isReplacement: t === after,
+          readyState: t.readyState,
+        })),
+        playing: !audio.paused,
+        chromiumRebind: chromiumChecks > 0,
+      };
+      await waitForSignal(880);
+      return result;
+    } finally {
+      await ctx.close();
+      element.remove();
+    }
   });
 
-  expect(playing).toEqual([{ isReplacement: true, readyState: "live" }]);
+  expect(playing).toEqual({
+    tracks: [{ isReplacement: true, readyState: "live" }],
+    playing: true,
+    chromiumRebind: true,
+  });
 });
