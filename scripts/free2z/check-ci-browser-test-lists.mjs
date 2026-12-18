@@ -5,13 +5,33 @@
 // the browser gate fail before any shard can pass green with missing coverage.
 
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const appDir = resolve(process.argv[2] ?? "ts/svelte/free2z");
 const playwright = resolve(appDir, "node_modules/.bin/playwright");
 const listDir = resolve(appDir, "tests/browser/ci-shards");
-const totalShards = 8;
+
+function shardTotal(dir) {
+  const indexes = readdirSync(dir)
+    .map((name) => /^shard-(\d+)\.list$/.exec(name))
+    .filter(Boolean)
+    .map((match) => Number(match[1]))
+    .sort((left, right) => left - right);
+  const contiguous =
+    indexes.length > 0 &&
+    indexes[0] === 1 &&
+    indexes[indexes.length - 1] === indexes.length &&
+    indexes.every((value, index) => value === index + 1);
+  if (!contiguous) {
+    throw new Error(
+      `browser shard lists must be contiguous from shard-1.list, found ${indexes.join(", ") || "none"}`,
+    );
+  }
+  return indexes.length;
+}
+
+const totalShards = shardTotal(listDir);
 
 function enumerate(extraArgs) {
   let stdout;

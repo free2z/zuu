@@ -1,0 +1,30 @@
+billing-realtime-credit.spec.ts › a held stream subscription 402 cannot change the next account membership or dialog
+billing-realtime-credit.spec.ts › a held successful comment retains its replay key and reconciles the draft after same-account reauthentication
+billing-realtime-credit.spec.ts › a held vote 200 cannot change the next account draft, score, funds or receipt
+billing-realtime-credit.spec.ts › a held vote 402 cannot change the next account draft, score, funds or receipt
+billing-realtime-credit.spec.ts › a late precommit metadata read cannot undo confirmed all-read counts
+billing-realtime-credit.spec.ts › a late precommit metadata read cannot undo confirmed single-read counts
+billing-realtime-credit.spec.ts › a live credit interrupts stalled headers recovery and rejects late results
+billing-realtime-credit.spec.ts › a live credit interrupts stalled metadata-body recovery and rejects late results
+billing-realtime-credit.spec.ts › a live credit interrupts stalled receipt-body recovery and rejects late results
+billing-realtime-credit.spec.ts › a live credit preempts held internal auth body before the old request deadline
+billing-realtime-credit.spec.ts › a live credit preempts held internal auth headers before the old request deadline
+billing-realtime-credit.spec.ts › a marked refusal revalidates server truth when its earlier dispatch executes after a later account read
+billing-realtime-credit.spec.ts › a newer billing snapshot remains visible when cached auth revalidation fails
+billing-realtime-credit.spec.ts › a no-charge source refusal reprices after purchase settles and needs a new decision
+billing-realtime-credit.spec.ts › a purchase updates the open bulk quote balance without changing quoted consent
+billing-realtime-credit.spec.ts › a purchase updates the open single quote balance without changing quoted consent
+billing-realtime-credit.spec.ts › a quote refresh cannot replace an unresolved bulk purchase decision
+billing-realtime-credit.spec.ts › a real donation finishing after A to B to A cannot announce the old private outcome
+billing-realtime-credit.spec.ts › a real expired-session vote still explains the failure after private notices clear
+billing-realtime-credit.spec.ts › a receipt committed between reconnect balance and history reads settles the later balance once
+billing-realtime-credit.spec.ts › a retained insufficient-funds callout shows credited balance and retry guidance without changing a draft
+billing-realtime-credit.spec.ts › a saturated urgent queue cannot hide the actual outgoing payment refusal or leak it across accounts
+billing-realtime-credit.spec.ts › a successful vote replay clears its prior refusal
+billing-realtime-credit.spec.ts › a successful vote replay clears its prior refusal while retaining a new cleanup warning
+billing-realtime-credit.spec.ts › a vote begun while identity resolves announces a refusal under its resolved actor
+billing-realtime-credit.spec.ts › a warning cannot withhold a paid failure when a presentation slot is free
+billing-realtime-credit.spec.ts › account generations clear congestion and reject late A to B to A private outcomes
+billing-realtime-credit.spec.ts › account notifications clear on account switch including private progress
+billing-realtime-credit.spec.ts › account notifications clear on logout including private progress
+billing-realtime-credit.spec.ts › action and cancel buttons reclaim presentation slots while prevented actions stay open
