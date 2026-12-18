@@ -131,7 +131,47 @@
             "choices": [
               {
                 "delta": {
+                  "f2z": {
+                    "provider_state": {
+                      "provider": "anthropic",
+                      "redacted_data": "RXJlZGFjdGVkLWZpeHR1cmU="
+                    }
+                  }
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
                   "reasoning_content": "Half."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
+            "created": "$CREATED",
+            "id": "$CALL_ID",
+            "model": "m-anthropic",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "f2z": {
+                    "provider_state": {
+                      "provider": "anthropic",
+                      "signature": "EqQBCkgIARABGAIiQDhKZ2ZpeHR1cmUtc2lnbmF0dXJlLW9wYXF1ZQ=="
+                    }
+                  }
                 },
                 "finish_reason": null,
                 "index": 0

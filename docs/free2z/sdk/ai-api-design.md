@@ -242,7 +242,10 @@ provider); the `reasoning_delta` event (Anthropic `thinking_delta` +
 `signature_delta`, Responses `reasoning_summary_text.delta` /
 `reasoning_text.delta`, Chat Completions `reasoning_content`) and its compat
 encoding `delta.reasoning_content` / `message.reasoning_content`, with the
-request under `f2z.reasoning`. **Still open:** the Django signer emitting the
+request under `f2z.reasoning`. On that encoding, the state that closes a part
+streams as `delta.f2z.provider_state`, and an `assistant` message takes the
+`f2z.message` reasoning part back, so an Anthropic tool loop with thinking
+continues there (zuu#1792; chat-api.md §9). **Still open:** the Django signer emitting the
 new capabilities and table (until it does, no model is admitted to them —
 absent reads as unsupported); OpenAI `encrypted_content` round-trip
 (`include: ["reasoning.encrypted_content"]` and reasoning items in Responses
@@ -524,7 +527,7 @@ There is no fourth state.
 
 | OpenAI CC member | Unified |
 |---|---|
-| `model`, `messages` (string content, parts `text`, `image_url` with `data:` URL + `detail`, `file`), roles `system/developer/user/assistant/tool`, `tool_calls`, `tool_call_id`, `name` (**refused**: no unified equivalent) | `ChatRequest` (S2 for `developer`, S5 for `file`/`detail`) |
+| `model`, `messages` (string content, parts `text`, `image_url` with `data:` URL + `detail`, `file`, and on `assistant` the `f2z.message` part `{"type":"reasoning","text","provider_state"}` sent back, zuu#1792), roles `system/developer/user/assistant/tool`, `tool_calls`, `tool_call_id`, `name` (**refused**: no unified equivalent) | `ChatRequest` (S2 for `developer`, S5 for `file`/`detail`) |
 | `tools[]` (`type: function` → ours; others → refuse unless S-hosted), `tool_choice`, `parallel_tool_calls`, `functions`/`function_call` (legacy → refuse with pointer to `tools`) | #1142 |
 | `response_format` | ours (same shape) |
 | `max_completion_tokens`, `max_tokens` | `max_output_tokens` (both present and different → refuse) |
@@ -572,7 +575,7 @@ Pinned by fixtures (§3.4), including the official SDKs' parsers.
 | `meta` | first chunk: `{id: call_id, object: "chat.completion.chunk", created, model, choices: [{index: 0, delta: {role: "assistant", content: ""}}], f2z: {…}}` | `response.created` + `response.in_progress` with `response.f2z` | `message_start` with `message.usage` (input estimate, `f2z` inside `message`) |
 | `delta` (text) | `delta.content` | `response.output_text.delta` (+ `output_item.added`/`content_part.added` on the first) | `content_block_start`(text) + `content_block_delta` `text_delta` |
 | `delta` (`kind: refusal`) | `delta.refusal` | `response.refusal.delta` | text block (Anthropic has no refusal part) |
-| `reasoning_delta` (S3) | `delta.reasoning_content` (xAI-style; OpenAI clients ignore) | `response.reasoning_summary_text.delta` | `thinking_delta` (+ `signature_delta` from `provider_state`) |
+| `reasoning_delta` (S3) | `delta.reasoning_content` (xAI-style; OpenAI clients ignore); the closing `provider_state` as `delta.f2z.provider_state` (zuu#1792) | `response.reasoning_summary_text.delta` | `thinking_delta` (+ `signature_delta` from `provider_state`) |
 | `tool_call_delta` (#1142) | `delta.tool_calls[{index, id, type: "function", function: {name, arguments}}]` | `output_item.added`(function_call) + `function_call_arguments.delta` | `content_block_start`(tool_use) + `input_json_delta` |
 | `tool_call` (complete) | nothing new (the deltas were authoritative-enough; a client that only reads complete calls sees the same text) — the renderer emits a delta per call when no fragments were streamed | `function_call_arguments.done` + `output_item.done` | `content_block_stop` |
 | `usage` | `usage` on the **final chunk that also carries `finish_reason`** (non-empty `choices`), always — a usage-only chunk with `choices: []` breaks naive clients that did not ask for it; when the request sent `stream_options.include_usage`, OpenAI's native trailing usage-only chunk is emitted as well. Fields: `prompt_tokens`, `completion_tokens`, `total_tokens`, `prompt_tokens_details.cached_tokens`, `completion_tokens_details.reasoning_tokens` | on `response.completed` | `message_delta.usage` (`input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) |
