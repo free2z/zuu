@@ -250,6 +250,8 @@ def test_admission_lineup_matches_seeded_availability():
         ("openai", "o3"), ("openai", "o3-mini"), ("openai", "o4-mini"),
         ("openai", "gpt-5"), ("openai", "gpt-5-mini"), ("openai", "gpt-5-nano"),
         ("openai", "gpt-5.6-sol"),
+        # End of life 2026-11-19; retired and switched off by openai 0038.
+        ("xai", "grok-build-0.1"),
     }
 
 
@@ -303,7 +305,9 @@ def test_full_context_thresholds_are_what_the_pr_claims(creator_factory):
         "gpt-6.1-sol": 107, "gpt-6-astra": 489,
         "gpt-6-sol": 107, "gpt-6-luna": 6,
         "gpt-5.5": 239, "gpt-5.4": 120,
-        "gpt-5.6-sol": 214, "gpt-5.6-terra": 112, "gpt-5.6-luna": 12,
+        # gpt-5.6-sol: $5 / $30 standard price on card v5 (was 214 at the
+        # expired $4 / $20 promotion).
+        "gpt-5.6-sol": 280, "gpt-5.6-terra": 112, "gpt-5.6-luna": 12,
         "gpt-5.4-mini": 55, "gpt-5.4-nano": 15, "gpt-5.2": 136, "gpt-5.1": 97,
         "gpt-5": 97, "gpt-5-mini": 20, "gpt-5-nano": 4,
         # gpt-4.1: 128000 window since openai 0030 (gateway fence cap); was 322.
@@ -840,7 +844,8 @@ def test_what_it_costs_to_demand_the_maximum_is_what_the_pr_claims():
         "gpt-4o": 25,
         "gpt-6.1-sol": 192, "gpt-6-astra": 960, "gpt-6-sol": 192, "gpt-6-luna": 10,
         "gpt-5.5": 576, "gpt-5.4": 288,
-        "gpt-5.6-sol": 384, "gpt-5.6-terra": 231, "gpt-5.6-luna": 24,
+        "gpt-5.6-sol": 576,  # $30 output on card v5; 384 at the expired promotion
+        "gpt-5.6-terra": 231, "gpt-5.6-luna": 24,
         "gpt-5.4-mini": 87, "gpt-5.4-nano": 24, "gpt-5.2": 269, "gpt-5.1": 192,
         "gpt-5": 192, "gpt-5-mini": 39, "gpt-5-nano": 8,
         # gpt-4.1: 16384 ceiling since openai 0030 (gateway fence cap); was 40.

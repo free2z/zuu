@@ -51,7 +51,9 @@ class WalletHydrationTests(unittest.TestCase):
     def test_unknown_note_reports_degraded_without_stopping_verified_payments(self):
         self.add_note("ironwood", None)
         output = StringIO()
-        with patch.dict("os.environ", {"WALLET_DB": self.path}), redirect_stderr(output):
+        # Legacy BUY mode: credit_creators owns the per-note BLOCKED line.
+        with patch("zcashrpc.paymentd_mode.buy_producer_mode", lambda: "legacy"), \
+                patch.dict("os.environ", {"WALLET_DB": self.path}), redirect_stderr(output):
             self.assertEqual(main(), 0)
         self.assertIn("credit-loop: 1 positive", output.getvalue())
         self.assertRegex(output.getvalue().strip(),
@@ -117,6 +119,39 @@ class WalletHydrationTests(unittest.TestCase):
                              ((first + i,) for i in range(count)))
             conn.executemany(f"INSERT INTO {pool}_received_notes VALUES (?, ?, ?)",
                              ((first + i, 1000 + i, b"\xf6" + bytes(511)) for i in range(count)))
+
+    def test_unknown_notes_page_when_credit_creators_does_not_run(self):
+        # The maintenance loop runs credit_creators, which owns the per-note
+        # BLOCKED line, only in legacy BUY mode. Every other mode must keep the
+        # aggregate line that monitoring/log-metrics/zec-credit-blocked.json
+        # counts, or masked notes disappear from monitoring.
+        metric = r"(?m)^credit_(creators|pages_unified): CREDITING BLOCKED - .+$"
+
+        def broken():
+            raise OSError("unreadable producer selection")
+
+        self.add_note("ironwood", None)
+        cases = [("legacy", lambda: "legacy", False), ("paymentd", lambda: "paymentd", True),
+                 ("invalid", lambda: "invalid", True), ("unreadable", broken, True)]
+        for name, mode, pages in cases:
+            output = StringIO()
+            with self.subTest(mode=name), patch("zcashrpc.paymentd_mode.buy_producer_mode", mode), \
+                    patch.dict("os.environ", {"WALLET_DB": self.path}), redirect_stderr(output):
+                self.assertEqual(main(), 0)
+                self.assertIn("credit-loop: 1 positive", output.getvalue())
+                if pages:
+                    self.assertRegex(output.getvalue(), metric)
+                    self.assertIn("CREDITING BLOCKED - 1 positive", output.getvalue())
+                else:
+                    self.assertNotIn("CREDITING BLOCKED", output.getvalue())
+
+    def test_fully_hydrated_wallet_never_pages_in_paymentd_mode(self):
+        self.add_note("orchard", b"full transaction", memo=b'{"act":"buy_2z","id":"buyer"}')
+        output = StringIO()
+        with patch("zcashrpc.paymentd_mode.buy_producer_mode", lambda: "paymentd"), \
+                patch.dict("os.environ", {"WALLET_DB": self.path}), redirect_stderr(output):
+            self.assertEqual(main(), 0)
+        self.assertNotIn("CREDITING BLOCKED", output.getvalue())
 
     def test_large_fully_hydrated_history_is_audited_within_each_page_budget(self):
         # 110,000+ notes used to exhaust the single statement's 2,000,000-opcode
