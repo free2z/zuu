@@ -5,7 +5,7 @@ import uuid
 from django.conf import settings
 from django.db import DatabaseError, transaction
 
-from .client import AUTH_MODE_V4, DyteClient, ProviderInvalidResponse, resolve_auth_mode
+from .client import DyteClient, ProviderInvalidResponse
 from .models import ProviderParticipantBinding
 
 
@@ -23,8 +23,8 @@ class ParticipantIdentity:
 
 
 def current_provider_app_id():
-    """Use the same effective app/organization as the control-plane client."""
-    value = settings.RTK_APP_ID if resolve_auth_mode() == AUTH_MODE_V4 else settings.DYTE_ORG
+    """Use the same RealtimeKit app as the control-plane client."""
+    value = settings.RTK_APP_ID
     try:
         return uuid.UUID(value)
     except (ValueError, TypeError, AttributeError) as exc:

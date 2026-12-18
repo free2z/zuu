@@ -68,7 +68,7 @@ checked by each terminal type's `check()`.
 |---|---|---|
 | `model` | string | An `id` from `/v1/models`. Unknown → `404 model_not_found`; present but not callable → `403 model_disabled` |
 | `messages` | array | At least one. Roles: `system` and `developer` (either or both, any number, before the first `user`); both accept text parts only, and an image part is refused (`400 invalid_request`, `reason: "image_not_supported_for_role"`, field `messages[i].content[j]`). `developer` is a synonym and is sent as `developer` only when signed `/v1/models` `controls.system_role` is `developer`, otherwise as `system`. A system/developer message after the first user is refused (`400 invalid_request`, `reason: "position"`). `user`, `assistant`, `tool`. Responses combines these instructions in order with a blank line; Anthropic receives one top-level system text block per message. `content` is **always an array of parts** — there is no string shorthand, so a message has one shape |
-| `messages[].content[]` | part | `{"type":"text","text":…}` or `{"type":"image","media_type":…,"data":<standard base64>}`. Image `media_type` ∈ `image/png`, `image/jpeg`, `image/webp`, `image/gif`; at most 20 images per request. **URLs are not accepted**: there is no URL part type, because the gateway never fetches a client-supplied URL. Image parts on a model without `capabilities.vision` → `400 invalid_request` |
+| `messages[].content[]` | part | `{"type":"text","text":…}` or `{"type":"image","media_type":…,"data":<standard base64>}`, and on an `assistant` message only, `{"type":"reasoning","text"?:…,"provider_state"?:{"provider":…,"signature"?:…,"redacted_data"?:…}}` — a reasoning part a previous reply returned, sent back unmodified (§3.3.1). Reasoning on any other role → `400 invalid_request`, `reason: "reasoning_not_supported_for_role"`. Its `provider_state` is forwarded only to the provider that produced it (Anthropic: a `thinking` block with its `signature`, or `redacted_thinking`, first in the assistant turn); state from another provider, or a part without state, is dropped, never sent. Reasoning history counts toward the input reservation by its serialized size. Image `media_type` ∈ `image/png`, `image/jpeg`, `image/webp`, `image/gif`; at most 20 images per request. **URLs are not accepted**: there is no URL part type, because the gateway never fetches a client-supplied URL. Image parts on a model without `capabilities.vision` → `400 invalid_request` |
 | `messages[].tool_calls` | array | On an `assistant` message: the tool calls the assistant previously made, each `{id, name, arguments}` with `arguments` a JSON string |
 | `messages[].tool_call_id` | string | Required on a `tool` message |
 | `tools` | array | Function tools, each `{name, description?, parameters, strict?}`: `name` 1–64 characters of `A-Z a-z 0-9 _ -`, unique in the request; `parameters` a JSON Schema **object** of at most 32 768 bytes serialized (members reach the provider in the order sent); at most 128 tools. The gateway adds the provider's own wrapper (OpenAI's `{"type":"function","function":{…}}`). Tools or tool-result history on a model without `capabilities.tools` → `400 invalid_request`, `field: "tools"`, `reason: "tools_unsupported"`, before any hold. A limit broken → `400 invalid_request` naming the field (`tools[2].name`, `reason` one of `empty`, `too_long`, `invalid_characters`, `duplicate`, `not_object`, `too_large`, `too_many`). The gateway **never executes a tool**: it relays the model's call to the client and the client's result back on the next request. Provider-hosted tools (web search, code execution, file search) are not available on this endpoint in v1 ([ADR 0003](../../ai-gateway/adr/0003-unified-api-before-passthrough.md)) |
@@ -91,7 +91,7 @@ checked by each terminal type's `check()`.
 | `frequency_penalty`, `presence_penalty` | number | −2 to 2, Chat Completions only, requiring signed `capabilities.penalties` |
 | `n` | integer | Only 1. Other values refuse with `n_unsupported`; no extra completion or hold is created |
 | `logit_bias` | any | Always refused (`unsupported`); tokeniser-specific |
-| `reasoning_effort` | string | Optional, OpenAI's `reasoning_effort`; omitted when absent (the provider's default). Exactly `"minimal"`, `"low"`, `"medium"` or `"high"`; any other value (including provider extensions such as `"none"` or `"xhigh"`) → `400 invalid_request`, `field: "reasoning_effort"`, `reason: "unsupported"`; a present `null` → `reason: "null"`. On a model without `capabilities.reasoning_effort`, or at a level outside its `controls.effort_levels` when the catalogue lists them, → `400 invalid_request`, `field: "reasoning_effort"`, `reason: "reasoning_effort_unsupported"` (with `details.effort_levels` for a level outside the list), before any hold, charge or provider request — never sent without it. Translated by Chat Completions as `reasoning_effort` (OpenAI and xAI) and by Responses as `reasoning.effort`; Anthropic Messages has no effort control (its `thinking` takes a budget) and refuses it. OpenAI documents that from GPT-5.4 on, Chat Completions does not combine function tools with a `reasoning_effort` other than `none`; the signed `controls.tools_require_effort_none: true` on affected tool-enabled rows rejects such a call locally with `400 invalid_request`, `reason: "reasoning_effort_unsupported"`, `field: "reasoning_effort"`, `conflict: "tools"`, before any hold or provider call. Omitted effort retains the provider default (`none` on those rows). Pricing and the hold are unchanged: reasoning tokens are billed as output tokens and the hold already reserves the whole output cap. On OpenAI that cap (`max_completion_tokens` / `max_output_tokens`) **includes** reasoning, so a small `max_output_tokens` can be spent thinking before any text (`finish_reason: "length"`); leave room. On xAI it does **not** (docs.x.ai: `max_completion_tokens` "only applies to visible output tokens"), so an xAI reasoning model's charge can exceed its hold — a pre-existing property of every xAI reasoning model, effort or not (xAI's default effort is already `high`); the shortfall is written off, never debt (metering.md) |
+| `reasoning_effort` | string | Optional, OpenAI's `reasoning_effort`; omitted when absent (the provider's default). Exactly `"minimal"`, `"low"`, `"medium"` or `"high"`; any other value (including provider extensions such as `"none"` or `"xhigh"`) → `400 invalid_request`, `field: "reasoning_effort"`, `reason: "unsupported"`; a present `null` → `reason: "null"`. On a model without `capabilities.reasoning_effort`, or at a level outside its `controls.effort_levels` when the catalogue lists them, → `400 invalid_request`, `field: "reasoning_effort"`, `reason: "reasoning_effort_unsupported"` (with `details.effort_levels` for a level outside the list), before any hold, charge or provider request — never sent without it. Translated by Chat Completions as `reasoning_effort` (OpenAI and xAI) and by Responses as `reasoning.effort`. Anthropic Messages has no effort member on this path (its `thinking` takes a budget): there an effort is admitted only through the signed `controls.effort_budgets` table, which maps the level to a thinking budget (the gateway holds no effort→budget constant); without the table it is refused, and a level not in it is refused with `details.effort_levels` the table's keys. OpenAI documents that from GPT-5.4 on, Chat Completions does not combine function tools with a `reasoning_effort` other than `none`; the signed `controls.tools_require_effort_none: true` on affected tool-enabled rows rejects such a call locally with `400 invalid_request`, `reason: "reasoning_effort_unsupported"`, `field: "reasoning_effort"`, `conflict: "tools"`, before any hold or provider call. Omitted effort retains the provider default (`none` on those rows). Pricing and the hold are unchanged: reasoning tokens are billed as output tokens and the hold already reserves the whole output cap. On OpenAI that cap (`max_completion_tokens` / `max_output_tokens`) **includes** reasoning, so a small `max_output_tokens` can be spent thinking before any text (`finish_reason: "length"`); leave room. On xAI it does **not** (docs.x.ai: `max_completion_tokens` "only applies to visible output tokens"), so an xAI reasoning model's charge can exceed its hold — a pre-existing property of every xAI reasoning model, effort or not (xAI's default effort is already `high`); the shortfall is written off, never debt (metering.md) |
 
 Sampling fields are additive and omitted when absent: requests without them keep
 exact pre-sampling bytes and idempotency fingerprints. A present null is refused
@@ -103,6 +103,22 @@ All plan-time refusals happen before hold or provider I/O and persist as the
 idempotency key's terminal answer. As for response-format refusals, replay
 retains code/message; field/reason details appear on the initial refusal.
 Pricing and usage semantics do not change.
+
+`reasoning` (zuu#1151) is an optional object, omitted when absent, with any of
+three members; `{}`, a `null`, or an unknown member is refused
+(`400 invalid_request`, `field: "reasoning"` or `reasoning.<member>`, `reason`
+`empty` / `null` / `unknown_member`). Every refusal below happens before any
+hold, charge or provider request and persists as the idempotency key's answer.
+
+| Member | Rules |
+|---|---|
+| `reasoning.effort` | As `reasoning_effort` (the same four values, the same capability, `effort_levels` and Anthropic `effort_budgets` rules, `field: "reasoning.effort"`). Sending both with different values → `reason: "conflict"`; the same value is accepted |
+| `reasoning.budget_tokens` | A thinking budget in tokens, ≥ 1. Requires signed `capabilities.reasoning_budget` on a thinking-budget adapter (Anthropic Messages, sent as `thinking: {"type":"enabled","budget_tokens":…}`); elsewhere → `reason: "reasoning_unsupported"`. Not with an effort (`reason: "reasoning_unsupported"`, `conflict: "reasoning.effort"`). The budget (or an effort's table budget) must be **below** the call's output cap *after* clamping: otherwise the call is refused, never lowered, with the clamping bound's code (`insufficient_balance` / `cap_exceeded` for affordability, `context_length_exceeded` for the window, else `invalid_request`), `field: "reasoning.budget_tokens"`, `reason: "reasoning_budget"`, `details.budget_tokens` and `details.max_output_tokens`. Thinking is billed inside `output_tokens` (Anthropic counts it there) and the hold already reserves the whole output cap. Anthropic's own minimum (1024) is left to the provider: a request it refuses fails before output, uncharged |
+| `reasoning.summary` | `"auto"` or `"none"`. Requires signed `capabilities.reasoning_summary`: OpenAI Responses sends it as `reasoning.summary`; on Anthropic `"auto"` is the default (thinking is returned summarized) and `"none"` is refused, because the thinking text and the signature that continues it travel together. Elsewhere → `reason: "reasoning_unsupported"` |
+
+A model that reasons silently can be quiet for longer than the idle limit; its
+catalogue row sets a longer `idle_timeout_ms` (§1). A streamed `reasoning_delta`
+is output: it resets the idle timer like a `delta`.
 
 
 Anything not listed is rejected with `400 invalid_request` naming the field;
@@ -276,7 +292,7 @@ waiting on the provider and MUST be ignored.
 ### 3.1 Grammar
 
 ```
-stream   := meta (delta | tool_call_delta | tool_call)* usage? (done | error)
+stream   := meta (delta | reasoning_delta | tool_call_delta | tool_call)* usage? (done | error)
           | error
 ```
 
@@ -290,8 +306,8 @@ stream   := meta (delta | tool_call_delta | tool_call)* usage? (done | error)
   when a `fallback` hold could not be taken, `insufficient_balance`,
   `cap_exceeded` or `token_revoked` — because the HTTP status is already
   `200` by then.
-- Zero or more `delta`, `tool_call_delta` and `tool_call`, in the order the
-  model produced them; every `tool_call_delta` of a call precedes its
+- Zero or more `delta`, `reasoning_delta`, `tool_call_delta` and
+  `tool_call`, in the order the model produced them; every `tool_call_delta` of a call precedes its
   `tool_call`.
 - At most one `usage`, and if present it comes after the last `delta` /
   `tool_call_delta` / `tool_call` and before the terminal event.
@@ -354,8 +370,35 @@ data: {"text":"x, which is zero when x = 0."}
 Concatenating every `delta.text` in order yields the assistant message.
 Deltas may split anywhere, including inside a multi-byte character's
 grapheme cluster but never inside a UTF-8 code point. Reasoning tokens are
-billed ([metering.md](./metering.md) §2) but **not streamed** in v1; the
-field set of `delta` will grow (`kind`) rather than change if that changes.
+billed ([metering.md](./metering.md) §2); the reasoning a provider shows is
+streamed as its own event, §3.3.1, never inside `delta`.
+
+#### 3.3.1 `reasoning_delta`
+
+The model's reasoning, where the provider shows it (zuu#1151): Anthropic
+`thinking` (summarized), OpenAI Responses reasoning summaries when
+`reasoning.summary` is `"auto"`, xAI / Chat Completions `reasoning_content`.
+
+```
+event: reasoning_delta
+data: {"text":"x = 0 makes "}
+```
+
+```
+event: reasoning_delta
+data: {"text":"","provider_state":{"provider":"anthropic","signature":"EqQB…"}}
+```
+
+`text` is a piece of reasoning text (possibly empty). A frame carrying
+`provider_state` closes the current reasoning part: its opaque state
+(`signature`, or `redacted_data` for a redacted block, which has no text) is
+what a following request must send back, unmodified, as the assistant turn's
+`{"type":"reasoning",…}` part for the provider to continue — Anthropic
+requires it during a tool loop with thinking. The non-streamed reply carries
+the same parts in `message.content`, before the text. Reasoning is display
+and continuation only: it is billed as output whether shown or not, never
+twice. A client that does not know `reasoning_delta` skips it (§3.1) and
+loses nothing but the display.
 
 ### 3.4 `tool_call`
 
@@ -663,8 +706,8 @@ it (anything else answers `403 model_disabled`, `reason: "child_directed"`).
 | `image_milli_2z`, `tool_call_milli_2z` | Per-unit prices where the provider bills per unit; `0` otherwise |
 | `min_charge_2z` | The floor for a call on this model, in whole 2Z. Never below `1`: the catalogue refuses a model priced at zero minimum |
 | `ttfb_timeout_ms` | How long the gateway waits for the provider's first byte before `504 provider_timeout` |
-| `capabilities` | What the gateway will accept for this model. `tools` and `reasoning` come from the signed catalogue's `capabilities`. `structured_output` (`response_format`) requires an adapter that can express it (Chat Completions and Anthropic Messages today) and the catalogue's `capabilities.structured_output`; while the catalogue does not carry that member, the gateway treats an OpenAI Chat Completions model as supporting it and every other model as not. Absent in an older gateway's answer: read as `false`. `strict_tools` (`tools[].strict: true`) likewise requires the Chat Completions adapter and the catalogue's `capabilities.strict_tools`, with the same interim rule (OpenAI: yes; xAI and every other provider: no — docs.x.ai documents no `strict` on a function), and is `false` whenever `tools` is. `tool_choice` and `parallel_tool_calls` require `tools` on a Chat Completions or Anthropic Messages model. Required/named function choice additionally requires effective `forced_tool_choice` support. The signed tri-state member `capabilities.forced_tool_choice` overrides legacy admission: explicit `false` refuses forcing, `true` permits it only on those adapters with tools enabled, and absence preserves the existing tools/adapter policy. This legacy exception does not grant tools or adapter support. `auto`, `none` and parallel controls are unaffected. `/v1/models` publishes the effective boolean; clients reading an older listing should treat absence as unsupported. `reasoning_effort` (`ChatRequest.reasoning_effort`) is the catalogue's `capabilities.reasoning_effort` on an adapter that translates it (Chat Completions, Responses); it is not implied by `reasoning`, which says only that the model reasons. Each member is a JSON boolean (the SDKs refuse another type as an invalid response); a member a client does not know is ignored, never an error |
-| `controls` | Signed narrowing of what a capability admits; always an object, `{}` when nothing is narrowed (absent in an older gateway's answer: read as `{}`). `system_role: "developer"` says the model's system/developer instructions are sent with the `developer` role; absent or any other value uses `system`. `effort_levels`: the `reasoning_effort` levels the model takes, as strings, present only where `capabilities.reasoning_effort` is `true` and the catalogue lists them; absent means any level is forwarded and one the provider rejects fails before any output, uncharged. A level string a client does not know is ignored. `tools_require_effort_none: true`: tools require non-reasoning effort; an explicit non-none effort with non-empty `tools` is refused before reservation (`reasoning_effort_unsupported`, `conflict: "tools"`). Absent/false adds no restriction; omitted effort keeps the provider default. This control grants neither tools nor reasoning effort |
+| `capabilities` | What the gateway will accept for this model. `tools` and `reasoning` come from the signed catalogue's `capabilities`. `structured_output` (`response_format`) requires an adapter that can express it (Chat Completions and Anthropic Messages today) and the catalogue's `capabilities.structured_output`; while the catalogue does not carry that member, the gateway treats an OpenAI Chat Completions model as supporting it and every other model as not. Absent in an older gateway's answer: read as `false`. `strict_tools` (`tools[].strict: true`) likewise requires the Chat Completions adapter and the catalogue's `capabilities.strict_tools`, with the same interim rule (OpenAI: yes; xAI and every other provider: no — docs.x.ai documents no `strict` on a function), and is `false` whenever `tools` is. `tool_choice` and `parallel_tool_calls` require `tools` on a Chat Completions or Anthropic Messages model. Required/named function choice additionally requires effective `forced_tool_choice` support. The signed tri-state member `capabilities.forced_tool_choice` overrides legacy admission: explicit `false` refuses forcing, `true` permits it only on those adapters with tools enabled, and absence preserves the existing tools/adapter policy. This legacy exception does not grant tools or adapter support. `auto`, `none` and parallel controls are unaffected. `/v1/models` publishes the effective boolean; clients reading an older listing should treat absence as unsupported. `reasoning_effort` (`ChatRequest.reasoning_effort`) is the catalogue's `capabilities.reasoning_effort` on an adapter that translates it (Chat Completions, Responses); it is not implied by `reasoning`, which says only that the model reasons; on Anthropic Messages it is `true` only where `controls.effort_budgets` maps levels to budgets. `reasoning_budget` (`reasoning.budget_tokens`) is the catalogue's `capabilities.reasoning_budget` on Anthropic Messages; `reasoning_summary` (`reasoning.summary`) is the catalogue's `capabilities.reasoning_summary` on Responses or Anthropic Messages (zuu#1151). Each member is a JSON boolean (the SDKs refuse another type as an invalid response); a member a client does not know is ignored, never an error |
+| `controls` | Signed narrowing of what a capability admits; always an object, `{}` when nothing is narrowed (absent in an older gateway's answer: read as `{}`). `system_role: "developer"` says the model's system/developer instructions are sent with the `developer` role; absent or any other value uses `system`. `effort_levels`: the `reasoning_effort` levels the model takes, as strings, present only where `capabilities.reasoning_effort` is `true` and the catalogue lists them; absent means any level is forwarded and one the provider rejects fails before any output, uncharged. A level string a client does not know is ignored. `tools_require_effort_none: true`: tools require non-reasoning effort; an explicit non-none effort with non-empty `tools` is refused before reservation (`reasoning_effort_unsupported`, `conflict: "tools"`). Absent/false adds no restriction; omitted effort keeps the provider default. This control grants neither tools nor reasoning effort. `effort_budgets` (Anthropic, zuu#1151): the signed thinking budget, in tokens, each effort level sends, e.g. `{"low":1024,"high":8192}`; the levels the model takes are its keys |
 
 Responses carry `ETag`; `If-None-Match` → `304`. Clients SHOULD cache for
 the `Cache-Control: max-age` given (60 s). The `ETag` is a hash of the body

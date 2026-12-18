@@ -15,7 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       web_release_tag:
-        description: Signed website release tag for this exact main commit
+        description: >-
+          Signed website release to pair (free2z-web-<commit>-<run>-<attempt>). Its commit may be
+          current main or any commit already merged into main; the host is built from that commit.
         required: true
         type: string
 permissions:
@@ -23,7 +25,9 @@ permissions:
 env:
   NODE_OPTIONS: --use-openssl-ca
 concurrency:
-  group: free2z-host-preparation-${{ github.event.pull_request.number || github.ref }}
+  # One group per website invocation: preparations for different merged commits run side by side
+  # instead of replacing each other's pending runs; a duplicate for one release waits.
+  group: free2z-host-preparation-${{ github.event.pull_request.number || inputs.web_release_tag || github.ref }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -96,10 +100,13 @@ jobs:
               output.write(data)
           subprocess.run([sys.executable, '-I', str(path), '--source-commit', '086efd078bf7179df466449f194d716916e11305'] + (['--clients-only'] if mode == '1' else []), check=True)
           PY
+      # Full main history proves the selected website commit is an ancestor of this
+      # protected-main checkout; a shallow checkout fails closed for older commits.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # reviewed immutable repository pin
         with:
           persist-credentials: false
-      - name: Verify same-commit website and image provenance
+          fetch-depth: 0
+      - name: Verify main-reachable website, source and image provenance
         env:
           GH_TOKEN: ${{ github.token }}
           WEB_RELEASE_TAG: ${{ inputs.web_release_tag }}
@@ -154,6 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # reviewed immutable repository pin
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Require the build and publisher to share one attempt
         env:
           BUILT_ATTEMPT: ${{ needs.build.outputs.attempt }}

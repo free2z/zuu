@@ -125,3 +125,59 @@ test('qs preserves nested parsing and encodes empty array keys', () => {
   assert.equal(encoded, 'x%26admin%3Dtrue[]');
   assert.deepEqual(qs.parse(encoded, { allowEmptyArrays: true }), { 'x&admin=true': [] });
 });
+
+test('patched glob supports real coverage, precache and cleanup consumers', async () => {
+  const { mkdtemp, mkdir, writeFile, rm, access } = require('node:fs/promises');
+  const { tmpdir } = require('node:os');
+  const path = require('node:path');
+  const { promisify } = require('node:util');
+  const glob = require('glob');
+  const directory = await mkdtemp(path.join(tmpdir(), 'classic-{a,b}-'));
+  try {
+    await mkdir(path.join(directory, 'nested'));
+    for (const file of ['z.js', 'a.js', 'skip.js', '.hidden.js', 'nested/child.js']) {
+      await writeFile(path.join(directory, file), 'console.log("fixture");');
+    }
+    const options = { cwd: directory, root: directory, ignore: ['/skip.js'], nodir: true };
+    const expected = ['a.js', 'nested/child.js', 'z.js'];
+    assert.deepEqual(glob.sync('**/*.js', options), expected);
+    assert.deepEqual(await promisify(glob)('**/*.js', options), expected);
+    await new Promise((resolve, reject) => glob('**/*.js', options, (error, files) => {
+      try { assert.equal(error, null); assert.deepEqual(files, expected); resolve(); }
+      catch (failure) { reject(failure); }
+    }));
+    assert.deepEqual(glob.sync('missing.js', { cwd: directory, nonull: true }), ['missing.js']);
+    assert.deepEqual(glob.sync('nested', { cwd: directory, mark: true }), ['nested/']);
+    assert.deepEqual(glob.sync('nested', { cwd: directory, nodir: true }), []);
+    assert.equal(glob.hasMagic('{a,z}.js'), true);
+    assert.throws(() => glob.sync(null), TypeError);
+    await assert.rejects(promisify(glob)(null), TypeError);
+    const TestExclude = require('test-exclude');
+    const coverage = new TestExclude({ cwd: directory, exclude: ['skip.js'], extension: ['.js'] });
+    assert.deepEqual((await coverage.glob()).sort(), coverage.globSync().sort());
+    assert.ok((await coverage.glob()).includes('.hidden.js'));
+    assert.ok(!(await coverage.glob()).includes('skip.js'));
+    const { getManifest } = require('workbox-build');
+    const manifest = await getManifest({ globDirectory: directory, globPatterns: ['**/*.js'], globIgnores: ['skip.js'] });
+    assert.deepEqual(manifest.manifestEntries.map((item) => item.url).sort(), expected);
+    assert.equal(manifest.warnings.length, 0);
+    const rimraf = require('rimraf');
+    await promisify(rimraf)(path.join(glob.escape(directory, { magicalBraces: true }), 'nested', '*.js'));
+    await assert.rejects(access(path.join(directory, 'nested', 'child.js')));
+    await access(path.join(directory, 'a.js'));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('patched CSS selector parser preserves SVG optimization and escaped selectors', () => {
+  const { parse, stringify } = require('css-what');
+  const selector = '.scope\\{\\} body';
+  assert.equal(stringify(parse(selector)), selector);
+  const nested = ':not('.repeat(7000) + 'a' + ')'.repeat(7000);
+  assert.equal(stringify(parse(nested)), nested);
+  const { optimize } = require('svgo');
+  const result = optimize('<svg xmlns="http://www.w3.org/2000/svg"><style>.keep{fill:red}</style><path class="keep" d="M0 0h10v10z"/></svg>');
+  assert.match(result.data, /style="fill:red"/);
+  assert.doesNotMatch(result.data, /<style/);
+});

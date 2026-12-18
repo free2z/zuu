@@ -59,9 +59,12 @@
     return extractPlainText(text || "", len).replace(/\.\.\.$/, "…");
   }
 
-  $: img = buildImageUrl(
-    story?.featured_image?.thumbnail || story?.featured_image?.url,
-  );
+  // `preview_image` is the server's choice (#51): the featured image, else
+  // the creator's own first public body image. The list payload carries no
+  // body, so the card cannot derive it; `featured_image` covers a backend
+  // that predates the field.
+  $: cardImage = story?.preview_image ?? story?.featured_image;
+  $: img = buildImageUrl(cardImage?.thumbnail || cardImage?.url);
   $: hav = avatarUrl(story?.creator);
   //a list rendered without the reader's session (cached homepage,
   // SSR feeds) can still carry a page by an account they blocked.

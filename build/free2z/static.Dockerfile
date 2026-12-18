@@ -1,18 +1,20 @@
 # Static assets are built without deployment credentials. Runtime configuration is mounted by the operator.
-FROM node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS classic
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS classic
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' ca-certificates)" ge 20250419~deb12u2 \
     && rm -rf /var/lib/apt/lists/*
 ENV NODE_OPTIONS=--use-openssl-ca
 WORKDIR /src/ts/react/free2z
 COPY ts/react/free2z/package*.json ./
+COPY ts/react/free2z/scripts/glob-compat/ ./scripts/glob-compat/
+COPY ts/react/free2z/scripts/minimatch-compat/ ./scripts/minimatch-compat/
 RUN npm ci --legacy-peer-deps
 COPY ts/react/free2z/ ./
 # Classic shares the generated meeting-request type with the Svelte client.
 COPY ts/svelte/free2z/src/lib/api/f2z.schemas.ts /src/ts/svelte/free2z/src/lib/api/f2z.schemas.ts
 RUN CI=false npm run build
 
-FROM node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS docs
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS docs
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' ca-certificates)" ge 20250419~deb12u2 \
     && rm -rf /var/lib/apt/lists/*
@@ -32,7 +34,7 @@ COPY py/free2z /py
 ENV PYTHONPATH=/py DJANGO_SETTINGS_MODULE=dj.free2z.settings
 RUN python /py/dj/free2z/manage.py collectstatic --noinput
 
-FROM nginx:1.31.10@sha256:a786635fd3c7b9a57ea089ab1c0713e510f3b548b65fe699ce3d59e4a926b37e
+FROM nginx:1.31.11@sha256:cacb487b866d9ff19a3c0080eff3cd5279eb9fdf7cb87a8d7b2a48670c558d05
 ARG NGINX_SOURCE_VERSION=1.30.4
 ARG NGINX_SOURCE_SHA256=4261dc90e9e47c1c4041276e9aaa3d48ebe2e664f728e14fa95ae6c67d57a08b
 ARG NGINX_VOD_MODULE_COMMIT=6c305a78b7ab6e4312279bea5c45741bb54a713b

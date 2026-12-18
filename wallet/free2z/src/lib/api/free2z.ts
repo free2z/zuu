@@ -9,7 +9,7 @@ import { assertDigitalPurchaseAvailable } from "../purchases/availability";
 import { useMock } from "../platform";
 import { mockBlockedNames } from "./moderation";
 import { MOCK_OTP } from "../env";
-import { usdToTuzis, MAX_PPV_PRICE_TUZIS } from "../format";
+import { usdToTuzis, MAX_PPV_PRICE_TUZIS, parseDecimalTuzis } from "../format";
 import { normalizeArticleTags, sanitizeArticleTags } from "../article-tags";
 import { normalizePrivateSecret } from "../private-live";
 import {
@@ -25,7 +25,8 @@ import {
 import type { OAuthStartResponse } from "../oauth/protocol";
 import {
   ApiError,
-  basicLogin,
+  apiErrorCode,
+  passwordTokenLogin,
   getToken,
   getTokenSnapshot,
   mediaUrl,
@@ -76,7 +77,6 @@ import {
   mockSearchPages,
   mockSubscribe,
   mockSubscriptions,
-  mockTransactions,
   mockUnsubscribe,
   mockUpdatePersonality,
   mockUser,
@@ -126,10 +126,14 @@ import type {
   SubscribeResult,
   Subscription,
   SubscriptionStatus,
-  TuziTransaction,
 } from "./types";
 import { SOCIAL_PROVIDERS } from "./types";
 import { validateStripeCheckoutUrl } from "./checkout";
+import {
+  isConflict,
+  socialLinkConflictMessage,
+  zcashLinkConflictMessage,
+} from "./link-conflicts";
 import { parseJoinTicketResponse } from "./live-ticket";
 import { parseSocialProvidersStatus } from "./social-providers";
 import {
@@ -840,18 +844,12 @@ export const auth = {
    * Classic username/password sign-in (a first-class login method, peer to
    * Login with Zcash).
    *
-   * Real flow:
-   *   1. `basicLogin` → Knox Basic-auth login (`/api/token/login/`) mints a token
-   *      without storing it.
-   *   2. `otpStatus()` (authenticated with that token) reports whether the
-   *      account has TOTP 2FA enabled.
-   *   3. If 2FA is ON we WITHHOLD the token and return `otp_required`, so an
-   *      abandoned code prompt never leaves a live session behind; the caller
-   *      finishes via `completeOtp`. If 2FA is OFF, the login is complete.
-   *
-   * (Knox's own login endpoint does not enforce OTP, so the second factor is
-   * gated here on the client — see the follow-up note about a token-upgrading
-   * OTP endpoint on the backend.)
+   * Real flow: `POST /api/token/password/` with the username and password.
+   * The server checks both and, for an account with TOTP 2FA, refuses to
+   * issue anything until the same request also carries a valid code: it
+   * answers 401 `{"code": "otp_required"}`, which we surface as
+   * `otp_required` so the caller finishes via `completeOtp`. No token ever
+   * exists before the second factor is verified (free2z/zuu#369).
    */
   async login(username: string, password: string): Promise<LoginResult> {
     if (useMock()) {
@@ -862,10 +860,20 @@ export const auth = {
         session: { token: "mock-knox-token", user: { ...mockUser, username } },
       };
     }
-    const token = await basicLogin(username, password);
-    const { enabled } = await auth.otpStatus(token);
-    if (enabled) {
-      return { status: "otp_required", username };
+    let token: string;
+    try {
+      ({ token } = await passwordTokenLogin(username, password));
+    } catch (e) {
+      const errorCode = apiErrorCode(e);
+      if (errorCode === "otp_required") {
+        return { status: "otp_required", username };
+      }
+      if (errorCode === "invalid_credentials") {
+        // A plain Error, not the 401 ApiError: a wrong password is not an
+        // expired session, so the form shows its "check your details" copy.
+        throw new Error("Sign-in failed. Check your username and password.");
+      }
+      throw e;
     }
     return {
       status: "complete",
@@ -883,10 +891,10 @@ export const auth = {
   },
 
   /**
-   * Finish a username/password login that requires 2FA. The backend's
-   * `/api/otp/login/` verifies the 6-digit TOTP `code` (it re-checks the
-   * password too); a wrong code throws. On success we mint a fresh Knox token
-   * via Basic-auth login and load the profile.
+   * Finish a username/password login that requires 2FA. The same
+   * `/api/token/password/` request, now with the 6-digit TOTP `code`: the
+   * server verifies password and code together and only then mints the
+   * Knox token. A wrong code throws.
    */
   async completeOtp(
     username: string,
@@ -903,21 +911,20 @@ export const auth = {
         user: { ...mockUser, username },
       };
     }
+    let token: string;
     try {
-      await request("/api/otp/login/", {
-        method: "POST",
-        anonymous: true,
-        body: { username, password, token: code },
-      });
+      ({ token } = await passwordTokenLogin(username, password, code));
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 400 || e.status === 401)) {
+      const errorCode = apiErrorCode(e);
+      // `otp_attempts_exhausted` stays an ApiError (429) so the UI shows its
+      // rate-limit message rather than "wrong code".
+      if (errorCode === "invalid_otp" || errorCode === "otp_required") {
         throw new Error(
           "That code didn't match. Check your authenticator app and try again.",
         );
       }
       throw e;
     }
-    const token = await basicLogin(username, password);
     return { token, user: await auth.me(token) };
   },
 
@@ -1041,11 +1048,11 @@ export const auth = {
    * account instead of logging in/creating one (`ZcashLoginView` in
    * `tuzi/py/dj/apps/zauth/views.py`).
    *
-   * The backend returns 409 for either conflict case: the address is already
-   * linked to a DIFFERENT account, or this account already has a linked
-   * Zcash identity. We can't (and don't need to) distinguish the two for the
-   * user — both mean "pick a different key, or unlink the existing one
-   * first" — so we surface one clear message for any 409.
+   * The backend returns 409 for two different conflicts: the address is
+   * already linked to a DIFFERENT account, or this account already has a
+   * different Zcash identity. `zcashLinkConflictMessage` names which one
+   * happened, and offers only resolutions that exist (there is no
+   * self-service Zcash unlink).
    */
   async zcashAssociate(params: {
     address: string;
@@ -1065,11 +1072,7 @@ export const auth = {
         body: params,
       });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        throw new Error(
-          "That Zcash key is already linked — either to a different free2z account, or this account already has a linked Zcash identity. Unlink it there first, or sign with a different key.",
-        );
-      }
+      if (isConflict(e)) throw new Error(zcashLinkConflictMessage(e));
       throw e;
     }
     const me = await auth.me();
@@ -1120,10 +1123,17 @@ export const auth = {
     provider: SocialProvider,
     redirectUri: string,
     codeChallenge?: string,
+    initiatingToken?: string,
   ): Promise<OAuthStartResponse> {
+    // The backend binds the OAuth transaction to the principal that starts
+    // it and refuses a completion by any other (#380). A login starts and
+    // completes anonymously; an association starts and completes with the
+    // same initiating knox token.
     return request<OAuthStartResponse>(`/api/auth/social/${provider}/start`, {
       query: { redirect_uri: redirectUri, code_challenge: codeChallenge },
-      anonymous: true,
+      ...(initiatingToken
+        ? { authToken: initiatingToken }
+        : { anonymous: true }),
     });
   },
 
@@ -1142,8 +1152,7 @@ export const auth = {
    *   - `associate: true` — POSTs WITH the current session's knox token
    *     attached (not anonymous), so the backend links the identity to the
    *     signed-in account instead. A 409 means the identity is already
-   *     linked elsewhere, or this account already has one for this
-   *     provider — surfaced as one clear message, same as `zcashAssociate`.
+   *     linked to a different free2z account (`socialLinkConflictMessage`).
    *
    * Availability is discovered at runtime through the strictly validated
    * `socialProviders()` contract. A configured discovery result gates the
@@ -1163,7 +1172,8 @@ export const auth = {
     const capture = await captureOAuthCode(
       provider,
       associate,
-      (redirect, challenge) => auth.socialStart(provider, redirect, challenge),
+      (redirect, challenge, initiatingToken) =>
+        auth.socialStart(provider, redirect, challenge, initiatingToken),
     );
     return auth.completeSocialOAuth(capture);
   },
@@ -1198,10 +1208,8 @@ export const auth = {
           });
           lease.assertCurrent();
         } catch (e) {
-          if (e instanceof ApiError && e.status === 409) {
-            throw new Error(
-              "That account is already linked — either to a different free2z account, or this account already has a linked identity for this provider. Unlink it there first, or use a different account.",
-            );
+          if (isConflict(e)) {
+            throw new Error(socialLinkConflictMessage(provider));
           }
           throw e;
         }
@@ -1908,7 +1916,8 @@ let listingInFlight: Promise<Livestream[]> | null = null;
 
 export const live = {
   async broadcastUsage(username: string): Promise<{
-    amount2z: number | null;
+    /** Exact decimal 2Z string (milli-2Z precision); never a rounded float. */
+    amount2z: string | null;
     complete: false;
     asOf: string;
     status: "available" | "unavailable";
@@ -1917,20 +1926,18 @@ export const live = {
       `/api/dyte/${encodeURIComponent(username)}/broadcast-usage`,
       { cache: "no-store" },
     );
+    const amount2z =
+      value.amount_2z === null ? null : parseDecimalTuzis(value.amount_2z);
     if (
       value.complete !== false ||
       typeof value.as_of !== "string" ||
       !["available", "unavailable"].includes(String(value.status)) ||
-      !(
-        value.amount_2z === null ||
-        (Number.isSafeInteger(value.amount_2z) &&
-          (value.amount_2z as number) >= 0)
-      )
+      (value.amount_2z !== null && amount2z === null)
     ) {
       throw new Error("Malformed broadcast usage response.");
     }
     return {
-      amount2z: value.amount_2z as number | null,
+      amount2z,
       complete: false,
       asOf: value.as_of,
       status: value.status as "available" | "unavailable",
@@ -2223,23 +2230,6 @@ export class PrivateRoomUnavailableError extends Error {
 
 // ─── Tuzi (2Z) economy ───────────────────────────────────────────────────────
 export const tuzi = {
-  async transactions(): Promise<TuziTransaction[]> {
-    if (useMock()) {
-      await delay();
-      return mockTransactions;
-    }
-    // /api/stripe/transactions/ is the card-purchase ledger: every row is a
-    // BUY that credits 2Zs (tuzis_credited is a PositiveIntegerField, so it is
-    // never a debit). Preserve any kind the payload carries and default to
-    // "buy" for these purchases rather than blanket-overwriting every row.
-    // (The full spend mix — tips/AI/PPV/subscriptions — lives in the /api/events/
-    // ledger; ActivityTab scopes its "Total spent" to whatever spend it sees.)
-    const page = await request<Paginated<TuziTransaction>>(
-      "/api/stripe/transactions/",
-    );
-    return (page.results ?? []).map((t) => ({ ...t, kind: t.kind ?? "buy" }));
-  },
-
   /**
    * Start a Stripe checkout to buy `tuzis` 2Zs and return the hosted checkout
    * URL to open. The returned URL is treated as untrusted input even though the

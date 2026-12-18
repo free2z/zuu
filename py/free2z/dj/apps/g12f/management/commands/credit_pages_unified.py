@@ -29,6 +29,7 @@ from dj.apps.tuzis.models import ZecMemoDisposition
 from dj.apps.tuzis.zec import (
     CREDIT_BLOCKED_SIGNAL, ZecMemoDispositionConflict,
     ZecMemoDispositionIdentityError, canonical_disposition_note,
+    take_note_disposition_lock,
     disposition_amount_from_tx, record_zec_memo_observation,
 )
 
@@ -363,6 +364,12 @@ class Command(BaseCommand):
     def _record(self, tx, zpage, amount, ascii_memo, action, json_memo):
         """Store one on-chain page-funding note. Issues no 2Z."""
         with db_transaction.atomic():
+            # Serialize with a refund decision (see take_note_disposition_lock)
+            # and re-check under the lock: a refund recorded after the scan's
+            # _refunded() check must not let the page count the note as well.
+            take_note_disposition_lock(tx['txid'])
+            if _refunded(tx):
+                return
             transaction, created = Transaction.objects.get_or_create(
                 zpage=zpage,
                 txid=tx['txid'],

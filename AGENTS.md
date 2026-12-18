@@ -560,6 +560,19 @@ state from the DOM. Text-input labels retain the default cursor.
   can fail `npm ci` on Linux CI (diverging optional-dependency subtrees);
   regenerate so it satisfies both. Cargo features must be declared, not
   inherited by luck.
+- **Do not commit what a check can derive.** A committed artifact that every
+  PR rewrites (counts, hashes, per-file censuses) conflicts whenever `main`
+  moves and goes stale when a behind branch is admin-merged. Commit only human
+  decisions and derive the rest at check time — e.g. the Free2Z source census
+  is computed by `python3 scripts/free2z/source-inventory.py`; only triage
+  decisions live in `docs/free2z/modernization/source-triage.json`, and editing
+  an unreviewed file needs no committed change. Generated files that consumers
+  need are still committed; never hand-merge one — take either side of the
+  conflict and rerun its generator: OpenAPI `./scripts/free2z/gen-openapi.sh`,
+  then the Svelte client `npm run generate:api --prefix ts/svelte/free2z` and
+  the MCP schema `npm run schema:update --prefix ts/free2z/mcp`. The export
+  censuses (`py/free2z/dj/apps/exports/*_census.json`) carry human
+  ownership/treatment notes: update the changed model's entry by hand.
 - Per-project agent docs (`wallet/zuuallet/CLAUDE.md`,
   `wallet/plugins/tauri-plugin-zcash/CLAUDE.md`) carry the concrete build
   commands and API gotchas. This file is the *why*; those are the *how*.

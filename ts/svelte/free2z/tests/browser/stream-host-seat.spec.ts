@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { devSourceModuleLoader } from "./dev-source-module";
+import { pausePageClockNow } from "./page-clock";
 
 //  -- one broadcast at a time. The server owns the rule (a broadcaster
 // seat per creator, 409 `already_live_elsewhere` for anyone else); these pin
@@ -450,7 +451,7 @@ test("public recovery observes disconnected state without an error and connected
   // Hold application timers before navigation: slow hydration must not let
   // the first retry fire before the test observes and cancels it.
   await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  await pausePageClockNow(page);
   const owner = "recoveryfixture";
   let joins = 0;
   await page.route(`**/api/dyte/${owner}/broadcast`, (route) => {
