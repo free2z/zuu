@@ -2,6 +2,7 @@
 // premium — with no backend and no synced node. Served by the api layer
 // whenever useMock() is true (plain browser / VITE_MOCK=1).
 
+import { ZCASH_LINK_CONFLICT_GENERIC } from "./link-conflicts";
 import type {
   AIModel,
   Article,
@@ -21,7 +22,6 @@ import type {
   SimpleCreator,
   SubscribeResult,
   Subscription,
-  TuziTransaction,
 } from "./types";
 
 // Mutated in place (via `Object.assign`, never reassigned — an ES module
@@ -55,16 +55,14 @@ export const mockUser: AuthUser = {
  * associate). Mutates `mockUser` in place (never reassigned) so the linked
  * state persists across the mock session, same pattern as `profile.update`.
  *
- * Throws the same friendly conflict message the real 409 path throws
- * (`auth.zcashAssociate`) if this account is already linked to a DIFFERENT
- * address — so re-running the flow against a fresh key demoes the conflict
+ * Throws the real 409 path's fallback conflict message
+ * (`zcashLinkConflictMessage`) if this account already has a linked key —
+ * so re-running the flow against a fresh key demoes the conflict
  * state instead of always silently succeeding.
  */
 export function mockAssociateZcash(address: string): AuthUser {
   if (mockUser.zcash_identity_linked) {
-    throw new Error(
-      "That Zcash key is already linked — either to a different free2z account, or this account already has a linked Zcash identity. Unlink it there first, or sign with a different key.",
-    );
+    throw new Error(ZCASH_LINK_CONFLICT_GENERIC);
   }
   void address;
   Object.assign(mockUser, { zcash_identity_linked: true, zcashLinked: true });
@@ -699,48 +697,6 @@ export function mockArticleFeed(
   const next = start + pageSize < count ? page + 1 : null;
   return { items, next, count };
 }
-
-export const mockTransactions: TuziTransaction[] = [
-  {
-    id: 1,
-    amount: 2000,
-    tuzis_credited: 2000,
-    timestamp: new Date(Date.now() - 3 * 86400000).toISOString(),
-    kind: "buy",
-  },
-  {
-    id: 2,
-    amount: 4,
-    tuzis_credited: -4,
-    timestamp: new Date(Date.now() - 2 * 3600000).toISOString(),
-    kind: "ai",
-    counterparty: "Claude Opus 4.8",
-  },
-  {
-    id: 3,
-    amount: 250,
-    tuzis_credited: -250,
-    timestamp: new Date(Date.now() - 60 * 60000).toISOString(),
-    kind: "ppv",
-    counterparty: "mining_maya",
-  },
-  {
-    id: 4,
-    amount: 500,
-    tuzis_credited: -500,
-    timestamp: new Date(Date.now() - 30 * 60000).toISOString(),
-    kind: "donate",
-    counterparty: "zooko",
-  },
-  {
-    id: 5,
-    amount: 12,
-    tuzis_credited: -12,
-    timestamp: new Date(Date.now() - 15 * 60000).toISOString(),
-    kind: "ai",
-    counterparty: "Llama 3.3 70B Instruct — running on our own hardware",
-  },
-];
 
 /** The mock signed-in user as a `SimpleCreator` (the `fan` side of a `Subscription`). */
 function mockFan(): SimpleCreator {

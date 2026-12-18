@@ -95,6 +95,7 @@ export const load: PageServerLoad = async ({
       .balance_snapshot,
     profile: {
       application_status: profile.application_status ?? "NEW",
+      tax_form_version: profile.tax_form_version ?? null,
       is_us: profile.is_us ?? null,
       is_individual: profile.is_individual ?? null,
       rejection_reason: profile.rejection_reason ?? "",

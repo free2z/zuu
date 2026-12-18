@@ -54,7 +54,8 @@ from zcashrpc.client import Client
 from dj.apps.g12f.models.creator import Creator
 from dj.apps.tuzis.zec import (
     CREDIT_BLOCKED_SIGNAL, CREDIT_UNBACKED_SIGNAL, AlreadyCredited,
-    InstantCreditRefused, credit_zec_purchase, credit_zec_purchase_instantly,
+    InstantCreditRefused, RefundedZecNote, credit_zec_purchase,
+    credit_zec_purchase_instantly,
     canonical_disposition_note, disposition_amount_from_tx,
     instant_credit_policy, note_output_index, note_pool, note_zatoshi,
     notify_pending_note, record_zec_memo_observation,
@@ -745,6 +746,12 @@ class Command(BaseCommand):
             except AlreadyCredited:
                 already += 1
                 continue
+            except RefundedZecNote as exc:
+                # Resolved by an operator: the ZEC went back to the payer.
+                # Informational, never a page and never an issuance.
+                print(f"note {txid}:{pool}:{output_index} was refunded "
+                      f"(disposition {exc.disposition.pk}); no 2Z issued")
+                continue
             except Exception as exc:
                 # Was a bare `except Exception: continue`. Swallowing this is
                 # what turned an uncredited payment into a silent one.
@@ -899,6 +906,9 @@ class Command(BaseCommand):
                     )
                 except AlreadyCredited:
                     already += 1
+                    continue
+                except RefundedZecNote:
+                    # Never issued and never announced as pending.
                     continue
                 except InstantCreditRefused as exc:
                     # Informational, not an alert: declining to take a risk is

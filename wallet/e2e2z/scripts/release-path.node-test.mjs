@@ -75,3 +75,146 @@ test("release identity agrees across every file that restates it", () => {
   assert.equal(identity.identity, `${identity.version}+${identity.build}`);
   assert.equal(identity.tag, `e2e2z-v${identity.identity}`);
 });
+
+// ---------------------------------------------------------------------------
+// The push path cannot upload (#969).
+//
+// `on: push` filtered to release.json means merging a build bump starts a
+// release run. That is wanted -- it proves the pipeline works on the exact
+// commit that established the identity, which is the one commit the manual
+// dispatch will accept. What is NOT wanted is the run finishing the job. Until
+// #969 the push arm resolved `target=mobile`, `dry_run=false`, and failed
+// closed only because `mobile` requires a Play listing that does not exist yet:
+// recording that listing in store-identity.json would have turned every build
+// bump into an automatic dual-store upload with nobody having asked for one.
+//
+// This is the same rule free2z-release.yml holds, and these checks mirror
+// wallet/free2z/scripts/release-path.node-test.mjs. Three things have to hold
+// together, so all three are checked -- the trigger is the one being reasoned
+// about, the push arm resolves to dry_run=true, and dry_run=true actually
+// withholds the store transactions.
+// ---------------------------------------------------------------------------
+
+// The `if [[ "$EVENT_NAME" == push ]]` arm of the identity step, comments and
+// blank lines removed: what the push event actually resolves to.
+function pushArmAssignments(workflow) {
+  const opener = '          if [[ "$EVENT_NAME" == push ]]; then\n';
+  const start = workflow.indexOf(opener);
+  assert.notEqual(start, -1, "the identity step no longer branches on a push event");
+  const body = workflow.slice(start + opener.length);
+  const end = body.indexOf("\n          else\n");
+  assert.notEqual(end, -1, "the push arm of the identity step has no dispatch arm after it");
+  return body
+    .slice(0, end)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+}
+
+// Every region the workflow will only execute for a real release. The guard and
+// its closing `fi` are matched at their own ten-space indentation, so a `fi`
+// closing something nested inside the guard does not end the region early.
+function dryRunGuardedRegions(workflow) {
+  const opener = '          if [[ "$DRY_RUN" == false ]]; then\n';
+  const closer = "\n          fi\n";
+  const regions = [];
+  for (let from = 0; ; ) {
+    const start = workflow.indexOf(opener, from);
+    if (start === -1) break;
+    const end = workflow.indexOf(closer, start + opener.length);
+    assert.notEqual(end, -1, "a DRY_RUN guard is never closed at its own indentation");
+    regions.push(workflow.slice(start, end));
+    from = end + closer.length;
+  }
+  assert.equal(regions.length, 2, "expected exactly two guarded regions: Play upload and ASC upload");
+  return regions;
+}
+
+test("merging a release.json bump starts a run, and only a build-bump run", () => {
+  const workflow = readFileSync(workflowPath, "utf8");
+  // Asserted so the rule below is known to be about a trigger that still fires
+  // on exactly this. A push arm that became unreachable would make the
+  // dry_run assertion pass while meaning nothing.
+  assert.match(
+    workflow,
+    /^on:\n {2}push:\n {4}branches: \[main\]\n {4}paths:\n {6}- wallet\/e2e2z\/release\.json\n {2}workflow_dispatch:$/m,
+  );
+});
+
+test("the push path builds and signs but never uploads", () => {
+  const workflow = readFileSync(workflowPath, "utf8");
+  const assignments = pushArmAssignments(workflow);
+  // TestFlight-only until a Play Console listing exists; the store_records step
+  // checks `ios` for a push and the identity step refuses to disagree with it.
+  assert.ok(
+    assignments.includes("target=ios"),
+    `the push path must target ios, got: ${assignments.join(" ")}`,
+  );
+  assert.match(
+    workflow,
+    /RELEASE_TARGET: \$\{\{ github\.event_name == 'push' && 'ios' \|\| inputs\.target \}\}/,
+    "the store_records step must verify the same target the push arm builds",
+  );
+  assert.ok(
+    workflow.includes('[[ "$target" == "$CHECKED_TARGET" ]]'),
+    "the identity step must refuse a target whose store records were not the ones checked",
+  );
+  // The rule this test exists for. Stated in both directions: the push arm sets
+  // dry_run=true, and there is no assignment anywhere in it that could set it
+  // false -- an added branch resolving to false fails here even if the line
+  // above survives.
+  assert.ok(
+    assignments.includes("dry_run=true"),
+    `the push path must resolve dry_run=true, got: ${assignments.join(" ")}`,
+  );
+  const dryRunAssignments = assignments.filter((line) => line.startsWith("dry_run="));
+  assert.deepEqual(
+    dryRunAssignments,
+    ["dry_run=true"],
+    "the push path must resolve dry_run exactly once, to true",
+  );
+  // A dispatch that forgot to say is a dispatch that did not decide to publish.
+  assert.match(
+    workflow,
+    /dry_run:\n\s+description: Build, sign, and validate without uploading to either store\n\s+required: true\n\s+default: true\n/,
+  );
+});
+
+// Whole-line comments removed, so a call site is counted and a sentence about
+// one is not. Only whole-line comments go: a `#` inside a command stays,
+// because that line is still a command.
+const withoutCommentLines = (contents) =>
+  contents
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+
+test("dry_run withholds every store transaction", () => {
+  const raw = readFileSync(workflowPath, "utf8");
+  const workflow = withoutCommentLines(raw);
+  const guarded = withoutCommentLines(dryRunGuardedRegions(raw).join("\n"));
+  // What makes dry_run=true meaningful. Each command that reaches a store must
+  // appear only inside a guarded region -- counted rather than merely found, so
+  // a second unguarded call site cannot hide behind a guarded first one.
+  for (const transaction of ["xcrun altool --upload-app", "androidpublisher.googleapis.com"]) {
+    const total = workflow.split(transaction).length - 1;
+    assert.ok(total > 0, `the workflow no longer performs ${transaction}`);
+    assert.equal(
+      guarded.split(transaction).length - 1,
+      total,
+      `every ${transaction} call must sit inside an "if [[ \\"$DRY_RUN\\" == false ]]" guard`,
+    );
+  }
+  // The pre-flight that a dry run is still expected to perform. `--validate-app`
+  // creates no App Store Connect build record, so it belongs outside the guard;
+  // moving it inside would leave a dry run proving nothing about the bundle it
+  // just signed.
+  assert.ok(
+    workflow.includes("xcrun altool --validate-app"),
+    "the iOS path must still validate the signed bundle on a dry run",
+  );
+  assert.ok(
+    !guarded.includes("xcrun altool --validate-app"),
+    "bundle validation must run on a dry run, so it must not sit inside the DRY_RUN guard",
+  );
+});

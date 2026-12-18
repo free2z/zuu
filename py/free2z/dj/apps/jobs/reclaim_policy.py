@@ -76,11 +76,31 @@ and the label are the honest version. A task that is BOTH unbounded and
 not worth rescuing (``dyte.sweep_live_meetings``,
 ``exports.cleanup_expired_exports``) is ``NEVER`` instead.
 
+EFFECT CONTRACTS (#1278)
+------------------------
+``reason`` explains in prose why a re-run is safe; nothing checks prose. So
+every entry also declares, machine-checkably:
+
+* ``effect`` -- the :class:`TaskEffect` a duplicate run would repeat if its
+  guard were gone (what is AT STAKE, not whether it is guarded);
+* ``evidence`` -- an :class:`Evidence` naming the file and the literal source
+  text of the guard that makes a duplicate safe (or, for a task that cannot
+  be made safe, of the fence that keeps it from being replayed). The
+  registry test opens the file and fails if the text is gone, so deleting
+  or rewriting the guard turns the build red until the entry is re-audited;
+* ``contract_test`` -- the pytest node id of a test that shows what a second
+  run does. The registry test resolves it and fails if it does not exist.
+
+``dj/apps/jobs/test_task_effect_contracts.py`` enforces all three, and
+``dj/apps/jobs/duplicate_run.py`` is the shared harness a contract test uses
+to run a task twice (or concurrently) and count its side effects.
+
 UNITS: every duration here is **seconds**.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from math import ceil
 
 from django.conf import settings
@@ -100,6 +120,39 @@ SEARCH_INDEX_MAX_RUNTIME_SECONDS = ceil(
 ) + SEARCH_INDEX_TASK_OVERHEAD_SECONDS
 
 
+class TaskEffect(StrEnum):
+    """What a duplicate run of a task would repeat without its guard."""
+
+    #Converges on the same database (or storage) state however often it
+    #runs: an upsert, a compare-and-set, a deterministic key.
+    STATE_IDEMPOTENT = 'state-idempotent'
+    #Calls a provider that bills per request; a duplicate costs money even
+    #when the stored state converges.
+    BILLED_PROVIDER_CALL = 'billed-provider-call'
+    #Does something visible outside this database: an email, a post, a
+    #Pub/Sub message, a provider-side mutation, an uploaded archive.
+    EXTERNAL_SIDE_EFFECT = 'external-side-effect'
+    #Moves 2Z / ledger balances, or releases or refunds held funds.
+    MONEY_MOVEMENT = 'money-movement'
+    #A periodic sweep whose output is a reading (health lines an alert
+    #matches); the next tick is its retry, and a re-run re-emits a stale one.
+    PERIODIC_OBSERVER = 'periodic-observer'
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """Where the guard that makes a duplicate run safe lives.
+
+    ``path`` is relative to ``py/free2z``; ``anchor`` is literal source
+    text on one line of that file. A text anchor rather than a line number:
+    a line number goes stale with every edit above it and still points at
+    some non-blank line, while the anchor fails exactly when the guard's
+    own text changes or disappears."""
+
+    path: str
+    anchor: str
+
+
 @dataclass(frozen=True)
 class TaskPolicy:
     """One task's reclaim classification."""
@@ -116,6 +169,12 @@ class TaskPolicy:
     #Alert-only runtime threshold for a live attempt. This never makes a
     #task reclaimable; None uses JOB_HEALTH_STUCK_DOING_SECONDS.
     health_alert_after_seconds: int | None = None
+    #The effect contract (see "EFFECT CONTRACTS" above). Optional in the
+    #type so a test can build an ad-hoc policy; every entry in
+    #TASK_POLICIES must set all three, which the registry test enforces.
+    effect: TaskEffect | None = None
+    evidence: Evidence | None = None
+    contract_test: str | None = None
 
     @property
     def reclaimable(self) -> bool:
@@ -140,6 +199,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'attempt never reached the claim. Alert after the existing exports '
         'doing-age budget because legitimate exports can run for two hours.',
         health_alert_after_seconds=7200,
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/exports/exporter.py',
+            'was claimed by another worker; skipping.'),
+        contract_test=(
+            'dj/apps/exports/test_publication_export.py::'
+            'test_process_export_job_claims_once_and_skips_redelivery'),
     ),
     'exports.export_account_data_v1': TaskPolicy(
         NEVER,
@@ -147,6 +213,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'retries only the admission-closed exception before claiming; a requeued '
         'copy after a claim sees "not QUEUED" and returns. Generation is '
         'bounded by the account deadline and uses its held versioned queue.',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/exports/exporter.py',
+            'was claimed by another worker; skipping.'),
+        contract_test=(
+            'dj/apps/exports/test_account_data_export.py::'
+            'test_a_duplicate_account_export_task_runs_its_body_once'),
     ),
     'dyte.retry_recording_delivery': TaskPolicy(
         NEVER,
@@ -156,6 +229,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         '/ next_retry_at, returns early, and is recorded SUCCEEDED. The '
         'download alone is budgeted at 900s and the upload of up to '
         'DYTE_RECORDING_MAX_BYTES (2 GiB) happens after that clock.',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/dyte/tasks.py',
+            'if delivery.next_retry_at is None or delivery.next_retry_at > now:'),
+        contract_test=(
+            'dj/apps/dyte/test_recording_url.py::'
+            'test_recording_recovery_enqueue_is_deduplicated'),
     ),
 
     # -- never reclaimed: no derivable wall clock ---------------------------
@@ -167,6 +247,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'DYTE_LIVE_SWEEP_CRON, so the next tick is its retry and a requeue '
         'would buy nothing -- and a duplicate of a run hung on a socket '
         'with no timeout would simply hang too.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/dyte/tasks.py',
+            'live_now=False, lifecycle_state=LIFECYCLE_OFFLINE, zero_probe_since=None)'),
+        contract_test=(
+            'dj/apps/dyte/test_sweep_live_meetings.py::'
+            'test_stale_zero_probe_cannot_clear_newer_positive_observation'),
     ),
     'dyte.retire_host_evictions': TaskPolicy(
         NEVER,
@@ -176,6 +263,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'heartbeat also defers it. Reclaiming a run stuck in provider I/O '
         'would overlap a newer eviction; compare-and-update already drops a '
         'stale write.',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/dyte/tasks.py',
+            'current = CreatorMeeting.objects.select_for_update().filter('),
+        contract_test=(
+            'dj/apps/dyte/test_host_participant_id_resolution.py::'
+            'test_partial_duplicate_retirement_failure_is_not_success'),
     ),
     'dyte.reconcile_create_unknowns': TaskPolicy(
         5,
@@ -186,12 +280,24 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'worker dispatch while making a lost no-op safe to reclaim on the '
         'default queue. The lifecycle release must replace this budget when '
         'it adds provider I/O.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/dyte/tasks.py', 'running this release completes as a no-op.'),
+        contract_test=(
+            'dj/apps/jobs/test_task_effect_contracts.py::'
+            'test_the_create_reconciler_placeholder_is_a_no_op_twice'),
     ),
     'exports.cleanup_expired_exports': TaskPolicy(
         NEVER,
         'unbounded: one storage delete per expired archive plus one per '
         'stray file, with no cap on either loop. Periodic (retry=False), '
         'so the next sweep is its retry.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/exports/exporter.py',
+            'def cleanup_expired_jobs(limit: int = None) -> tuple:'),
+        contract_test=(
+            'dj/apps/exports/test_publication_export.py::'
+            'test_cleanup_task_logs_the_backlog_at_warning'),
     ),
     'oidc.reevaluate_ai_report_surges': TaskPolicy(
         NEVER,
@@ -200,6 +306,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'Periodic every 5 minutes (OIDC_AI_REPORT_SURGE_CRON, retry=False), so '
         'the next tick is its retry; a duplicate run is harmless (the page '
         'is deduplicated per app per hour).',
+        effect=TaskEffect.PERIODIC_OBSERVER,
+        evidence=Evidence(
+            'dj/apps/oidc/tasks.py',
+            'queueing_lock="oidc.reevaluate_ai_report_surges",'),
+        contract_test=(
+            'dj/apps/oidc/tests/test_surge_task_scheduling.py::'
+            'test_already_enqueued_surge_ticks_are_skipped_until_pending_job_finishes'),
     ),
     'oidc.invoke_mcp_ai': TaskPolicy(
         NEVER,
@@ -211,6 +324,11 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'the committed dispatch state prevents another provider call. '
         'Automatic stalled-job reclaim remains disabled.',
         health_alert_after_seconds=390,
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence('dj/apps/oidc/tasks.py', 'if state in {"unknown", "running"}:'),
+        contract_test=(
+            'dj/apps/mcpserver/test_ai.py::'
+            'test_lost_running_commit_acknowledgement_never_reports_job_success'),
     ),
     'oidc.sweep_tokens': TaskPolicy(
         NEVER,
@@ -218,6 +336,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'codes and tokens in batches with no wall-clock bound. Periodic '
         '(OIDC_TOKEN_SWEEP_CRON, retry=False), so the next tick is its '
         'retry; every row it removes is already refused at use time.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/oidc/tasks.py',
+            'from oauth2_provider.models import clear_expired'),
+        contract_test=(
+            'dj/apps/oidc/tests/test_app_shape.py::'
+            'test_the_sweep_keeps_revoked_refresh_tokens_as_reuse_evidence'),
     ),
 
     # -- never reclaimed: a re-run duplicates something visible outside ------
@@ -232,6 +357,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'jsonPayload.alert, long after the next tick already produced the '
         'reading. Same call as dyte.sweep_live_meetings: the next tick is '
         'its retry and a requeue buys nothing.',
+        effect=TaskEffect.PERIODIC_OBSERVER,
+        evidence=Evidence(
+            'dj/apps/jobs/tasks.py',
+            "@app.task(name='jobs.report_job_health', queue='default')"),
+        contract_test=(
+            'dj/apps/jobs/test_reclaim_stalled.py::'
+            'test_a_stalled_health_sweep_is_not_reclaimed'),
     ),
     # -- never reclaimed: procrastinate's own builtin -------------------------
     # Registered under two names by procrastinate itself (the plain name and
@@ -244,12 +376,26 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'procrastinate_jobs, with no cap and no timeout. Nothing in this '
         'repo schedules it, so a stalled copy was started by a human who '
         'can start it again.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/uploads/tasks.py',
+            '(nothing here schedules `remove_old_jobs`)'),
+        contract_test=(
+            'dj/apps/jobs/test_task_effect_contracts.py::'
+            'test_nothing_schedules_procrastinates_remove_old_jobs'),
     ),
     'builtin:procrastinate.builtin_tasks.remove_old_jobs': TaskPolicy(
         NEVER,
         "the ``builtin:`` alias procrastinate registers for the same "
         'function as the entry above; classified so neither spelling can '
         'fall through to the unclassified branch.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/uploads/tasks.py',
+            '(nothing here schedules `remove_old_jobs`)'),
+        contract_test=(
+            'dj/apps/jobs/test_task_effect_contracts.py::'
+            'test_nothing_schedules_procrastinates_remove_old_jobs'),
     ),
 
     # -- never reclaimed: the outbox row IS the retry state  ----------
@@ -272,6 +418,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'PUBSUB_OUTBOX_PUBLISH_TIMEOUT_SECONDS (30) each, so the worst case '
         'is 3000s -- above every budget here and not worth rescuing when '
         'the sweep already is the rescue.',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/jobs/outbox.py',
+            '.filter(published_at__isnull=True, next_attempt_at__lte=now)'),
+        contract_test=(
+            'dj/apps/jobs/test_outbox.py::'
+            'test_a_claimed_row_is_not_reclaimable_while_the_pass_is_still_running'),
     ),
     'jobs.sweep_outbox': TaskPolicy(
         NEVER,
@@ -282,6 +435,11 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'matches on jsonPayload.alert, so a reclaimed re-run would re-emit '
         'a reading long after a later tick produced the current one. Same '
         'unbounded batch as jobs.publish_outbox above.',
+        effect=TaskEffect.PERIODIC_OBSERVER,
+        evidence=Evidence('dj/apps/jobs/tasks.py', "queueing_lock='jobs-outbox-sweep-pubsub',"),
+        contract_test=(
+            'dj/apps/jobs/test_outbox.py::'
+            'test_sweep_delivers_and_emits_health_when_retention_raises'),
     ),
 
     'e2ee.send_chat_request_email': TaskPolicy(
@@ -295,6 +453,34 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'A lost job loses one notification email, never the request '
         '(dj/apps/e2ee/tasks.py); the request is also in the feed and the '
         'WebSocket push.',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/e2ee/tasks.py',
+            '.filter(pk=chat_request_id, email_status=ChatRequest.EMAIL_PENDING)'),
+        contract_test=(
+            'dj/apps/e2ee/tests/test_hardening.py::'
+            'test_two_workers_deciding_for_one_pair_send_one_email'),
+    ),
+    'comments.tag_comment': TaskPolicy(
+        NEVER,
+        'takes a durable application-level claim '
+        '(CommentConsumerClaim(consumer="tag_comments"), committed in its '
+        'own transaction) before the paid tagging completion, so a requeued '
+        'duplicate finds the claim, returns False and is recorded SUCCEEDED. '
+        'The claim key is the one the legacy tag_comments Pub/Sub listener '
+        'uses, so the two transports cannot both pay for one comment during '
+        'the COMMENT_TAGGING_TRANSPORT switch (#1264). Retries cover only a '
+        'DatabaseError before the claim commits; once claimed, a provider '
+        'or tag-write failure is logged as ambiguous and never retried. The '
+        'OpenAI call has no task-level deadline, another reason not to '
+        'reclaim on a guessed budget.',
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence(
+            'dj/apps/comments/tasks.py',
+            'if not claim_comment_consumer(comment, CONSUMER):'),
+        contract_test=(
+            'dj/apps/comments/test_tag_comment_task.py::'
+            'test_concurrent_task_and_listener_buy_one_completion'),
     ),
 
     # -- never reclaimed: the announcement ROW is the retry state  ---
@@ -309,6 +495,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'died inside the X create would be the blind duplicate post #1503 '
         'forbids; the sweep instead moves such a row to '
         'needs_reconciliation.',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/twitter/announcements.py',
+            'if not _owned(ann, (Announcement.GENERATING,)).update(**fields):'),
+        contract_test=(
+            'dj/apps/twitter/test_announcements.py::'
+            'test_ambiguous_create_needs_reconciliation_and_is_never_retried'),
     ),
     'twitter.sweep_announcements': TaskPolicy(
         NEVER,
@@ -316,6 +509,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'retry-less: the next tick is its retry, as for jobs.sweep_outbox. It '
         'emits the f2zp2p health line an alert policy matches, so a '
         'reclaimed re-run would re-emit a stale reading.',
+        effect=TaskEffect.PERIODIC_OBSERVER,
+        evidence=Evidence(
+            'dj/apps/twitter/announcements.py',
+            'GENERATING_STALE = timedelta(minutes=15)'),
+        contract_test=(
+            'dj/apps/twitter/test_announcements.py::'
+            'test_sweep_heals_lost_jobs_and_flags_lost_creates'),
     ),
 
     # -- never reclaimed: it IS the reclaimer --------------------------------
@@ -325,6 +525,11 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'self-restart, and its queueing_lock makes the requeue fail anyway '
         'once a later tick holds the lock in todo. A stalled reclaimer is '
         'exactly what job_stuck now means.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/jobs/tasks.py', "queueing_lock='jobs-reclaim-stalled-jobs',"),
+        contract_test=(
+            'dj/apps/jobs/test_reclaim_stalled.py::'
+            'test_production_pool_skips_busy_sweep_lock_without_waiting'),
     ),
     'ktauth.sweep_sessions': TaskPolicy(
         NEVER,
@@ -334,6 +539,11 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'database failures; a reclaimer duplicate could overlap a stalled pass. The '
         'account epoch and session auth hash revoke at use time, while a '
         'failed or stalled cleanup remains visible to job health.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/ktauth/tasks.py', 'queueing_lock=f"{lock}-page-{after_key or'),
+        contract_test=(
+            'dj/apps/ktauth/tests/test_ownership_event_revokes_sessions.py::'
+            'test_the_session_sweep_runs_after_commit_not_under_the_account_lock'),
     ),
 
     # -- reclaimable, with their own budgets ---------------------------------
@@ -347,6 +557,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'provider calls -- which is why the margin matters here more than '
         'elsewhere. The 900s provider deadline starts after task preparation, '
         'so it is not a hard deadline for the whole Procrastinate attempt.',
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence(
+            'dj/apps/g12f/translation/tasks.py',
+            'raise _AlreadySettled("charge_settled_elsewhere")'),
+        contract_test=(
+            'dj/apps/g12f/test_translation_purchase.py::'
+            'test_running_the_job_twice_delivers_once'),
     ),
     'search.index_zpage': TaskPolicy(
         SEARCH_INDEX_MAX_RUNTIME_SECONDS,
@@ -357,12 +574,20 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'by the same settings used in search/helpers.py. A duplicate is '
         'state-safe (the row is overwritten, not appended) but DUPLICATES '
         'A PAID CALL: two billed OpenAI requests per re-run.',
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence('dj/apps/search/helpers.py', 'SearchIndex.objects.update_or_create('),
+        contract_test='dj/apps/search/test_index_zpage.py::test_index_zpage_is_idempotent_upsert',
     ),
     'search.index_multilingual_zpage': TaskPolicy(
         SEARCH_INDEX_MAX_RUNTIME_SECONDS,
         'same two bounded OpenAI calls and 240s task overhead as '
         'search.index_zpage. A duplicate is state-safe, but it DUPLICATES '
         'A PAID CALL.',
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence('dj/apps/search/helpers.py', 'SearchIndex.objects.update_or_create('),
+        contract_test=(
+            'dj/apps/search/test_index_zpage.py::'
+            'test_multilingual_reconciliation_is_idempotent_for_one_deploy'),
     ),
     'uploads.sweep_video_posters': TaskPolicy(
         NEVER,
@@ -372,6 +597,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'The next periodic tick retries '
         'unattempted videos; admitted jobs remain durable independently. '
         'Do not overlap a stalled sweep by inventing a wall-clock budget.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/uploads/tasks.py',
+            'that have NO poster and have NEVER had a poster job'),
+        contract_test=(
+            'dj/apps/uploads/test_video_poster_admission.py::'
+            'test_the_sweep_never_re_attempts_a_video_that_had_a_job'),
     ),
     'uploads.generate_video_poster': TaskPolicy(
         1800,
@@ -389,6 +621,9 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'width is deterministic (the POSTER_MAX_WIDTH fit in '
         'video_utils.py). Non-deterministic sizing would leave two poster '
         'variants and nothing would catch it.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/uploads/models.py', "fields=['parent', 'width', 'format'],"),
+        contract_test='dj/apps/uploads/test_video_posters.py::test_task_extracts_a_real_frame',
     ),
     'uploads.generate_image_variants': TaskPolicy(
         1200,
@@ -398,16 +633,33 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         '(models.VARIANT_WIDTHS). Same undeadlined storage I/O as '
         'generate_video_poster, with a much smaller source and no '
         'subprocess.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/uploads/models.py', "fields=['parent', 'width', 'format'],"),
+        contract_test=(
+            'dj/apps/uploads/test_image_variants.py::'
+            'test_a_duplicate_variant_job_adds_no_variant'),
     ),
     'uploads.delete_pending_blob': TaskPolicy(
         120,
         'at most two GCS calls, each bounded by '
         'BLOB_DELETE_REQUEST_TIMEOUT_SECONDS (10) inside '
         'BLOB_DELETE_RETRY_TIMEOUT_SECONDS (30).',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/uploads/tasks.py',
+            'def _delete_from_storage(storage, name: str, *, generation=None):'),
+        contract_test=(
+            'dj/apps/uploads/test_image_variants.py::'
+            'test_myuploads_delete_removes_original_and_all_derived_blobs'),
     ),
     'uploads.enqueue_pending_blob_deletions': TaskPolicy(
         120,
         'database-only: one capped query (100 rows) and one defer per row.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/uploads/tasks.py', 'last_enqueued_at__lt=stale_before,'),
+        contract_test=(
+            'dj/apps/uploads/test_image_variants.py::'
+            'test_blob_sweep_rate_limits_retained_rows'),
     ),
     'dyte.recover_recording_deliveries': TaskPolicy(
         NEVER,
@@ -417,12 +669,26 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'durable observation claims; requeue must not hide a stalled original '
         'behind a successful duplicate. Subsequent periodic sweeps recover '
         'pending observations; no provider calls.',
+        effect=TaskEffect.MONEY_MOVEMENT,
+        evidence=Evidence(
+            'dj/apps/dyte/credit_recovery.py',
+            'query = PpvCreditObservation.objects.select_for_update(skip_locked=skip_locked)'),
+        contract_test=(
+            'dj/apps/dyte/test_credit_recovery.py::'
+            'test_callback_and_recovery_race_posts_once'),
     ),
     'g12f.release_deleted_usernames': TaskPolicy(
         60,
         'ESTIMATED: at most 500 single-row transactions (one SELECT FOR '
         'UPDATE and two UPDATEs each, no network) per run; idempotent, so a '
         'requeued copy finds nothing left to release.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/g12f/account_deletion.py',
+            'if row.is_active or row.username_released_at is not None:'),
+        contract_test=(
+            'dj/apps/jobs/test_task_effect_contracts.py::'
+            'test_a_duplicate_username_release_releases_nothing_more'),
     ),
     'g12f.detect_zpage_language': TaskPolicy(
         120,
@@ -430,11 +696,23 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'outstanding provider request timeout (~30s) that the budget '
         'cannot cut short. State-safe on a re-run, but it DUPLICATES A PAID '
         'CALL: one more billed detection request.',
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence(
+            'dj/apps/g12f/tasks.py',
+            'if page.language_source == LANGUAGE_SOURCE_CREATOR:'),
+        contract_test=(
+            'dj/apps/g12f/test_zpage_language_detection.py::'
+            'test_autosave_burst_produces_one_billed_call'),
     ),
     'g12f.publish_zpage': TaskPolicy(
         120,
         'a filtered UPDATE compare-and-set plus the defers it triggers; '
         'database-only.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/g12f/tasks.py', 'is_published=False,'),
+        contract_test=(
+            'dj/apps/jobs/test_task_effect_contracts.py::'
+            'test_a_duplicate_publish_job_publishes_once'),
     ),
     'g12f.notify_published_zpage': TaskPolicy(
         120,
@@ -458,6 +736,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'transaction-scoped advisory lock, so a redelivery cannot double-'
         'notify either. Contract test: '
         'dj/apps/g12f/test_page_update_outbox.py.',
+        effect=TaskEffect.EXTERNAL_SIDE_EFFECT,
+        evidence=Evidence(
+            'dj/apps/g12f/publication.py',
+            'def page_update_dedup_key(instance, broadcast_id: str) -> str:'),
+        contract_test=(
+            'dj/apps/g12f/test_page_update_outbox.py::'
+            'test_two_runs_leave_one_outbox_row'),
     ),
     'g12f.reindex_creator_pages': TaskPolicy(
         NEVER,
@@ -467,6 +752,11 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'no enforced whole-task deadline. Automatic reclaim is therefore '
         'disabled until durable per-batch progress and a paid-work replay '
         'budget are implemented. The task has no automatic retry strategy.',
+        effect=TaskEffect.BILLED_PROVIDER_CALL,
+        evidence=Evidence('dj/apps/g12f/tasks.py', 'kt_account_epoch=account_epoch,'),
+        contract_test=(
+            'dj/apps/g12f/test_creator_page_reindex.py::'
+            'test_batches_continue_through_all_visible_pages_and_resume_safely'),
     ),
     'purchases.expire_zec_intent': TaskPolicy(
         NEVER,
@@ -475,6 +765,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'do not guess a runtime for generic reclaim. Failed cleanup remains '
         'visible; purchases.reconcile_zec_expiry repairs original rows each minute, '
         'including missing, killed and exhausted deadline jobs.',
+        effect=TaskEffect.MONEY_MOVEMENT,
+        evidence=Evidence(
+            'dj/apps/purchases/services.py',
+            'current = PurchaseIntent.objects.select_for_update().get(pk=intent.pk)'),
+        contract_test=(
+            'dj/apps/economy/tests/test_capture_lifecycle.py::'
+            'test_zec_expiry_retry_marker_never_casts_legacy_or_overwrites_observed_note'),
     ),
     'purchases.reconcile_zec_expiry': TaskPolicy(
         NEVER,
@@ -482,16 +779,33 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'per tick, 30s cooperative tick budget, built-in pending-only queueing dedupe, '
         'and per-row 1s lock and 5s statement timeouts. No total '
         'wall-clock deadline: the next tick repairs the same durable rows.',
+        effect=TaskEffect.MONEY_MOVEMENT,
+        evidence=Evidence('dj/apps/purchases/tasks.py', '.select_for_update(skip_locked=True)'),
+        contract_test=(
+            'dj/apps/economy/tests/test_capture_lifecycle.py::'
+            'test_next_periodic_zec_expiry_claims_after_dead_doing_sweep_and_releases_original'),
     ),
     'g12f.renew_subscription': TaskPolicy(
         120,
         'database-only money path: select_for_update on one subscription '
         'plus ledger.lock_in_order. No network call.',
+        effect=TaskEffect.MONEY_MOVEMENT,
+        evidence=Evidence('dj/apps/g12f/tasks.py', 'if sub.expires > now + RENEWAL_LEAD:'),
+        contract_test=(
+            'dj/apps/g12f/test_renew_subscription.py::'
+            'test_duplicate_jobs_charge_exactly_once'),
     ),
     'g12f.reap_translation_charges': TaskPolicy(
         300,
         'database-only refund sweep over charges.abandoned_records(), '
         'which takes an explicit row limit.',
+        effect=TaskEffect.MONEY_MOVEMENT,
+        evidence=Evidence(
+            'dj/apps/g12f/translation/tasks.py',
+            'reaped = charges.reap_abandoned()'),
+        contract_test=(
+            'dj/apps/g12f/test_translation_delivery_timeouts.py::'
+            'test_the_reaper_counts_the_spend_of_a_charge_that_kept_losing_lock_races'),
     ),
 
     # Dedicated ledger periodics retry on the next tick. Claims and bounded
@@ -505,11 +819,23 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'The next tick is its '
         'retry and a requeued copy would only race the live one over the '
         'same expired holds.',
+        effect=TaskEffect.MONEY_MOVEMENT,
+        evidence=Evidence(
+            'dj/apps/ledger/tasks.py',
+            'SELECT id FROM ledger_hold WHERE expires_at<now() '),
+        contract_test=(
+            'dj/apps/ledger/tests/test_tasks.py::'
+            'test_empty_worker_ticks_complete_without_moving_money'),
     ),
     'ledger.maintain_partitions': TaskPolicy(
         NEVER,
         'Hourly idempotent partition maintenance on the dedicated ledger queue; '
         'bounded transaction-local waits and a NOWAIT row claim. Next tick retries.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence('dj/apps/ledger/tasks.py', 'return {"status": "deferred"}'),
+        contract_test=(
+            'dj/apps/ledger/tests/test_partitions.py::'
+            'test_maintenance_repairs_missing_future_partitions_and_is_idempotent'),
     ),
     'ledger.ai_rollup': TaskPolicy(
         NEVER,
@@ -518,6 +844,11 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'single-flight by design (the rollup state row is taken NOWAIT, '
         'design §11): a requeued duplicate would find the lock held, return, '
         'and be recorded SUCCEEDED while the real drain is still running.',
+        effect=TaskEffect.MONEY_MOVEMENT,
+        evidence=Evidence('dj/apps/ledger/rollup.py', "WHERE name='ai_rollup' FOR UPDATE NOWAIT"),
+        contract_test=(
+            'dj/apps/ledger/tests/test_rollup.py::'
+            'test_rollup_batch_uses_nowait_single_flight'),
     ),
 
     # -- reclaimable: the two probes of  --------------------------------
@@ -537,6 +868,11 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'optional marker file the test owns. Refuses to run unless '
         'JOBS_CHAOS_PROBE_ALLOWED=1, and lives on the unserved `chaos` '
         'queue, so it cannot reach a production lane.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/jobs/chaos_tasks.py',
+            "ARMING_ENV_VAR = 'JOBS_CHAOS_PROBE_ALLOWED'"),
+        contract_test='dj/apps/jobs/test_chaos_worker.py::test_the_probe_refuses_to_run_unarmed',
     ),
     'jobs.smoke_probe': TaskPolicy(
         30,
@@ -548,6 +884,13 @@ TASK_POLICIES: dict[str, TaskPolicy] = {
         'instead of a customer. STATE_IDEMPOTENT: a re-run proves the same '
         'thing twice. The generous number is for a cold worker pod fetching '
         'it during a rollout, not for the body.',
+        effect=TaskEffect.STATE_IDEMPOTENT,
+        evidence=Evidence(
+            'dj/apps/jobs/smoke.py',
+            "running = os.environ.get('BUILD_SHA') or UNSTAMPED_COMMIT"),
+        contract_test=(
+            'dj/apps/jobs/test_task_effect_contracts.py::'
+            'test_a_duplicate_smoke_probe_reports_the_same_thing_twice'),
     ),
 }
 

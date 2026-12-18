@@ -892,6 +892,61 @@ def test_keeping_a_fan_re_arms_their_own_renewals(
     assert _renew_jobs(sub).filter(status="todo").exists()
 
 
+def _members_due(holder, creator_factory, count):
+    from procrastinate.contrib.django.models import ProcrastinateJob
+
+    from dj.apps.g12f.test_renew_subscription import _make_sub
+
+    Creator.objects.filter(pk=holder.pk).update(member_price=Decimal("5"))
+    subs = [
+        _make_sub(creator_factory(username=f"bounded_fan_{i}", tuzis=Decimal("50")),
+                  _fresh(holder), max_price=Decimal("5"),
+                  # Created latest-expiring first, so primary-key order is
+                  # the reverse of urgency.
+                  expires=timezone.now() + timezone.timedelta(hours=count - i))
+        for i in range(count)
+    ]
+    ProcrastinateJob.objects.all().delete()    # every chain dropped while pending
+    return subs
+
+
+def test_the_in_transaction_re_arm_is_bounded_and_soonest_first(
+    holder, creator_factory, monkeypatch, django_capture_on_commit_callbacks,
+):
+    """However many memberships the account has, the keep's transaction
+    re-arms at most KEEP_REARM_IN_TRANSACTION_LIMIT of them -- the ones that
+    expire first -- and the post-commit re-check re-arms every one."""
+    from dj.apps.g12f.test_renew_subscription import _renew_jobs
+
+    monkeypatch.setattr(account_deletion, "KEEP_REARM_IN_TRANSACTION_LIMIT", 2)
+    subs = _members_due(holder, creator_factory, 4)
+    browser, token = _pending_login("leaving_soon")
+    with django_capture_on_commit_callbacks(execute=False) as callbacks:
+        assert _keep(token, browser).status_code == 200
+    armed = [s for s in subs if _renew_jobs(s).filter(status="todo").exists()]
+    assert armed == subs[-2:]                  # the two soonest to expire
+    for callback in callbacks:
+        callback()
+    assert all(_renew_jobs(s).filter(status="todo").count() == 1 for s in subs)
+
+
+def test_the_post_commit_re_check_re_arms_every_membership_in_batches(
+    holder, creator_factory, monkeypatch, django_capture_on_commit_callbacks,
+):
+    """The post-commit re-check walks every membership, a batch at a time,
+    and a membership the transaction already re-armed gets no second job."""
+    from dj.apps.g12f.test_renew_subscription import _renew_jobs
+
+    monkeypatch.setattr(account_deletion, "KEEP_REARM_IN_TRANSACTION_LIMIT", 1)
+    monkeypatch.setattr(account_deletion, "KEEP_REARM_BATCH", 2)
+    subs = _members_due(holder, creator_factory, 5)
+    browser, token = _pending_login("leaving_soon")
+    with django_capture_on_commit_callbacks(execute=True):
+        assert _keep(token, browser).status_code == 200
+    assert [_renew_jobs(s).filter(status="todo").count() for s in subs] == [1] * 5
+    assert account_deletion._rearm_incoming_renewals(holder.pk) == 5   # idempotent
+
+
 def test_renewal_re_arming_commits_with_the_keep_or_not_at_all(holder, creator_factory, mocker):
     """No post-commit window: if re-arming fails, the keep rolls back with
     it and the token is still good."""
@@ -1384,12 +1439,47 @@ def test_the_keep_reindex_is_bounded(holder, mocker, monkeypatch, caplog,
                          description="d", content="c", is_published=True)
     calls = mocker.patch("dj.apps.g12f.signals.reindex_published_zpage")
     browser, token = _pending_login("leaving_soon")
-    with caplog.at_level(logging.WARNING, logger="dj.apps.g12f.account_deletion"):
+    # emit_json_line logs below WARNING; the severity is the JSON's own.
+    with caplog.at_level(logging.INFO, logger="dj.apps.g12f.account_deletion"):
         with django_capture_on_commit_callbacks(execute=True):
             assert _keep(token, browser).status_code == 200
     assert calls.call_count == 1
-    assert any(getattr(r, "event", "") == "account_kept_reindex_truncated"
-               for r in caplog.records)
+    lines = [json.loads(r.getMessage()) for r in caplog.records
+             if r.name == "dj.apps.g12f.account_deletion"
+             and account_deletion.KEEP_REINDEX_TRUNCATED_EVENT in r.getMessage()]
+    assert lines == [{
+        "severity": "WARNING",
+        "message": f"account kept: reindexed only the 1 most recent pages: user={holder.pk}",
+        "event": "account_kept_reindex_truncated",
+        "user_id": holder.pk, "reindexed": 1, "limit": 1,
+    }]
+
+
+def test_the_reindex_truncation_line_is_structured_in_every_process(
+    holder, mocker, monkeypatch, caplog, django_capture_on_commit_callbacks,
+):
+    """A log-based metric counts ``jsonPayload.event``. The keep runs in the
+    web process, whose root handler has NO JSON formatter, so the line must
+    be JSON in its own message: the plain formatter and the worker's
+    pass-through formatter both leave it one line with a top-level event."""
+    from dj.free2z.log_json import WorkerRootJSONFormatter
+
+    monkeypatch.setattr(account_deletion, "KEEP_REINDEX_LIMIT", 1)
+    zPage.objects.create(creator=_fresh(holder), free2zaddr=str(uuid.uuid4()), title="t2",
+                         description="d", content="c", is_published=True)
+    mocker.patch("dj.apps.g12f.signals.reindex_published_zpage")
+    browser, token = _pending_login("leaving_soon")
+    with caplog.at_level(logging.INFO, logger="dj.apps.g12f.account_deletion"):
+        with django_capture_on_commit_callbacks(execute=True):
+            assert _keep(token, browser).status_code == 200
+    record = next(r for r in caplog.records
+                  if account_deletion.KEEP_REINDEX_TRUNCATED_EVENT in r.getMessage())
+    for formatter in (logging.Formatter(), WorkerRootJSONFormatter()):
+        rendered = formatter.format(record)
+        assert "\n" not in rendered
+        line = json.loads(rendered)
+        assert line["event"] == account_deletion.KEEP_REINDEX_TRUNCATED_EVENT
+        assert line["severity"] == "WARNING" and line["user_id"] == holder.pk
 
 
 def test_end_grace_now_is_stage_only_and_feeds_the_ordinary_purge(holder, monkeypatch):
