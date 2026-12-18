@@ -18,7 +18,10 @@
   },
   "overrides": {
     "vitepress": {
-      "vite": "6.4.5"
+      "vite": "6.4.6"
     }
+  },
+  "optionalDependencies": {
+    "search-insights": "^2.17.3"
   }
 }

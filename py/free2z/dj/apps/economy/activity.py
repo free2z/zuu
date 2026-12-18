@@ -291,12 +291,16 @@ def _entry(actor_id, row, *, own, proven, received, rail_by_account, counterpart
         if proof is not None and _key(row) in proof['members']:
             if _key(row) != proof['anchor']:
                 return None   # emitted once, at the group's newest leg
-            item.update(amount_m2z=proof['issuance']['credited_m2z'], owed_balance=False,
-                        issuance=proof['issuance'])
+            # Field assignment, not dict.update(): the URL-write guard cannot
+            # tell that apart from QuerySet.update(), and this projection is a read.
+            item['amount_m2z'] = proof['issuance']['credited_m2z']
+            item['owed_balance'] = False
+            item['issuance'] = proof['issuance']
         else:
             item['issuance'] = _unavailable()
-        item.update(kind='purchase', rail=rail_by_account.get(row['debit_account_id']),
-                    received=received.get(ref))
+        item['kind'] = 'purchase'
+        item['rail'] = rail_by_account.get(row['debit_account_id'])
+        item['received'] = received.get(ref)
         return item
     if code == 'transfer' or (code == 'debt_repay' and meta.get('origin') == 'transfer'):
         action = action_for(code, row['ref_kind'])
@@ -317,11 +321,13 @@ def _entry(actor_id, row, *, own, proven, received, rail_by_account, counterpart
         item['kind'] = {'grant': 'grant', 'refund': 'refund', 'restore': 'reversal'}.get(origin, 'other')
         return item
     if code in ('spend', 'spend_up_to', 'ai_settle', 'ai_rollup'):
-        item.update(kind='usage', action=action_for(code, row['ref_kind']))
+        item['kind'] = 'usage'
+        item['action'] = action_for(code, row['ref_kind'])
     elif code == 'grant':
         item['kind'] = 'grant'
     elif code == 'refund':
-        item.update(kind='refund', action=action_for(code, row['ref_kind']))
+        item['kind'] = 'refund'
+        item['action'] = action_for(code, row['ref_kind'])
     elif code in _REVERSAL_CODES:
         item['kind'] = 'reversal'
     elif code in _ADJUSTMENT_CODES:
