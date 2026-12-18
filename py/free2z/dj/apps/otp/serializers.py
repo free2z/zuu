@@ -34,6 +34,9 @@ class PasswordTokenErrorSerializer(serializers.Serializer):
         "otp_required",
         "invalid_otp",
         "otp_attempts_exhausted",
+        "password_attempts_exhausted",
+        "rate_limited",
+        "token_limit_reached",
         "account_inactive",
         "temporarily_unavailable",
     ])

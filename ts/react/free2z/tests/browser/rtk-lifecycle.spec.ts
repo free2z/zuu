@@ -158,13 +158,14 @@ test("classic wrapper retains the room during reconnect and releases lifecycle l
 test("installed Core surfaces a mocked participant-token rejection before join", async ({
   page,
 }) => {
-  let attempts = 0;
+  const requests: string[] = [];
   await page.routeWebSocket(
     /wss:\/\/[^/]*realtime\.cloudflare\.com\//,
     (socket) => socket.close()
   );
   await page.route("https://api.realtime.cloudflare.com/**", (route) => {
-    attempts++;
+    const request = route.request();
+    requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
     return route.fulfill({ status: 401, body: "" });
   });
   await page.route("**/__rtk_sdk.js", (route) =>
@@ -208,10 +209,15 @@ test("installed Core surfaces a mocked participant-token rejection before join",
       return { code: (error as any).code, message: (error as Error).message };
     }
   });
-  expect(attempts).toBe(1);
+  // Core fetches ICE configuration alongside participant details. Each
+  // endpoint must be attempted once; the rejected token must not be retried.
+  expect(requests.sort()).toEqual([
+    "GET /iceservers",
+    "GET /v2/internals/participant-details",
+  ]);
   expect(failure?.code).toBe("0004");
-  // realtimekit 2.1.0 reports an invalid participant token directly. A 401
-  // is no longer wrapped as the older "Unauthorized" string.
+  // Core reports the invalid participant token directly, with a stable code
+  // and a message explaining its validity window.
   expect(failure?.message).toContain("Invalid auth token");
   expect(failure?.message).toContain("invalid, expired, or not yet valid");
 });

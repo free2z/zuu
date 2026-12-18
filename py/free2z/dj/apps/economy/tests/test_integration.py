@@ -614,7 +614,6 @@ def bind_provider_fixture(settings, meeting, actor, *, role='viewer', canonical=
     """Represent the immutable attribution created by the token-issuance route."""
     from dj.apps.dyte.participant_binding import bind_participant
     settings.RTK_APP_ID = '182bd5e5-6e1a-4fe4-a799-aa6d9a6ab26e'
-    settings.RTK_API_MODE = 'v4'
     return bind_participant(meeting_id=meeting.meeting_id, participant_id=canonical or uuid.uuid4(),
         creator_id=meeting.creator_id, actor_id=actor.pk, role=role,
         custom_id=custom_id or actor.username, start_claim=uuid.uuid4() if role == 'host' else None)
@@ -889,7 +888,7 @@ def test_policy1_owner_provider_identity_cannot_impersonate_viewer_admission(cre
     post=mocker.patch('dj.apps.dyte.client._SESSION.post')
     post.return_value.status_code=200
     post.return_value.json.return_value={'success':True,'data':{'token':'synthetic-fixture-token','id':str(uuid.uuid4())}}
-    DyteClient(mode='v2',org='fixture-org',key='fixture-key').add_participant(host,meeting.meeting_id,role=role,
+    DyteClient(account_id='a'*32,app_id=str(uuid.uuid4()),api_token='fixture-token').add_participant(host,meeting.meeting_id,role=role,
         custom_participant_id=f'ph_{host.public_id.hex}')
     token=post.call_args.kwargs['json']['custom_participant_id']
     assert token==f'ph_{host.public_id.hex}'

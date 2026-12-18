@@ -172,6 +172,19 @@ def incomplete_received_transactions(wallet_db: str) -> int:
             conn.rollback()
 
 
+def _legacy_reporter_skipped() -> bool:
+    """True unless the root-managed BUY producer is the legacy credit_creators.
+
+    Fails toward reporting: an unreadable or invalid selection disables
+    credit_creators in the maintenance loop too.
+    """
+    try:
+        from zcashrpc.paymentd_mode import buy_producer_mode
+        return buy_producer_mode() != "legacy"
+    except Exception:
+        return True
+
+
 def main() -> int:
     wallet_db = os.environ.get("WALLET_DB")
     if not wallet_db:
@@ -187,6 +200,19 @@ def main() -> int:
         print("credit-loop: wallet recovery advanced one bounded page; "
               "checkpoint retained for the next cycle", file=sys.stderr)
     if incomplete:
+        if _legacy_reporter_skipped():
+            # credit_creators owns the clearable per-note BLOCKED line, but the
+            # maintenance loop runs it only in legacy BUY mode. Without it
+            # nothing else reports masked notes, so restore the aggregate line
+            # that monitoring/log-metrics zec_credit_blocked counts.
+            print(
+                f"credit_creators: CREDITING BLOCKED - {incomplete} positive "
+                "shielded note(s) have unknown full transaction or memo data "
+                "and the per-note reporter does not run in this BUY mode; "
+                "page funding for those notes is withheld. Operator recovery "
+                "may be required.",
+                file=sys.stderr,
+            )
         print(
             f"credit-loop: {incomplete} positive "
             "shielded note(s) have unknown full transaction or memo data; "
