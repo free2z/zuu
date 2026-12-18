@@ -129,6 +129,17 @@
     "unavailable": "Les pages tendance sont indisponibles pour le moment. Réessayez dans quelques instants.",
     "backHome": "Retour à l'accueil"
   },
+  "following": {
+    "title": "Abonnements",
+    "subtitle": "Les nouvelles pages des créateurs que vous suivez et soutenez.",
+    "pagination": "Pagination des abonnements",
+    "newest": "← Plus récentes",
+    "older": "Plus anciennes →",
+    "unavailable": "Votre fil est indisponible pour le moment. Réessayez dans un instant.",
+    "end": "Vous êtes à jour.",
+    "empty": "Rien pour l’instant. Suivez des créateurs ou devenez membre, et leurs nouvelles pages apparaîtront ici.",
+    "findCreators": "Trouver des créateurs"
+  },
   "tag": {
     "pageCount": "{count} pages",
     "alsoSpelled": "aussi écrit",

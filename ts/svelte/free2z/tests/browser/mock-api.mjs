@@ -3488,6 +3488,58 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  // The /following feed (#50). Server-rendered, so its upstream call lands
+  // here rather than on a spec's `page.route()`. Keyed on the session cookie:
+  // `following-fixture` has two keyset pages, `following-fixture-empty` has no
+  // relationships yet, `following-fixture-expired` is a revoked session.
+  if (
+    url.pathname === "/api/zpage/" &&
+    url.searchParams.get("following") === "true" &&
+    cookie.includes("sessionid=following-fixture")
+  ) {
+    if (cookie.includes("sessionid=following-fixture-expired")) {
+      response.statusCode = 403;
+      response.end(JSON.stringify({ detail: "Not authenticated." }));
+      return;
+    }
+    const story = (slug, author) => ({
+      free2zaddr: `following-${slug}`,
+      vanity: slug,
+      title: `Followed ${slug}`,
+      description: `From @${author}`,
+      content: `From @${author}`,
+      created_at: "2026-12-14T10:00:00Z",
+      published_at: "2026-12-14T10:00:00Z",
+      is_published: true,
+      is_subscriber_only: false,
+      featured_image: null,
+      tags: [],
+      creator: { username: author },
+    });
+    const empty = cookie.includes("sessionid=following-fixture-empty");
+    const second = url.searchParams.get("cursor") === "FOLLOWINGPAGE2";
+    const results = empty
+      ? []
+      : second
+        ? [story("older-post", "member-star")]
+        : [
+            story("newest-post", "followed-one"),
+            story("member-post", "member-star"),
+          ];
+    response.end(
+      JSON.stringify({
+        count: empty ? 0 : 3,
+        next:
+          empty || second
+            ? null
+            : `${url.origin}/api/zpage/?following=true&pagination=cursor&cursor=FOLLOWINGPAGE2`,
+        previous: null,
+        results,
+      }),
+    );
+    return;
+  }
+
   if (
     url.pathname === "/api/zpage/" &&
     url.searchParams.get("username")?.toLowerCase() === TAG_FILTER_FIXTURE_USER

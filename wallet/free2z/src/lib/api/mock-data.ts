@@ -22,7 +22,6 @@ import type {
   SimpleCreator,
   SubscribeResult,
   Subscription,
-  TuziTransaction,
 } from "./types";
 
 // Mutated in place (via `Object.assign`, never reassigned — an ES module
@@ -698,48 +697,6 @@ export function mockArticleFeed(
   const next = start + pageSize < count ? page + 1 : null;
   return { items, next, count };
 }
-
-export const mockTransactions: TuziTransaction[] = [
-  {
-    id: 1,
-    amount: 2000,
-    tuzis_credited: 2000,
-    timestamp: new Date(Date.now() - 3 * 86400000).toISOString(),
-    kind: "buy",
-  },
-  {
-    id: 2,
-    amount: 4,
-    tuzis_credited: -4,
-    timestamp: new Date(Date.now() - 2 * 3600000).toISOString(),
-    kind: "ai",
-    counterparty: "Claude Opus 4.8",
-  },
-  {
-    id: 3,
-    amount: 250,
-    tuzis_credited: -250,
-    timestamp: new Date(Date.now() - 60 * 60000).toISOString(),
-    kind: "ppv",
-    counterparty: "mining_maya",
-  },
-  {
-    id: 4,
-    amount: 500,
-    tuzis_credited: -500,
-    timestamp: new Date(Date.now() - 30 * 60000).toISOString(),
-    kind: "donate",
-    counterparty: "zooko",
-  },
-  {
-    id: 5,
-    amount: 12,
-    tuzis_credited: -12,
-    timestamp: new Date(Date.now() - 15 * 60000).toISOString(),
-    kind: "ai",
-    counterparty: "Llama 3.3 70B Instruct — running on our own hardware",
-  },
-];
 
 /** The mock signed-in user as a `SimpleCreator` (the `fan` side of a `Subscription`). */
 function mockFan(): SimpleCreator {
