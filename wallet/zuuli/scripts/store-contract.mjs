@@ -370,7 +370,7 @@ export async function validateStoreContract({ root = projectRoot, manifestPath =
   if (manifest.phase !== "foundation") {
     let capture;
     try {
-      capture = await validateCaptureRecord({ root, screenshotSets: manifest.screenshotSets, enforceCurrentSource: publish || enforceCurrentSource });
+      capture = await validateCaptureRecord({ root, screenshotSets: manifest.screenshotSets, enforceCurrentSource });
     } catch (error) {
       if (error instanceof ScreenshotContractError) fail(error.code, error.message);
       throw error;

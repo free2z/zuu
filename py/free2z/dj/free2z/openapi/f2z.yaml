@@ -8265,7 +8265,10 @@ paths:
         For native clients without a browser session. An account with
         two-factor authentication answers 401 with `code: otp_required` until
         the request also carries a valid `otp_token`; no token is issued before
-        then. Every error body has a machine-readable `code`.
+        then. Every error body has a machine-readable `code`. Repeated failed
+        passwords for one username answer 429 `password_attempts_exhausted`
+        until the window passes, and a sustained failure rate across all
+        accounts pauses this route (503 `temporarily_unavailable`).
       tags:
       - token
       requestBody:
@@ -16617,6 +16620,9 @@ components:
       - otp_required
       - invalid_otp
       - otp_attempts_exhausted
+      - password_attempts_exhausted
+      - rate_limited
+      - token_limit_reached
       - account_inactive
       - temporarily_unavailable
       type: string
@@ -16626,6 +16632,9 @@ components:
         * `otp_required` - otp_required
         * `invalid_otp` - invalid_otp
         * `otp_attempts_exhausted` - otp_attempts_exhausted
+        * `password_attempts_exhausted` - password_attempts_exhausted
+        * `rate_limited` - rate_limited
+        * `token_limit_reached` - token_limit_reached
         * `account_inactive` - account_inactive
         * `temporarily_unavailable` - temporarily_unavailable
     PasswordTokenLogin:

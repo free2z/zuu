@@ -3984,6 +3984,9 @@ export interface PaginatedzPageListList {
  * * `otp_required` - otp_required
  * * `invalid_otp` - invalid_otp
  * * `otp_attempts_exhausted` - otp_attempts_exhausted
+ * * `password_attempts_exhausted` - password_attempts_exhausted
+ * * `rate_limited` - rate_limited
+ * * `token_limit_reached` - token_limit_reached
  * * `account_inactive` - account_inactive
  * * `temporarily_unavailable` - temporarily_unavailable
  */
@@ -3996,6 +3999,9 @@ export const PasswordTokenErrorCodeEnum = {
   otp_required: 'otp_required',
   invalid_otp: 'invalid_otp',
   otp_attempts_exhausted: 'otp_attempts_exhausted',
+  password_attempts_exhausted: 'password_attempts_exhausted',
+  rate_limited: 'rate_limited',
+  token_limit_reached: 'token_limit_reached',
   account_inactive: 'account_inactive',
   temporarily_unavailable: 'temporarily_unavailable',
 } as const;

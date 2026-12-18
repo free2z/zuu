@@ -208,7 +208,7 @@ const UNGATED_WORKFLOWS = new Map([
   ],
   [
     ".github/workflows/free2z-host-release.yml",
-    "Protected-main manual preparation publisher: requires the signed website release from its exact checkout, secretless native build and relocation qualification before separate opaque-file attestation. Data-only host tests also run in the required website gate's unittest discovery; this workflow has no deployment authority.",
+    "Protected-main manual preparation publisher: requires a signed website release whose commit is its checkout or an ancestor of it on main, secretless native build and relocation qualification before separate opaque-file attestation. Data-only host tests also run in the required website gate's unittest discovery; this workflow has no deployment authority.",
   ],
   [
     ".github/workflows/free2z-web-release.yml",
