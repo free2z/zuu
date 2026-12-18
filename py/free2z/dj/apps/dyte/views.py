@@ -2077,8 +2077,17 @@ def live_meeting_status(request, username):
         snapshot = dc.get_cached_participant_snapshot(
             meeting['meeting_id'], meeting.get('provider_session_id'),
         )
-        meeting['participants'] = snapshot['count'] if snapshot else None
-        meeting['participant_count_as_of'] = snapshot['observed_at'] if snapshot else None
+        # Only a real snapshot dict is renderable. Anything else — including a
+        # test double that implements `__getitem__` and `tolist` — must not
+        # reach the JSON encoder, which will recurse until the process is killed.
+        count = snapshot.get('count') if isinstance(snapshot, dict) else None
+        if isinstance(count, bool) or not isinstance(count, int):
+            snapshot = None
+            count = None
+        meeting['participants'] = count
+        meeting['participant_count_as_of'] = (
+            snapshot.get('observed_at') if isinstance(snapshot, dict) else None
+        )
         session_id = meeting.pop('provider_session_id')
         if session_id is not None:
             meeting['session_id'] = str(session_id)

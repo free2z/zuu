@@ -64,6 +64,12 @@ def dyte_client(mocker):
         {'data': {'token': 'auth-token', 'id': str(uuid.uuid4())}})
     client.get_participants_count.return_value = 3
     client.get_cached_participants_count.return_value = 3
+    # A MagicMock snapshot is iterable and claims `.tolist`. DRF's JSON
+    # encoder follows that and never returns, which kills the CI runner.
+    client.get_cached_participant_snapshot.return_value = {
+        'count': 3,
+        'observed_at': '2026-01-01T00:00:00+00:00',
+    }
     mocker.patch('dj.apps.dyte.views.DyteClient', return_value=client)
     return client
 
