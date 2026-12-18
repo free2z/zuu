@@ -406,6 +406,35 @@ const RUST_ROOT_CONTRACTS = [
     ],
   },
 ];
+// Every Cargo workspace scripts/check-rust-clippy.sh --root wallet discovers.
+// Both wallet clippy jobs lint all of them into one shared CARGO_TARGET_DIR and
+// must list every one in their rust-cache `workspaces`, so each manifest and
+// lockfile reaches the cache key and each workspace's registry crates survive
+// cleanup. walletClippyCacheCoverageFailures holds the list to the
+// tree, so a new workspace cannot silently land outside the cache plan.
+const CURRENT_WALLET_CLIPPY_WORKSPACES = [
+  "wallet/e2e2z/src-tauri",
+  "wallet/free2z/src-tauri",
+  "wallet/plugins/tauri-plugin-f2z",
+  "wallet/plugins/tauri-plugin-f2zmsg",
+  "wallet/plugins/tauri-plugin-notify",
+  "wallet/plugins/tauri-plugin-zcash",
+  "wallet/zuuallet/src-tauri",
+  "wallet/zuuli-transport",
+  "wallet/zuuli/crypto-target-spike",
+  "wallet/zuuli/src-tauri",
+  "wallet/zuuli/wasm-spike",
+];
+// The shared target is cached as a plain directory (rust-cache's per-workspace
+// target cleanup would strip every other workspace's dependencies from it),
+// and only trusted main publishes: PR runs restore main's entry and never
+// spend the repository's cache budget on per-PR copies.
+const WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES = [
+  '          cache-targets: "false"',
+  "          cache-directories: ${{ github.workspace }}/target",
+  "          save-if: ${{ github.ref == 'refs/heads/main' }}",
+];
+const WALLET_CLIPPY_CACHE_JOBS = ["rust_clippy", "rust_native_clippy"];
 const REQUIRED_NATIVE_CLIPPY_JOB_LINES = [
   "  rust_native_clippy:",
   "    name: Rust / native lints (${{ matrix.target_os }})",
@@ -421,6 +450,8 @@ const REQUIRED_NATIVE_CLIPPY_JOB_LINES = [
   "          - os: windows-latest",
   "            target_os: windows",
   "    runs-on: ${{ matrix.os }}",
+  "    env:",
+  "      CARGO_TARGET_DIR: ${{ github.workspace }}/target",
   "    steps:",
   ...bootstrapStep.trimEnd().split("\n"),
   `      - uses: ${GATE_CHECKOUT_REFERENCE} # v7.0.1`,
@@ -438,18 +469,25 @@ const REQUIRED_NATIVE_CLIPPY_JOB_LINES = [
   "          toolchain: ${{ steps.rust_toolchain.outputs.version }}",
   "          components: clippy",
   "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3",
+  "        id: clippy_cache",
   "        with:",
   "          workspaces: |",
-  "            wallet/plugins/tauri-plugin-zcash",
-  "            wallet/zuuli/src-tauri",
-  "            wallet/zuuallet/src-tauri",
-  "          key: zuuli-native-clippy-${{ matrix.target_os }}",
+  ...CURRENT_WALLET_CLIPPY_WORKSPACES.map((workspace) => `            ${workspace}`),
+  "          key: zuuli-native-clippy-shared-target-${{ matrix.target_os }}",
+  ...WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES,
   "      - name: Prove native target selection and -D warnings",
   "        shell: bash",
   '        run: scripts/check-rust-clippy.sh --self-test "${{ matrix.target_os }}"',
+  "      - name: Drop week-old artifacts before refreshing the main cache",
+  "        if: github.ref == 'refs/heads/main' && steps.clippy_cache.outputs.cache-hit != 'true'",
+  "        shell: bash",
+  "        run: scripts/check-rust-clippy.sh --prune-target",
   "      - name: Lint every Rust crate under wallet/ at -D warnings",
   "        shell: bash",
   "        run: scripts/check-rust-clippy.sh --root wallet",
+  "      - name: Report the shared clippy target footprint",
+  "        shell: bash",
+  '        run: scripts/check-rust-clippy.sh --report-target "${{ steps.clippy_cache.outputs.cache-hit }}"',
 ];
 // The macOS/Windows job that *executes* the shared plugin's test suite. Held to
 // its exact source for the same reason as the lint job beside it: this is the
@@ -854,6 +892,14 @@ const REQUIRED_WORKFLOW_ENVIRONMENT = new Map([
 const REQUIRED_JOB_ENVIRONMENTS = new Map([
   [
     "zuuallet_schema",
+    new Map([["CARGO_TARGET_DIR", "${{ github.workspace }}/target"]]),
+  ],
+  [
+    "rust_clippy",
+    new Map([["CARGO_TARGET_DIR", "${{ github.workspace }}/target"]]),
+  ],
+  [
+    "rust_native_clippy",
     new Map([["CARGO_TARGET_DIR", "${{ github.workspace }}/target"]]),
   ],
 ]);
@@ -3265,6 +3311,90 @@ function librustzcashScopeFailures(scope = reviewedCompatibilityScope()) {
   return failures;
 }
 
+// The Cargo workspaces scripts/check-rust-clippy.sh --root wallet lints, found
+// the same way: every Cargo.toml under wallet/ outside target/ and
+// node_modules/ directories, symbolic links not followed, in C order.
+function discoverWalletClippyWorkspaces(repoRoot) {
+  const found = [];
+  const walk = (relative) => {
+    const entries = fs
+      .readdirSync(path.join(repoRoot, relative), { withFileTypes: true })
+      .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+    if (entries.some((entry) => entry.isFile() && entry.name === "Cargo.toml")) {
+      found.push(relative);
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === "target" || entry.name === "node_modules") continue;
+      walk(`${relative}/${entry.name}`);
+    }
+  };
+  walk("wallet");
+  return found.sort();
+}
+
+// Both wallet clippy jobs must list exactly the discovered workspaces in their
+// rust-cache `workspaces` block and cache the shared target as reviewed. A
+// workspace missing here would be linted but leave its lockfile out of the key
+// and its registry crates to cleanup — the gap that left four heavy
+// workspaces rebuilding on every run, even on an exact cache hit.
+function walletClippyCacheCoverageFailures(
+  relativeFile,
+  lines,
+  jobs,
+  workspaces = discoverWalletClippyWorkspaces(POLICY_REPO_ROOT),
+) {
+  const failures = [];
+  if (JSON.stringify(workspaces) !== JSON.stringify(CURRENT_WALLET_CLIPPY_WORKSPACES)) {
+    failures.push(
+      `${relativeFile}: wallet clippy workspaces ${JSON.stringify(workspaces)} differ from the reviewed cache plan ${JSON.stringify(CURRENT_WALLET_CLIPPY_WORKSPACES)}; list a new workspace in both clippy caches and in CURRENT_WALLET_CLIPPY_WORKSPACES`,
+    );
+  }
+  for (const jobId of WALLET_CLIPPY_CACHE_JOBS) {
+    const job = jobs.get(jobId);
+    if (!job) {
+      failures.push(`${relativeFile}: required workflow must contain ${jobId}`);
+      continue;
+    }
+    const jobLines = lines.slice(job.start, job.end).map((line) => line.trimEnd());
+    const cacheSteps = jobLines
+      .map((line, index) => (/^\s+- uses: Swatinem\/rust-cache@/.test(line) ? index : -1))
+      .filter((index) => index >= 0);
+    if (cacheSteps.length !== 1) {
+      failures.push(
+        `${relativeFile}:${job.start + 1}: ${jobId} must restore exactly one rust-cache`,
+      );
+      continue;
+    }
+    const start = cacheSteps[0];
+    const header = jobLines.indexOf("          workspaces: |", start);
+    const listed = [];
+    let cursor = header + 1;
+    if (header > start) {
+      while (cursor < jobLines.length && /^ {12}\S/.test(jobLines[cursor])) {
+        listed.push(jobLines[cursor].trim());
+        cursor += 1;
+      }
+    }
+    if (header < 0 || JSON.stringify(listed) !== JSON.stringify(workspaces)) {
+      failures.push(
+        `${relativeFile}:${job.start + start + 1}: ${jobId} rust-cache workspaces ${JSON.stringify(listed)} must equal every wallet clippy workspace ${JSON.stringify(workspaces)}`,
+      );
+      continue;
+    }
+    const after = jobLines.slice(cursor + 1, cursor + 1 + WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES.length);
+    if (
+      !/^ {10}key: \S*shared-target.*$/.test(jobLines[cursor] ?? "") ||
+      JSON.stringify(after) !== JSON.stringify(WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES)
+    ) {
+      failures.push(
+        `${relativeFile}:${job.start + cursor + 1}: ${jobId} must cache the shared clippy target exactly as reviewed (shared-target key, cache-targets false, the workspace target directory, main-only save)`,
+      );
+    }
+  }
+  return failures;
+}
+
 function gatePolicyFailures(repoRoot, relativeFile, lines) {
   const failures = [];
   const jobs = policyWorkflowJobs(relativeFile, lines, failures);
@@ -3323,6 +3453,9 @@ function gatePolicyFailures(repoRoot, relativeFile, lines) {
     failures.push(...librustzcashScopeFailures());
     failures.push(
       ...requiredProtectedPullRequestTriggerFailures(relativeFile, lines),
+    );
+    failures.push(
+      ...walletClippyCacheCoverageFailures(relativeFile, lines, jobs),
     );
   }
   if (enforceNativeClippy && !parsedNeeds.values.includes("frontend")) {
@@ -5028,6 +5161,102 @@ function runWalletProjectDiscoveryTests(repoRoot) {
   }
 }
 
+function runWalletClippyCacheCoverageTests(repoRoot) {
+  const relative = path.join(".github", "workflows", "zuuli.yml");
+  const source = fs.readFileSync(path.join(repoRoot, relative), "utf8");
+  const coverage = (workflowSource, workspaces) => {
+    const lines = workflowSource.split(/\r?\n/);
+    const failures = [];
+    const jobs = policyWorkflowJobs(relative, lines, failures);
+    return [
+      ...failures,
+      ...walletClippyCacheCoverageFailures(relative, lines, jobs, workspaces),
+    ];
+  };
+  let count = 0;
+  const expectFailure = (name, workflowSource, workspaces, needle) => {
+    const failures = coverage(workflowSource, workspaces);
+    if (!failures.some((failure) => failure.includes(needle))) {
+      throw new Error(`${name} escaped policy: ${failures.join("; ") || "success"}`);
+    }
+    console.log(`self-test: wallet clippy cache coverage: ${name}: passed`);
+    count += 1;
+  };
+
+  const discovered = discoverWalletClippyWorkspaces(repoRoot);
+  if (JSON.stringify(discovered) !== JSON.stringify(CURRENT_WALLET_CLIPPY_WORKSPACES)) {
+    throw new Error(`wallet clippy workspace discovery drifted: ${JSON.stringify(discovered)}`);
+  }
+  const clean = coverage(source, discovered);
+  if (clean.length) {
+    throw new Error(`current wallet clippy cache plan rejected: ${clean.join("; ")}`);
+  }
+  console.log("self-test: wallet clippy cache coverage: current plan accepted: passed");
+  count += 1;
+
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wallet-clippy-cache-discovery-"));
+  try {
+    for (const relativeDir of [
+      "wallet/new-app/src-tauri",
+      "wallet/zuuli/node_modules/vendored",
+      "wallet/zuuli/src-tauri/target/package/copy",
+    ]) {
+      fs.mkdirSync(path.join(fixtureRoot, relativeDir), { recursive: true });
+      fs.writeFileSync(path.join(fixtureRoot, relativeDir, "Cargo.toml"), "[package]\n");
+    }
+    const fixtureFound = discoverWalletClippyWorkspaces(fixtureRoot);
+    if (JSON.stringify(fixtureFound) !== JSON.stringify(["wallet/new-app/src-tauri"])) {
+      throw new Error(`wallet clippy discovery must skip target/ and node_modules/: ${JSON.stringify(fixtureFound)}`);
+    }
+    console.log("self-test: wallet clippy cache coverage: discovery skips target/ and node_modules/: passed");
+    count += 1;
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+
+  const withNewWorkspace = [...discovered, "wallet/zz-new-app/src-tauri"];
+  expectFailure(
+    "new workspace outside both caches",
+    source,
+    withNewWorkspace,
+    "rust_clippy rust-cache workspaces",
+  );
+  expectFailure(
+    "new workspace outside the reviewed plan",
+    source,
+    withNewWorkspace,
+    "differ from the reviewed cache plan",
+  );
+  const linuxStart = source.indexOf("  rust_clippy:\n");
+  const nativeStart = source.indexOf("  rust_native_clippy:\n");
+  const dropFromLinux =
+    source.slice(0, linuxStart) +
+    source.slice(linuxStart, nativeStart).replace("            wallet/e2e2z/src-tauri\n", "") +
+    source.slice(nativeStart);
+  expectFailure(
+    "heavy workspace dropped from rust_clippy",
+    dropFromLinux,
+    discovered,
+    "rust_clippy rust-cache workspaces",
+  );
+  expectFailure(
+    "per-PR saves restored on rust_native_clippy",
+    source.slice(0, nativeStart) +
+      source.slice(nativeStart).replace(`${WALLET_CLIPPY_SHARED_TARGET_CACHE_LINES[2]}\n`, ""),
+    discovered,
+    "rust_native_clippy must cache the shared clippy target",
+  );
+  expectFailure(
+    "per-workspace targets restored on rust_clippy",
+    source.slice(0, linuxStart) +
+      source.slice(linuxStart, nativeStart).replace('          cache-targets: "false"\n', "") +
+      source.slice(nativeStart),
+    discovered,
+    "rust_clippy must cache the shared clippy target",
+  );
+  return count;
+}
+
 function runCurrentWorkflowMutationTests(repoRoot) {
   const relative = path.join(".github", "workflows", "zuuli.yml");
   const source = fs.readFileSync(path.join(repoRoot, relative), "utf8");
@@ -6081,9 +6310,20 @@ function runCurrentWorkflowMutationTests(repoRoot) {
       name: "real workflow requires the schema job environment",
       needle:
         "required job zuuallet_schema environment differs from its exact reviewed allowlist",
+      // Anchored on the schema job's own `defaults` block: the clippy jobs
+      // carry the same CARGO_TARGET_DIR entry earlier in the file.
       source: source.replace(
-        "    env:\n      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n",
-        "",
+        "        shell: bash\n    env:\n      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n",
+        "        shell: bash\n",
+      ),
+    },
+    {
+      name: "real workflow requires the shared clippy target environment",
+      needle:
+        "required job rust_clippy environment differs from its exact reviewed allowlist",
+      source: source.replace(
+        "    env:\n      CARGO_TARGET_DIR: ${{ github.workspace }}/target\n    steps:\n",
+        "    steps:\n",
       ),
     },
     {
@@ -8047,6 +8287,7 @@ jobs:
   }
   const currentWorkflowMutations = runCurrentWorkflowMutationTests(repoRoot);
   const projectDiscoveryMutations = runWalletProjectDiscoveryTests(repoRoot);
+  const clippyCacheCoverageMutations = runWalletClippyCacheCoverageTests(repoRoot);
   const frontendBuildMutations =
     runFrontendBuildContractMutationTests(repoRoot);
   const classicFrontendAuditMutations =
@@ -8055,6 +8296,7 @@ jobs:
   console.log(
     `self-test: ${cases.length} source-policy, ${gateResultCases.length} gate-verdict, ` +
       `${currentWorkflowMutations} current-workflow, ${projectDiscoveryMutations} project-discovery, ` +
+      `${clippyCacheCoverageMutations} clippy-cache-coverage, ` +
       `${frontendBuildMutations} frontend-build, ` +
       `${classicFrontendAuditMutations} classic-frontend-audit, ` +
       `and ${rustRootWorkflowMutations} Rust-root ownership mutation case(s) passed.`,
