@@ -277,9 +277,13 @@ fi`,
     "|.github/workflows/zuuli-store-capture-image.yml|",
     "|docs/zuuli/build/ZUULI-STORE-CAPTURE-IMAGE.md)",
   ]) {
+    // Counted in the full-gate arm (the one case line that selects
+    // wallet/zuuli/*), so the exact-path CI-policy carve-out that keeps these
+    // inputs off the native matrix (#1785) can neither satisfy nor confuse it.
     const actual = gate
       .split("\n")
-      .filter((line) => !line.trimStart().startsWith("#") && line.includes(selector))
+      .filter((line) => !line.trimStart().startsWith("#") && line.includes("|wallet/zuuli/*|"))
+      .filter((line) => line.includes(selector))
       .length;
     if (actual !== 1) failures.push(`required gate change selector missing ${selector}; expected 1, found ${actual}`);
   }
@@ -330,7 +334,8 @@ function selfTest(documents) {
     ["publication omits provenance", "workflow", "          provenance: mode=max", "          provenance: false"],
     ["attestation action removed", "workflow", "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6", "actions/attest@main"],
     ["required gate skips self-test", "gate", "          node scripts/check-zuuli-store-capture-image.mjs --self-test\n", ""],
-    ["required gate misses container changes", "gate", ".github/containers/zuuli-store-capture/*|", ""],
+    ["required gate misses container changes", "gate", "|.github/containers/zuuli-store-capture/*|.github/workflows/e2e2z-release.yml|", "|.github/workflows/e2e2z-release.yml|"],
+    ["required gate moves the checker into the native carve-out only", "gate", "|scripts/check-zuuli-store-capture-image.mjs|scripts/check-zuuli-android-gate.mjs|", "|scripts/check-zuuli-android-gate.mjs|"],
   ];
 
   for (const [name, document, needle, replacement] of mutants) {

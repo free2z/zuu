@@ -28,6 +28,7 @@ from urllib.parse import unquote_plus
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse, QueryDict
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
@@ -475,16 +476,19 @@ class AuthorizeView(OAuthLibMixin, APIView):
         )
 
     @staticmethod
-    def _proves_current_factor(request, context) -> bool:
+    def _current_factor(user):
+        """The account's TOTP row (pending, active or none), as last committed.
+
+        Unlocked here. The GET writes nothing and only advises the page; the
+        POST reads it after :func:`consent.lock_consenting_accounts`, whose
+        KEY SHARE on the account excludes every enrolment, activation and
+        disable until the code is issued.
+        """
         from dj.apps.otp.models import OTPSecret
-        from dj.apps.otp.utils import context_proves_factor
 
-        factor = OTPSecret.objects.filter(
-            user_id=request.user.pk, is_active=True,
-        ).first()
-        return context_proves_factor(context, factor)
+        return OTPSecret.objects.filter(user_id=user.pk).first()
 
-    def _authentication_gate(self, request, evaluated: _Evaluated, context):
+    def _authentication_gate(self, request, evaluated: _Evaluated, context, factor):
         """Spec §10 / §9.2: ``prompt=login``, ``max_age`` and ``acr_values``.
 
         Returns a ``Response`` when the page must sign the user in (again),
@@ -511,7 +515,9 @@ class AuthorizeView(OAuthLibMixin, APIView):
         # present a session or token that verified its CURRENT factor. A
         # session from before enrolment (or with no recorded context) is
         # sent through a fresh sign-in, which asks for the code.
-        if not self._proves_current_factor(request, context):
+        from dj.apps.otp.utils import context_proves_factor
+
+        if not context_proves_factor(context, factor):
             return needs_login("mfa_required")
 
         wants_recent = "login" in prompt or "max_age" in params
@@ -587,7 +593,9 @@ class AuthorizeView(OAuthLibMixin, APIView):
             })
 
         context = _session_auth_context(request)
-        gate = self._authentication_gate(request, evaluated, context)
+        gate = self._authentication_gate(
+            request, evaluated, context, self._current_factor(request.user),
+        )
         if gate is not None:
             return gate
 
@@ -708,7 +716,6 @@ class AuthorizeView(OAuthLibMixin, APIView):
             return evaluated
         redirect_uri = evaluated.credentials["redirect_uri"]
         state = params.get("state")
-        user = request.user
 
         if not data["allow"]:
             return Response({
@@ -716,8 +723,38 @@ class AuthorizeView(OAuthLibMixin, APIView):
                 "redirect_to": _error_redirect(redirect_uri, "access_denied", "the user declined", state),
             })
 
+        # Explicit, not left to AtomicMiddleware: the factor check below is
+        # only sound while its locks last through code issuance.
+        with transaction.atomic():
+            return self._decide(request, data, params, evaluated)
+
+    def _decide(self, request, data, params, evaluated):
+        """The consent POST from its factor check through code issuance.
+
+        Runs inside one transaction (see :meth:`post`); a returned refusal
+        commits nothing it did not already write, exactly as before.
+        """
+        redirect_uri = evaluated.credentials["redirect_uri"]
+        state = params.get("state")
+        user = request.user
+
+        # Held from the factor read through code issuance (codex review of
+        # #1760): the account's KEY SHARE excludes a concurrent TOTP
+        # enrolment or activation (both take the account FOR UPDATE through
+        # otp.utils.lock_factor), so a session that never proved the factor
+        # cannot slip a code out while enrolment commits. Same pk-ordered
+        # account locks record_consent takes, taken first, so the lock
+        # order everywhere stays accounts -> application.
+        try:
+            consent.lock_consenting_accounts(user, evaluated.application)
+        except consent.ConsentError as exc:
+            return Response(
+                {"code": exc.code, "detail": str(exc)},
+                status=status.HTTP_409_CONFLICT,
+            )
+        factor = self._current_factor(user)
         context = _session_auth_context(request)
-        gate = self._authentication_gate(request, evaluated, context)
+        gate = self._authentication_gate(request, evaluated, context, factor)
         if gate is not None:
             return gate
 

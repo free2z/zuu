@@ -110,7 +110,7 @@ def test_exhausted_gate_in_one_environment_does_not_lock_another(
     for _ in range(TOTP_ATTEMPT_LIMIT):
         assert check_user_totp(user, "000000") is TotpGate.REFUSED
     # env-a is now out of budget: even the right code is refused there.
-    assert check_user_totp(user, code) is TotpGate.REFUSED
+    assert check_user_totp(user, code) is TotpGate.EXHAUSTED
 
     settings.TOTP_ATTEMPT_NAMESPACE = "env-b"
     assert check_user_totp(user, code) is TotpGate.VERIFIED
@@ -118,4 +118,4 @@ def test_exhausted_gate_in_one_environment_does_not_lock_another(
     # env-b's success did not reset env-a's counter.
     settings.TOTP_ATTEMPT_NAMESPACE = "env-a"
     OTPSecret.objects.filter(user=user).update(last_used_at=None)
-    assert check_user_totp(user, code) is TotpGate.REFUSED
+    assert check_user_totp(user, code) is TotpGate.EXHAUSTED

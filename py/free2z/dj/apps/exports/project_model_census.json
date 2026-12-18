@@ -992,6 +992,7 @@
   },
   "g12f.zPage": {
     "fields": {
+      "body_image": "uploads.GenericFile",
       "canonical_url": null,
       "category": null,
       "content": null,
