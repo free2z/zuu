@@ -557,6 +557,11 @@ jobs:
           - 9
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # packages: read lets the ledger pooler fixture pull its public ghcr.io
+    # image with the job token instead of the shared anonymous budget.
+    permissions:
+      contents: read
+      packages: read
     defaults:
       run:
         working-directory: py/free2z
@@ -710,6 +715,8 @@ jobs:
       - name: Start owned ledger transaction-pool fixture
         env:
           LEDGER_TEST_POSTGRES_CONTAINER: ${{ steps.ci-services.outputs.postgres_id }}
+          GHCR_PULL_USER: ${{ github.actor }}
+          GHCR_PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: '"$GITHUB_WORKSPACE/scripts/free2z/start-ledger-test-pooler.sh"'
       - name: Backend runtime and migration guard controls
         if: matrix.group == 1

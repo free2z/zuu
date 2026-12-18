@@ -27,7 +27,7 @@ function metadataLines(source) {
   return lines;
 }
 
-const reviewedWebsiteCall = "  checks:\n    if: github.repository == 'free2z/zuu' && github.ref == 'refs/heads/main' && github.ref_protected\n    uses: ./.github/workflows/free2z-web-ci.yml\n    permissions:\n      contents: read";
+const reviewedWebsiteCall = "  checks:\n    if: github.repository == 'free2z/zuu' && github.ref == 'refs/heads/main' && github.ref_protected\n    uses: ./.github/workflows/free2z-web-ci.yml\n    permissions:\n      contents: read\n      packages: read";
 
 export function inspect(source, allowWebsiteCall = false) {
   const failures = [];

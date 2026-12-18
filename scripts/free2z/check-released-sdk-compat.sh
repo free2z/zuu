@@ -44,6 +44,7 @@ use f2z_sdk::ai::{ModelInfo, Models};
 use f2z_sdk::proto::catalog_v2::CatalogV2;
 use f2z_sdk::proto::chat::ChatResponse;
 use f2z_sdk::proto::Event;
+use f2z_sdk::proto::event::EventError;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -136,8 +137,17 @@ fn supported_real_sse_events_decode_and_cover_stream_contract() {
             let frame: Value = serde_json::from_str(line).unwrap();
             let name = frame["name"].as_str().unwrap();
             if preview && name == "tool_call_delta" { continue; }
-            let event = Event::from_sse(name, frame["data"].as_str().unwrap())
-                .unwrap_or_else(|error| panic!("{} {name}: {error}", transcript.display()));
+            let event = match Event::from_sse(name, frame["data"].as_str().unwrap()) {
+                // An event newer than the release (zuu#1151 `reasoning_delta`)
+                // is a typed UnknownEvent the reader skips, never a broken
+                // stream. Only the named newer events may take this path.
+                Err(EventError::UnknownEvent(unknown)) if unknown == "reasoning_delta" => {
+                    coverage.insert("stream-newer-event-skipped");
+                    continue;
+                }
+                decoded => decoded
+                    .unwrap_or_else(|error| panic!("{} {name}: {error}", transcript.display())),
+            };
             if name == "tool_call_delta" {
                 assert!(!preview, "preview inventory unexpectedly supports tool_call_delta");
                 coverage.insert("stream-tool-call-delta");
@@ -165,7 +175,7 @@ fn supported_real_sse_events_decode_and_cover_stream_contract() {
         if transcript_has_tool { tool_streams += 1; }
         if transcript_has_delta && !transcript_has_tool { ordinary_streams += 1; }
     }
-    for required in ["stream-meta", "stream-delta", "stream-tool-call", "stream-usage", "stream-done"] {
+    for required in ["stream-meta", "stream-delta", "stream-tool-call", "stream-usage", "stream-done", "stream-newer-event-skipped"] {
         assert!(coverage.contains(required), "missing non-vacuous supported event {required}");
     }
     assert!(complete_tool_call, "no complete streamed tool call decoded");

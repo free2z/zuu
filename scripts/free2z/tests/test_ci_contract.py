@@ -264,6 +264,12 @@ class CIContract(unittest.TestCase):
     def test_privileged_execution_and_unchecked_release_fail(self):
         self.ci['jobs']['images']['permissions']={'contents':'read','packages':'write'}
         with self.assertRaises(ValueError):self.check()
+        # Backend may read the public ghcr.io fixture image, but never write packages,
+        # and the read allowance does not extend to any other application job.
+        self.setUp();self.ci['jobs']['backend']['permissions']={'contents':'read','packages':'write'}
+        with self.assertRaises(ValueError):self.check()
+        self.setUp();self.ci['jobs']['images']['permissions']={'contents':'read','packages':'read'}
+        with self.assertRaises(ValueError):self.check()
         self.setUp();self.release['jobs']['publish']['needs']=[]
         with self.assertRaises(ValueError):self.check()
         self.setUp();self.release['jobs']['publish']['steps'].append({'run':'docker run application'})

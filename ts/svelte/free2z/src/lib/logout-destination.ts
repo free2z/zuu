@@ -72,6 +72,8 @@ const RESERVED_ROOTS = new Set([
   "oauth",
   "account",
   "developers",
+  // The signed-in reader's own feed: nothing to show after a logout.
+  "following",
 ]);
 
 /**

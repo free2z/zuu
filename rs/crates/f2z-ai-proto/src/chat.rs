@@ -156,6 +156,33 @@ pub struct ChatRequest {
         deserialize_with = "present_reasoning_effort"
     )]
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Opt-in reasoning controls (zuu#1151): `effort`, a thinking
+    /// `budget_tokens`, and whether to stream a `summary` of the reasoning.
+    /// Absent (the default) is omitted on the wire, so a request that does
+    /// not set it serializes exactly as before this field existed — and a
+    /// gateway older than it refuses the field (`deny_unknown_fields`).
+    ///
+    /// Each member is gated by the signed catalogue — `effort` by
+    /// `capabilities.reasoning_effort` (on Anthropic Messages, translated to
+    /// a thinking budget by the signed `controls.effort_budgets` table, never
+    /// a gateway constant), `budget_tokens` by `capabilities.reasoning_budget`
+    /// and `summary` by `capabilities.reasoning_summary` — and a model or
+    /// adapter that cannot honour one is refused before any hold, charge or
+    /// provider request. Nothing is dropped. `reasoning.effort` and
+    /// [`ChatRequest::reasoning_effort`] are the same control: setting both to
+    /// different levels is refused, never reconciled.
+    ///
+    /// Billing is unchanged: reasoning tokens are output tokens. A
+    /// `budget_tokens` (given, or from the effort table) must be below the
+    /// output cap after clamping, or the call is refused with the clamping
+    /// bound's code and `details.reason = "reasoning_budget"`; the gateway
+    /// never lowers a budget. A present `null` is refused.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_sampling"
+    )]
+    pub reasoning: Option<Reasoning>,
     /// Optional sampling control; validated before any reservation.
     #[serde(
         default,
@@ -285,6 +312,126 @@ impl<'de> Deserialize<'de> for ReasoningEffort {
             _ => Err(refused()),
         }
     }
+}
+
+/// [`ChatRequest::reasoning`]: the unified reasoning controls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reasoning {
+    /// How hard the model thinks. The same control, and the same values, as
+    /// [`ChatRequest::reasoning_effort`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_reasoning_effort"
+    )]
+    pub effort: Option<ReasoningEffort>,
+    /// The most output tokens the model may spend thinking (Anthropic's
+    /// `thinking.budget_tokens`). Must be below the call's output cap after
+    /// clamping. Only on a model whose catalogue entry declares
+    /// `capabilities.reasoning_budget`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_sampling"
+    )]
+    pub budget_tokens: Option<u64>,
+    /// Whether the reasoning (or the provider's summary of it) is streamed
+    /// back as `reasoning_delta` events and `reasoning` output parts. Only on
+    /// a model whose catalogue entry declares `capabilities.reasoning_summary`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_sampling"
+    )]
+    pub summary: Option<ReasoningSummary>,
+}
+
+impl Reasoning {
+    /// Whether no member is set.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.effort.is_none() && self.budget_tokens.is_none() && self.summary.is_none()
+    }
+}
+
+/// [`Reasoning::summary`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningSummary {
+    /// Stream the reasoning (Anthropic's thinking text, OpenAI Responses'
+    /// reasoning summary) as the provider produces it.
+    Auto,
+    /// Do not stream reasoning text. Provider state needed to continue the
+    /// conversation (Anthropic's signature) is still returned.
+    None,
+}
+
+impl ReasoningSummary {
+    /// The wire string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::None => "none",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ReasoningSummary {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        // By hand, as `ReasoningEffort`: never quote the caller's value.
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(s) if s == "auto" => Ok(Self::Auto),
+            serde_json::Value::String(s) if s == "none" => Ok(Self::None),
+            _ => Err(D::Error::custom(
+                "reasoning.summary must be \"auto\" or \"none\"",
+            )),
+        }
+    }
+}
+
+/// A provider's opaque reasoning state, tagged with the catalogue provider
+/// that produced it: Anthropic's thinking `signature`, or a
+/// `redacted_thinking` block's encrypted `data`. Returned on `reasoning`
+/// output parts and `reasoning_delta` events; sent back unchanged on an
+/// `assistant` turn's `reasoning` part, where the gateway forwards it **only**
+/// to a model of the same provider (any other drops it). Clients must not
+/// interpret or modify it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderState {
+    /// The catalogue provider that produced the state, e.g. `"anthropic"`.
+    pub provider: String,
+    /// Anthropic: the thinking block's `signature`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    /// Anthropic: a `redacted_thinking` block's `data`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redacted_data: Option<String>,
+}
+
+/// [`ProviderState`]'s request-side shape: the same fields, refusing any
+/// other (`deny_unknown_fields` does not reach a nested type on its own).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StrictProviderState {
+    provider: String,
+    #[serde(default)]
+    signature: Option<String>,
+    #[serde(default)]
+    redacted_data: Option<String>,
+}
+
+fn strict_provider_state<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<ProviderState>, D::Error> {
+    let s = StrictProviderState::deserialize(d)?;
+    Ok(Some(ProviderState {
+        provider: s.provider,
+        signature: s.signature,
+        redacted_data: s.redacted_data,
+    }))
 }
 
 fn present_sampling<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -824,6 +971,7 @@ impl ChatRequest {
             tool_choice: None,
             parallel_tool_calls: None,
             reasoning_effort: None,
+            reasoning: None,
             temperature: None,
             top_p: None,
             top_k: None,
@@ -870,6 +1018,25 @@ impl ChatRequest {
     pub fn with_reasoning_effort(mut self, effort: ReasoningEffort) -> Self {
         self.reasoning_effort = Some(effort);
         self
+    }
+
+    /// Sets `reasoning` (zuu#1151). Check `capabilities.reasoning_effort`,
+    /// `reasoning_budget` and `reasoning_summary` in `/v1/models` first; a
+    /// model without the member it needs refuses the call before any hold.
+    #[must_use]
+    pub fn with_reasoning(mut self, reasoning: Reasoning) -> Self {
+        self.reasoning = Some(reasoning);
+        self
+    }
+
+    /// The requested effort: [`Reasoning::effort`], else
+    /// [`ChatRequest::reasoning_effort`]. The gateway refuses a request that
+    /// sets both to different levels.
+    #[must_use]
+    pub fn effort(&self) -> Option<ReasoningEffort> {
+        self.reasoning
+            .and_then(|r| r.effort)
+            .or(self.reasoning_effort)
     }
 
     /// Adds one caller-defined `metadata` pair. The gateway refuses any
@@ -1003,6 +1170,25 @@ pub enum ContentPart {
         media_type: String,
         /// Standard base64 (RFC 4648 §4) of the image bytes.
         data: String,
+    },
+    /// On an `assistant` turn only: reasoning the model produced on an
+    /// earlier turn, sent back as it came ([`OutputPart::Reasoning`]). Its
+    /// `provider_state` is forwarded only to a model of the provider that
+    /// produced it — Anthropic requires the thinking blocks of a tool-use
+    /// turn back, signature intact — and the part is dropped for any other.
+    /// Forwarded reasoning is input the provider reads and enters the input
+    /// reservation.
+    Reasoning {
+        /// The reasoning text, possibly empty.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+        /// The provider's opaque state, unchanged.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "strict_provider_state"
+        )]
+        provider_state: Option<ProviderState>,
     },
 }
 
@@ -1182,6 +1368,19 @@ pub enum OutputPart {
         /// The text.
         text: String,
     },
+    /// The model's reasoning (zuu#1151): its thinking text, or the
+    /// provider's summary of it, and the opaque state the provider needs to
+    /// continue the conversation. Precedes the text it led to. Kept by
+    /// [`AssistantMessage::into_message`] so that the next turn can send it
+    /// back.
+    Reasoning {
+        /// The reasoning text; empty when only state was returned.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+        /// The provider's opaque state, to send back unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider_state: Option<ProviderState>,
+    },
     /// A part type newer than this crate. Deserialization only; dropped by
     /// [`AssistantMessage::into_message`].
     #[serde(other)]
@@ -1201,6 +1400,13 @@ impl AssistantMessage {
                 .into_iter()
                 .filter_map(|part| match part {
                     OutputPart::Text { text } => Some(ContentPart::Text { text }),
+                    OutputPart::Reasoning {
+                        text,
+                        provider_state,
+                    } => Some(ContentPart::Reasoning {
+                        text,
+                        provider_state,
+                    }),
                     OutputPart::Unknown => None,
                 })
                 .collect(),
@@ -1215,6 +1421,18 @@ impl AssistantMessage {
         let mut out = String::new();
         for part in &self.content {
             if let OutputPart::Text { text } = part {
+                out.push_str(text);
+            }
+        }
+        out
+    }
+
+    /// The concatenated text of every reasoning part (zuu#1151).
+    #[must_use]
+    pub fn reasoning(&self) -> String {
+        let mut out = String::new();
+        for part in &self.content {
+            if let OutputPart::Reasoning { text, .. } = part {
                 out.push_str(text);
             }
         }
