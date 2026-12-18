@@ -77,6 +77,10 @@ def validate(ci, release, dockerfile, ruff):
                 raise ValueError('backend must bind its matrix and committed durations')
         else:
             total=int(env['BROWSER_TOTAL_SHARDS'])
+            # Shard 2/8 held 151 tests and exceeded the 720s budget. Twelve
+            # shards split that list. Do not raise the budget instead.
+            if total < 12:
+                raise ValueError('browser suite must use at least 12 shards; shard 2/8 exceeded the 720s budget')
         if groups != list(range(1,total+1)):
             raise ValueError('shard matrix must enumerate every test partition exactly once')
         budget=int(env[f'{variable}_BUDGET_SECONDS'])

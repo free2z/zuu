@@ -195,8 +195,14 @@ jobs:
           - 6
           - 7
           - 8
+          - 9
+          - 10
+          - 11
+          - 12
     env:
-      BROWSER_TOTAL_SHARDS: 8
+      # Shard 2/8 held 151 tests and crossed the 720s budget. Twelve shards
+      # split that list. Do not raise the budget instead.
+      BROWSER_TOTAL_SHARDS: 12
       BROWSER_BUDGET_SECONDS: 720
     defaults:
       run:

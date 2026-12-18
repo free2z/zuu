@@ -103,6 +103,16 @@ class CIContract(unittest.TestCase):
         self.assertIn('free2z-task-registry-${{ github.sha }}-${{ github.run_attempt }}', registry_download['with']['name'])
         self.assertIn('--run-attempt "$GITHUB_RUN_ATTEMPT"', next(s['run'] for s in release if 'release-manifest.py create' in s.get('run', '')))
 
+    def test_eight_way_browser_shard_is_rejected(self):
+        job = self.ci['jobs']['ui-browser']
+        self.assertEqual(job['env']['BROWSER_TOTAL_SHARDS'], 12)
+        self.assertEqual(job['env']['BROWSER_BUDGET_SECONDS'], 720)
+        self.assertEqual(job['strategy']['matrix']['shard'], list(range(1, 13)))
+        job['env']['BROWSER_TOTAL_SHARDS'] = 8
+        job['strategy']['matrix']['shard'] = list(range(1, 9))
+        with self.assertRaisesRegex(ValueError, 'at least 12 shards'):
+            self.check()
+
     def test_eight_way_backend_split_is_rejected(self):
         command = self.ci['jobs']['backend']['env']['BACKEND_TEST_COMMAND']
         self.assertIn('--splits 10', command)

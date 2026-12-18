@@ -1,0 +1,30 @@
+billing-realtime-credit.spec.ts › delayed generated 403 cannot invalidate same-ID credential session during adopted
+billing-realtime-credit.spec.ts › delayed generated 403 cannot invalidate same-ID credential session during lookup
+billing-realtime-credit.spec.ts › donation owned authentication expiry explains sign-in without minting or sending a payment
+billing-realtime-credit.spec.ts › donation payment success keeps its paid replay handle until same-account recovery is presented
+billing-realtime-credit.spec.ts › donation rejects original intent before mint and POST when held authentication changes other-account
+billing-realtime-credit.spec.ts › donation rejects original intent before mint and POST when held authentication changes return-original
+billing-realtime-credit.spec.ts › explicit upload retry after reauthentication uses the current account notice scope
+billing-realtime-credit.spec.ts › explicit urgent IDs stay separate from no-ID repeats in either call order
+billing-realtime-credit.spec.ts › failed mixed recovery waits for recipient validation and suppresses deferred metadata
+billing-realtime-credit.spec.ts › full receipt recovery finds a buried older-created credit beyond the first page without announcing history
+billing-realtime-credit.spec.ts › generated write ownership during CSRF preparation: other-account
+billing-realtime-credit.spec.ts › generated write ownership during CSRF preparation: public-omit
+billing-realtime-credit.spec.ts › generated write ownership during CSRF preparation: return-original
+billing-realtime-credit.spec.ts › generated write ownership during CSRF preparation: same-id-balance
+billing-realtime-credit.spec.ts › generated-client expired-session donation gives anonymous guidance without private refusal text
+billing-realtime-credit.spec.ts › identical urgent repeats coalesce while distinct outcomes and account isolation remain intact
+billing-realtime-credit.spec.ts › legacy cached database snapshot cannot block a fresh read after database restore
+billing-realtime-credit.spec.ts › loading and promise notifications finish programmatically and routine outcomes fade
+billing-realtime-credit.spec.ts › notification recovery trusts aggregate1 across a separately observed read and page
+billing-realtime-credit.spec.ts › notification recovery trusts aggregate2 across a separately observed read and page
+billing-realtime-credit.spec.ts › older recovery HTTP cannot erase live receipts, loaded pages, or newer read state
+billing-realtime-credit.spec.ts › oldest recovery fills offline gaps with paced visible traversal and no routine rescans
+billing-realtime-credit.spec.ts › paid-chat and page-vote notifications refresh the visible balance without a purchase receipt
+billing-realtime-credit.spec.ts › explicitly persistent promise outcomes preserve their options without loading or after dismissed loading
+billing-realtime-credit.spec.ts › raw write ownership during CSRF preparation: other-account
+billing-realtime-credit.spec.ts › raw write ownership during CSRF preparation: public-omit
+billing-realtime-credit.spec.ts › raw write ownership during CSRF preparation: return-original
+billing-realtime-credit.spec.ts › raw write ownership during CSRF preparation: same-id-balance
+billing-realtime-credit.spec.ts › receipt delivery shows one snackbar, keeps a normal notification, and refreshes every balance source
+billing-realtime-credit.spec.ts › reclaiming a rendered routine overflow notice preserves its aggregate count
