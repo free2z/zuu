@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   configureFormattingLocale,
   formatDate,
+  formatDecimalTuzis,
   formatZec,
   MAX_COMMENT_TUZIS,
   MAX_MEMBER_PRICE_TUZIS,
   MAX_PPV_PRICE_TUZIS,
   MAX_TUZIS,
   MAX_ZEC_INPUT_LENGTH,
+  parseDecimalTuzis,
   parseTuzis,
   parseZecToZatoshis,
   timeAgo,
@@ -215,5 +217,77 @@ describe("localized date and relative-time formatting", () => {
   it("uses an explicit calendar-date context beyond the relative window", () => {
     const old = Date.parse("2025-01-01T01:02:03Z") / 1000;
     expect(timeAgo(old, "en-US")).toBe("Jan 1, 2025");
+  });
+});
+
+// #1743: settled usage is Decimal(17, 3) on the wire and must reach the screen
+// digit for digit — never truncated, rounded to a whole 2Z, or sent through a
+// float that cannot hold 14 whole digits plus milli-2Z.
+describe("exact decimal 2Z amounts", () => {
+  it.each([
+    ["0.750", "0.750"],
+    ["0.001", "0.001"],
+    ["0.999", "0.999"],
+    ["1.000", "1.000"],
+    ["40", "40"],
+    ["0", "0"],
+    ["99999999999999.999", "99999999999999.999"],
+    [0, "0"],
+    [40, "40"],
+  ])("accepts %j as %j", (wire, exact) => {
+    expect(parseDecimalTuzis(wire)).toBe(exact);
+  });
+
+  it.each([
+    0.75,
+    -1,
+    Number.MAX_SAFE_INTEGER,
+    NaN,
+    "-0.750",
+    "0.7500",
+    ".750",
+    "1.",
+    "01.000",
+    "1e3",
+    " 1.000",
+    "1,000.000",
+    "100000000000000.000",
+    "",
+    null,
+    undefined,
+    {},
+  ])("rejects %j", (wire) => {
+    expect(parseDecimalTuzis(wire)).toBeNull();
+  });
+
+  it.each([
+    ["0.750", "0.75 2Z"],
+    ["0.001", "0.001 2Z"],
+    ["0.999", "0.999 2Z"],
+    ["0.500", "0.5 2Z"],
+    ["1.000", "1 2Z"],
+    ["0.000", "0 2Z"],
+    ["1234.567", "1,234.567 2Z"],
+    // 2^53 / 1000 territory: a float would already have lost the last digit.
+    ["99999999999999.999", "99,999,999,999,999.999 2Z"],
+    ["9007199254740.993", "9,007,199,254,740.993 2Z"],
+  ])("formats %s exactly as %s in en-US", (wire, shown) => {
+    expect(formatDecimalTuzis(wire, "en-US")).toBe(shown);
+  });
+
+  it("uses the locale's own separators and digits for both parts", () => {
+    expect(formatDecimalTuzis("1234.567", "de-DE")).toBe("1.234,567 2Z");
+    expect(formatDecimalTuzis("1234.5", "ar-EG")).toBe(
+      `${(1234).toLocaleString("ar-EG")}${new Intl.NumberFormat("ar-EG")
+        .formatToParts(1.5)
+        .find((part) => part.type === "decimal")?.value}${(5).toLocaleString(
+        "ar-EG",
+      )} 2Z`,
+    );
+  });
+
+  it("refuses to display a malformed amount", () => {
+    expect(formatDecimalTuzis("0.7500", "en-US")).toBeNull();
+    expect(formatDecimalTuzis("-1", "en-US")).toBeNull();
   });
 });

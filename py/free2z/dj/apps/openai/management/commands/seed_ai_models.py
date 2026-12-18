@@ -23,7 +23,7 @@ Three token columns, and they mean three different things:
   requests that reach for it earn a 400.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -56,8 +56,27 @@ GENERIC_SYSTEM_MESSAGE = (
 
 DEFAULT_MARKUP = "1.5"
 NO_SAMPLING_MODELS = {"claude-sonnet-5-5", "claude-haiku-5-5"}
-PRICE_CHECKED_AT = date(2026, 11, 7)
-PRICE_VALID_UNTIL = {"gpt-5.6-sol": datetime(2026, 11, 21, tzinfo=timezone.utc)}
+PRICE_CHECKED_AT = date(2026, 12, 14)
+# Time-limited prices only. Empty since the 2026-12-14 review: gpt-5.6-sol's
+# $4 / $20 promotion ended 2026-11-21 and the row now carries the standard
+# price, which has no expiry.
+PRICE_VALID_UNTIL = {}
+# Rows the 2026-12-14 review could NOT re-verify: every one is past its
+# official end of life (f2z/ai/retirements.py) and gone from the provider's
+# current pricing page. Their historical price stays (immutable history, and
+# pending calls still settle on it) but keeps its previous review date rather
+# than claiming a check that did not happen. Retirement already blocks them.
+PRICE_NOT_REVERIFIED = {
+    model: date(2026, 11, 7) for model in (
+        "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1-nano",
+        "o3", "o4-mini", "o3-mini", "o1", "grok-build-0.1",
+    )
+}
+
+
+def price_checked_at(model):
+    """The date a row's price was last checked against its official source."""
+    return PRICE_NOT_REVERIFIED.get(model, PRICE_CHECKED_AT)
 
 # NOTE: this lineup is mirrored (frozen) in the data migrations
 # ``0016_seed_multiprovider_ai_models`` (the first lineup) and
@@ -80,12 +99,14 @@ PRICE_VALID_UNTIL = {"gpt-5.6-sol": datetime(2026, 11, 21, tzinfo=timezone.utc)}
 # ``ProviderModel``) names its upstream id. See ``AIModelQuerySet.discovered``.
 #
 # PRICES ARE THE PROVIDERS' OFFICIAL LIST PRICES, USD PER TOKEN, verified on
-# 2026-11-07 against:
-#   OpenAI    https://developers.openai.com/api/docs/pricing.md and
-#             https://developers.openai.com/api/docs/models/<id>.md (per row)
-#   Anthropic https://platform.claude.com/docs/en/docs/about-claude/pricing
-#   xAI       https://docs.x.ai/docs/models
-#   Moonshot  https://platform.moonshot.ai/docs/pricing/chat (2026-10-04)
+# 2026-12-14 (#1291; every price class, sources and procedure in
+# docs/free2z/ai-provider-catalog.md) against:
+#   OpenAI    https://developers.openai.com/api/docs/pricing.md
+#   Anthropic https://platform.claude.com/docs/en/about-claude/pricing.md
+#   xAI       https://docs.grok.com/developers/pricing.md (docs.x.ai redirects)
+#   Kimi      https://platform.kimi.ai/docs/pricing/chat (platform.moonshot.ai
+#             redirects)
+# except the retired rows in ``PRICE_NOT_REVERIFIED``.
 # Cache-class prices are in ``MODEL_CACHE_PRICE_FRACTIONS`` below.
 #
 # LONG-CONTEXT TIERS ARE CAPPED OUT, NOT PRICED ( decision (b)). OpenAI
@@ -144,8 +165,8 @@ LINEUP = [
     (OPENAI, "gpt-6-luna", "GPT-6 Luna", "0.0000001", "0.0000005", 236000, 16384, 128000, 135, True),
     (OPENAI, "gpt-5.5", "GPT-5.5", "0.000005", "0.00003", 236000, 16384, 128000, 130, True),
     (OPENAI, "gpt-5.4", "GPT-5.4", "0.0000025", "0.000015", 236000, 16384, 128000, 125, True),
-    # Promotional standard price; expiry blocks use until reviewed again.
-    (OPENAI, "gpt-5.6-sol", "GPT-5.6 Sol", "0.000004", "0.00002", 236000, 16384, 128000, 95, True),
+    # Standard price since the $4 / $20 promotion ended 2026-11-21 (card v5).
+    (OPENAI, "gpt-5.6-sol", "GPT-5.6 Sol", "0.000005", "0.00003", 236000, 16384, 128000, 95, True),
     (OPENAI, "gpt-5.6-terra", "GPT-5.6 Terra", "0.000002", "0.000012", 236000, 16384, 128000, 85, True),
     (OPENAI, "gpt-5.6-luna", "GPT-5.6 Luna", "0.0000002", "0.0000012", 236000, 16384, 128000, 40, True),
 
@@ -593,7 +614,7 @@ class Command(BaseCommand):
                 existing is not None and existing.provider_model_id not in ("", model))
             window = max_tokens if existing is None else min(existing.max_tokens, max_tokens)
             defaults = {
-                **({"price_checked_at": PRICE_CHECKED_AT, "price_valid_until": PRICE_VALID_UNTIL.get(model)} if not pinned_elsewhere else {}),
+                **({"price_checked_at": price_checked_at(model), "price_valid_until": PRICE_VALID_UNTIL.get(model)} if not pinned_elsewhere else {}),
                 "display_name": display_name,
                 "system_message": GENERIC_SYSTEM_MESSAGE,
                 "max_tokens": window,

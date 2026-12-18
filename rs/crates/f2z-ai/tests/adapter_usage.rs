@@ -106,7 +106,12 @@ fn check(label: &str, model: Model, scenario: &Scenario, run: &Run) {
     // What the client sees agrees with what the settler sees — except that
     // a failure before any content is a lone `error` (chat-api.md §3.1), so
     // its usage, if any, stays in the outcome.
-    let lone_error = scenario.ending == Ending::Failed && scenario.visible_tokens() == 0;
+    // Content is text, or — since zuu#1151 — reasoning the provider streamed
+    // (the mock's Anthropic thinking block): either commits the call.
+    let produced = scenario.visible_tokens() > 0
+        || (model.style == ProviderStyle::AnthropicMessages
+            && scenario.effective_reasoning_tokens() > 0);
+    let lone_error = scenario.ending == Ending::Failed && !produced;
     let expected_event = if lone_error { None } else { expected };
     assert_eq!(
         run.usage_event(),
@@ -145,7 +150,7 @@ fn check(label: &str, model: Model, scenario: &Scenario, run: &Run) {
             let failure = outcome.failure.as_ref().expect("a failed ending fails");
             assert_eq!(failure.code, ErrorCode::ProviderError, "{label}");
             assert_eq!(outcome.finish_reason, None, "{label}");
-            let want_phase = if visible > 0 {
+            let want_phase = if produced {
                 Phase::AfterContent
             } else {
                 // Nothing was produced: a pre-content failure, which the

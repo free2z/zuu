@@ -146,6 +146,17 @@ pub struct ModelCapabilities {
     /// exactly as before. Which levels: [`ModelControls::effort_levels`].
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub reasoning_effort: bool,
+    /// `ChatRequest::reasoning.budget_tokens` is supported: the model takes a
+    /// thinking token budget (Anthropic's `thinking.budget_tokens`). Absent
+    /// reads as `false` and is omitted when serialized (zuu#1151).
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    pub reasoning_budget: bool,
+    /// `ChatRequest::reasoning.summary` is supported: the provider can
+    /// return the model's reasoning, or a summary of it, as text (Anthropic
+    /// thinking blocks; OpenAI Responses `reasoning.summary`). Absent reads
+    /// as `false` and is omitted when serialized (zuu#1151).
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    pub reasoning_summary: bool,
     /// Audited sampling support; absent is false.
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub top_k: bool,
@@ -173,6 +184,8 @@ impl ModelCapabilities {
             && self.strict_tools.is_none()
             && self.forced_tool_choice.is_none()
             && !self.reasoning_effort
+            && !self.reasoning_budget
+            && !self.reasoning_summary
             && !self.top_k
             && !self.seed
             && !self.logprobs
@@ -203,6 +216,15 @@ pub struct ModelControls {
     /// refuse the whole signed catalogue.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort_levels: Option<Vec<String>>,
+    /// The thinking budget, in output tokens, each `reasoning_effort` level
+    /// means on a budget-only adapter (Anthropic Messages), as wire strings
+    /// to token counts (zuu#1151). Only read when
+    /// [`ModelCapabilities::reasoning_effort`] is `true`; a level not listed
+    /// is refused before any hold. The table is signed so that the gateway
+    /// never carries an effort→budget constant of its own. A level string
+    /// this crate does not know is kept and unreachable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort_budgets: Option<alloc::collections::BTreeMap<String, u64>>,
     /// Tools require the provider's non-reasoning default. With tools, any
     /// explicit non-none effort is refused before a hold. Omitted effort is
     /// left at the provider default; sign only for models defaulting to none.
@@ -230,6 +252,7 @@ impl ModelControls {
     fn is_empty(&self) -> bool {
         self.system_role.is_none()
             && self.effort_levels.is_none()
+            && self.effort_budgets.is_none()
             && !self.tools_require_effort_none
             && !self.temperature_top_p_exclusive
             && self.temperature.is_none()

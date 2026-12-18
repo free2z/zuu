@@ -370,6 +370,18 @@ class zPage(models.Model):
         'uploads.GenericFile', null=True, blank=True,
         on_delete=models.SET_NULL,
     )
+    # Derived, never client-written (#51): the first eligible image in the
+    # source body, recomputed whenever ``content`` is saved. Read it through
+    # ``get_preview_image()`` / ``get_body_preview_image()``, which re-check
+    # access and paywall on every render; the raw FK is a cache of a choice,
+    # not a permission. See ``dj.apps.g12f.preview_image``.
+    body_image: GenericFile = models.ForeignKey(
+        'uploads.GenericFile', null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='body_image_for',
+        editable=False,
+        help_text="First eligible image in the body; derived on save.",
+    )
     enclosure: GenericFile = models.ForeignKey(
         'uploads.GenericFile', null=True, blank=True,
         on_delete=models.SET_NULL,
@@ -515,6 +527,17 @@ class zPage(models.Model):
             # otherwise consume before Django receives it.
             update_fields = set(update_fields)
             kwargs["update_fields"] = update_fields
+        # The preview image is a function of the body (#51). Recompute it on
+        # every save that writes ``content`` -- including a full save -- so a
+        # removed image stops being the preview, and an upload that is no
+        # longer eligible is dropped the next time the page is saved.
+        if update_fields is None or "content" in update_fields:
+            from dj.apps.g12f.preview_image import derive_body_image_id
+            self.body_image_id = derive_body_image_id(
+                self.content, self.creator_id,
+            )
+            if update_fields is not None:
+                update_fields.add("body_image")
         writes_searchable_content = (
             update_fields is None
             or bool(SEARCHABLE_CONTENT_FIELDS & update_fields)
@@ -675,10 +698,39 @@ class zPage(models.Model):
         don't forget to prepend domain if needed
         this is used for social sharing
         """
-        if self.featured_image:
-            return self.featured_image.get_thumbnail()
-        else:
-            return default_logo_url()
+        image = self.get_preview_image()
+        if image is not None:
+            return image.get_thumbnail()
+        return default_logo_url()
+
+    def get_body_preview_image(self) -> GenericFile | None:
+        """The body-derived preview image, if it may be shown publicly now.
+
+        ``body_image`` was eligible when the body was saved; this re-checks
+        the things that can change without a page save. A subscriber-only
+        page never exposes one: its body is paid content, and its first
+        photo in a public listing would be a preview of what was paid for.
+        """
+        if self.is_subscriber_only or not self.body_image_id:
+            return None
+        image = self.body_image
+        if (
+            image is None
+            or image.access != "public"
+            or image.owner_id != self.creator_id
+            or not (image.mime_type or "").startswith("image/")
+        ):
+            return None
+        return image
+
+    def get_preview_image(self) -> GenericFile | None:
+        """Featured image, else the safe body image, else ``None``.
+
+        ``None`` means "use the default card image"; the caller picks it.
+        """
+        if self.featured_image_id:
+            return self.featured_image
+        return self.get_body_preview_image()
 
     def get_p2paddr(self) -> str:
         """The EFFECTIVE support address: this page's own, else the creator's."""

@@ -232,6 +232,185 @@ def test_legacy_wallet_rollback_cannot_release_native_receiver_quarantine(purcha
     assert not ZecCreditReceipt.objects.exists() and not Event.objects.filter(type='BOUGHT_TUZI').exists()
 
 
+def test_refunded_unknown_note_never_settles_after_paymentd_hydration(purchase):
+    """Wallet unknown -> recorded refund -> paymentd delivers the valid memo.
+
+    The refund is terminal across sources: settlement ACKs a resolved
+    observation and never issues, on the first delivery or any redelivery.
+    """
+    from dj.apps.economy.captured_notes import capture_wallet_note
+    from dj.apps.events.models import Event
+    from dj.apps.tuzis.models import ZecMemoDisposition
+    from dj.apps.tuzis.zec import record_zec_memo_disposition, record_zec_memo_observation
+    buyer,_,e=purchase;before=Transfer.objects.count()
+    unknown=dict(wallet_note(e),memo='',memo_available=False,confirmations=0)
+    assert not capture_wallet_note(unknown).credited
+    identity=dict(txid=e['payment']['txid'],pool=e['payment']['pool'],output_index=0,
+        amount_zec=Decimal(e['payment']['value_zatoshis'])/100_000_000)
+    record_zec_memo_observation(**identity,classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    record_zec_memo_disposition(**identity,decision='refunded',operator='fixture',reason='ZEC returned')
+    for _ in range(2):
+        outcome=adapter.handle_event(e,Verifier(),role='settle')
+        assert outcome.status=='resolved_observation' and not outcome.newly_issued
+    note=CapturedZecNote.objects.get()
+    assert note.dispositions.filter(event_key=f'memo-hydration:{note.pk}').exists()
+    assert not note.dispositions.filter(kind__in=['issued','legacy_issued']).exists()
+    assert not ZecCreditReceipt.objects.exists() and Transfer.objects.count()==before
+    assert not Event.objects.filter(type='BOUGHT_TUZI').exists()
+    buyer.refresh_from_db();assert buyer.tuzis==0
+
+
+def _refund_unknown_paymentd_note(e):
+    """Capture the note with its memo unknown, then record it as refunded."""
+    from dj.apps.economy.captured_notes import capture_wallet_note
+    from dj.apps.tuzis.models import ZecMemoDisposition
+    from dj.apps.tuzis.zec import record_zec_memo_disposition, record_zec_memo_observation
+    unknown=dict(wallet_note(e),memo='',memo_available=False,confirmations=0)
+    assert not capture_wallet_note(unknown).credited
+    identity=_paymentd_identity(e)
+    record_zec_memo_observation(**identity,classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    record_zec_memo_disposition(**identity,decision='refunded',operator='fixture',reason='ZEC returned')
+    return identity
+
+
+def _paymentd_identity(e):
+    return dict(txid=e['payment']['txid'],pool=e['payment']['pool'],output_index=0,
+        amount_zec=Decimal(e['payment']['value_zatoshis'])/100_000_000)
+
+
+def test_refunded_note_is_never_announced_after_its_memo_hydrates(purchase):
+    """No "2Z on the way" notice for a payment whose ZEC was sent back."""
+    from dj.apps.economy.captured_notes import capture_wallet_note, deliver_payment_notice, prepare_payment_notice
+    from dj.apps.events.models import Event
+    from dj.apps.tuzis.models import ZecPendingNotice
+    buyer,_,e=purchase
+    _refund_unknown_paymentd_note(e)
+    capture_wallet_note(dict(wallet_note(e),confirmations=0))
+    from dj.apps.economy.captured_notes import effective_note
+    note=CapturedZecNote.objects.get()
+    assert effective_note(note).memo_hex
+    assert prepare_payment_notice(note_id=note.pk,confirmations=0) is None
+    ZecNoteDisposition.objects.get_or_create(event_key=f'payment-notice:{note.pk}',defaults={
+        'note':note,'kind':'observed','actor_id':buyer.pk,
+        'evidence':{'payment_notice_eligible':True,'confirmations':0}})
+    deliver_payment_notice(note_id=note.pk)
+    assert not ZecPendingNotice.objects.exists()
+    assert not Event.objects.filter(type='ZEC_PENDING').exists()
+
+
+def test_refund_is_checked_before_holds_and_brakes(purchase, creator_factory):
+    """A refunded note resolves terminally, never into pending_resolution."""
+    buyer,_,e=purchase
+    _refund_unknown_paymentd_note(e)
+    other=creator_factory(tuzis=0)
+    ZecCreditReceipt.objects.create(txid='ee'*32,pool='orchard',output_index=0,creator=other,
+        amount_zec=Decimal('0.1'),tuzis_credited=Decimal('1'),tuzis_per_zec=Decimal('10'),
+        instant=True,vanished_at=timezone.now())
+    outcome=adapter.handle_event(e,Verifier(),role='settle')
+    assert outcome.status=='resolved_observation' and not outcome.newly_issued
+    note=CapturedZecNote.objects.get()
+    # The unknown capture's own unattributed hold predates the refund; the
+    # refund must keep the brake from parking it for manual resolution again.
+    assert not note.dispositions.filter(event_key=f'global-brake:{note.pk}').exists()
+    assert note.dispositions.filter(event_key__startswith=f'operator-disposition:{note.pk}:').exists()
+
+
+def test_refund_is_refused_while_a_live_funding_reservation_exists(purchase):
+    """Pending live-ZEC funding is issuance in flight; refunding it beside a
+    later manual resolution would pay the payer twice."""
+    from dj.apps.economy.captured_notes import capture_wallet_note
+    from dj.apps.tuzis.models import ZecMemoDisposition
+    from dj.apps.tuzis.zec import record_zec_memo_disposition, record_zec_memo_observation
+    buyer,_,e=purchase
+    capture_wallet_note(dict(wallet_note(e),confirmations=0))
+    note=CapturedZecNote.objects.get()
+    with transaction.atomic():
+        reservation=money.reserve_funding(recipient_id=buyer.pk,purchaser_id=buyer.pk,
+            amount_m2z=1000,sale_nusd=1000,idempotency_key=f'live-zec:{note.pk}')
+    identity=_paymentd_identity(e)
+    record_zec_memo_observation(**identity,classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    with pytest.raises(ValueError,match='already has a 2Z issuance'):
+        record_zec_memo_disposition(**identity,decision='refunded',operator='ops',reason='r')
+    assert ZecMemoDisposition.objects.get(txid=identity['txid']).decision is None
+    money.release_funding(reservation_id=reservation.pk,reason='operator released')
+    disposition,_=record_zec_memo_disposition(**identity,decision='refunded',operator='ops',reason='r')
+    assert disposition.decision=='refunded'
+
+
+def _race(first, second, pause_target, wrap):
+    """Run ``first`` until it pauses inside ``pause_target`` (holding the note
+    lock), start ``second``, prove it waits, then release ``first``."""
+    import threading
+    from unittest.mock import patch
+    from django.db import close_old_connections, connection
+    paused,release=threading.Event(),threading.Event()
+    outcome={}
+    real=__import__('importlib').import_module(pause_target.rsplit('.',1)[0])
+    real=getattr(real,pause_target.rsplit('.',1)[1])
+
+    def pausing(*args,**kwargs):
+        if threading.current_thread().name=='first':
+            paused.set();release.wait(10)
+        return real(*args,**kwargs)
+
+    def run(name,fn):
+        close_old_connections()
+        try: outcome[name]=fn()
+        except Exception as exc: outcome[name]=exc
+        finally: connection.close()
+
+    with patch(pause_target,wrap(pausing)):
+        a=threading.Thread(target=run,args=('first',first),name='first');a.start()
+        assert paused.wait(10)
+        b=threading.Thread(target=run,args=('second',second),name='second');b.start()
+        b.join(0.5)
+        assert b.is_alive(),'the second writer must wait for the note lock'
+        release.set();a.join(15);b.join(15)
+    return outcome['first'],outcome['second']
+
+
+def test_captured_settlement_waits_for_a_refund_in_flight_then_resolves(purchase):
+    """The real refund writer holds the note lock; real paymentd settlement
+    waits for it, then sees the refund and never issues."""
+    from dj.apps.tuzis.models import ZecMemoDisposition
+    from dj.apps.tuzis.zec import record_zec_memo_disposition, record_zec_memo_observation
+    from dj.apps.economy.captured_notes import capture_wallet_note
+    buyer,_,e=purchase
+    assert not capture_wallet_note(dict(wallet_note(e),memo='',memo_available=False,confirmations=0)).credited
+    identity=_paymentd_identity(e)
+    record_zec_memo_observation(**identity,classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    refund,settle=_race(
+        lambda: record_zec_memo_disposition(**identity,decision='refunded',operator='ops',reason='r'),
+        lambda: adapter.handle_event(e,Verifier(),role='settle'),
+        'dj.apps.tuzis.zec._note_has_issuance',lambda f:f)
+    assert refund[0].decision=='refunded'
+    assert not isinstance(settle,Exception),settle
+    assert settle.status=='resolved_observation' and not settle.newly_issued
+    assert not ZecCreditReceipt.objects.exists()
+    buyer.refresh_from_db();assert buyer.tuzis==0
+
+
+def test_refund_waits_for_captured_settlement_in_flight_then_is_refused(purchase):
+    """Real paymentd settlement holds the note lock; the real refund writer
+    waits, then sees the issuance and refuses."""
+    from dj.apps.tuzis.models import ZecMemoDisposition
+    from dj.apps.tuzis.zec import record_zec_memo_disposition, record_zec_memo_observation
+    from dj.apps.economy.captured_notes import capture_wallet_note
+    buyer,_,e=purchase
+    assert not capture_wallet_note(dict(wallet_note(e),memo='',memo_available=False,confirmations=0)).credited
+    identity=_paymentd_identity(e)
+    record_zec_memo_observation(**identity,classification=ZecMemoDisposition.TRANSACTION_UNAVAILABLE)
+    settle,refund=_race(
+        lambda: adapter.handle_event(e,Verifier(),role='settle'),
+        lambda: record_zec_memo_disposition(**identity,decision='refunded',operator='ops',reason='r'),
+        'dj.apps.tuzis.zec.refunded_note_disposition',lambda f:f)
+    assert not isinstance(settle,Exception),settle
+    assert settle.newly_issued
+    assert isinstance(refund,ValueError) and 'already has a 2Z issuance' in str(refund)
+    assert ZecMemoDisposition.objects.get(txid=identity['txid']).decision is None
+    assert ZecCreditReceipt.objects.count()==1
+
+
 def test_inactive_purchaser_is_manual_after_rollback_and_stays_held_when_reactivated(purchase):
     from dj.apps.economy.captured_notes import capture_wallet_note
     from dj.apps.events.models import Event

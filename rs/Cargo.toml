@@ -240,7 +240,8 @@ libcrux-kem = { version = "0.0.10", default-features = false }
 # `openmls_memory_storage` uses, kept identical so that a store written by
 # either implementation is readable by the other.
 serde = { version = "1", default-features = false, features = ["derive"] }
-serde_json = { version = "1", default-features = false, features = ["alloc"] }
+# OrderedJson delegates raw-value validation to the patched upstream visitor.
+serde_json = { version = "1.0.157", default-features = false, features = ["alloc"] }
 
 # The append-only zero-knowledge set, ADR 0013.
 #

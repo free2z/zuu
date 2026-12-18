@@ -112,5 +112,30 @@ export function kindIconClass(kind?: Kind): string {
   }
 }
 
+// ── Card-purchase issuance proof ────────────────────────────────────────────
+
+/**
+ * Exact m2Z the backend proves was issued for a card purchase, or null when
+ * issuance is unproven. Mirrors the website's billing history: only a row with
+ * status "credited", credited === true and a digit-string credited_m2z counts.
+ * The nominal `tuzis_credited` is never used as proof, so an unproven
+ * historical purchase renders as unavailable — never as zero or a success.
+ */
+export function provenIssuedM2z(
+  t: Pick<TuziTransaction, "status" | "credited" | "credited_m2z">,
+): bigint | null {
+  return t.status === "credited" &&
+    t.credited === true &&
+    typeof t.credited_m2z === "string" &&
+    /^\d+$/.test(t.credited_m2z)
+    ? BigInt(t.credited_m2z)
+    : null;
+}
+
+/** m2Z (1/1000 2Z) → 2Z for display with `formatTuzis` (three decimals). */
+export function m2zToTuzis(m2z: bigint): number {
+  return Number(m2z / 1000n) + Number(m2z % 1000n) / 1000;
+}
+
 /** cents → whole 2Z. tuzis_credited is already in 2Z, but keep the unit clear. */
 export const TUZIS_PER_CENT = TUZIS_PER_USD / 100; // === 1

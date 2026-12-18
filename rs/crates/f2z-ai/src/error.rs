@@ -161,7 +161,10 @@ impl ApiFailure {
             {
                 *first = token_alias;
             }
-            if segments.first() == Some(&"max_output_tokens_strict") {
+            if matches!(
+                segments.first(),
+                Some(&"max_output_tokens_strict" | &"reasoning")
+            ) {
                 segments.insert(0, "f2z");
             }
             if segments.first() == Some(&"messages")

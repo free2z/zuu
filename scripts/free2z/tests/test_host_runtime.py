@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import textwrap
 import unittest
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -366,13 +367,21 @@ class ProvenanceAndRelocationTests(unittest.TestCase):
         producer = load('host-runtime.py')
         good = dict(GITHUB_SHA='a' * 40, GITHUB_REPOSITORY='free2z/zuu',
                     GITHUB_REF='refs/heads/main', GITHUB_REF_PROTECTED='true', GITHUB_EVENT_NAME='workflow_dispatch')
-        with patch.dict('os.environ', good, clear=True), patch('subprocess.check_output', return_value='a' * 40 + '\n'):
-            self.assertEqual(producer.identity(), 'a' * 40)
+
+        def git(*args, **kwargs):
+            if args[0] == 'rev-parse':
+                return SimpleNamespace(returncode=0, stdout='a' * 40 + '\n')
+            return SimpleNamespace(returncode=0, stdout=b'')
+        with patch.dict('os.environ', good, clear=True), patch.object(producer, 'git', git):
+            self.assertEqual(producer.identity('a' * 40), 'a' * 40)
             for key, bad in [('GITHUB_SHA', 'b' * 40), ('GITHUB_REPOSITORY', 'fork/zuu'),
                              ('GITHUB_REF', 'refs/tags/main'), ('GITHUB_REF_PROTECTED', 'false'),
                              ('GITHUB_EVENT_NAME', 'workflow_run')]:
                 with patch.dict('os.environ', {key: bad}), self.assertRaises(ValueError):
-                    producer.identity()
+                    producer.identity('a' * 40)
+            for commit in (None, 'a' * 39, 'A' * 40, 'a' * 40 + '\n', 'main'):
+                with self.assertRaises(ValueError):
+                    producer.identity(commit)
 
     def test_only_interpreter_locale_initialization_is_permitted(self):
         qualify = load('host-runtime-qualify.py')
@@ -416,6 +425,223 @@ class ProvenanceAndRelocationTests(unittest.TestCase):
         for value in tool_lock['tools'].values():
             self.assertRegex(value['sha256'], r'^[a-f0-9]{64}$')
             self.assertTrue(value['url'].startswith('https://'))
+
+
+def run_git(repository, *args):
+    return subprocess.run(['git', *args], cwd=repository, check=True, capture_output=True, text=True,
+                          env=dict(GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
+                                   GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid',
+                                   GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1',
+                                   PATH='/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin')).stdout.strip()
+
+
+class MainAncestorSourceTests(unittest.TestCase):
+    """A website release keeps its host half after main advances, never off main."""
+
+    def setUp(self):
+        self.producer = load('host-runtime.py')
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        self.repo = self.base / 'repo'
+        self.repo.mkdir()
+        run_git(self.repo, 'init', '-q', '-b', 'main')
+        self.write('rs/zcash-payment-hooks/Cargo.toml', '[package]\nname = "hooks"\n')
+        self.write('scripts/free2z/host-rust-build.sh', '#!/bin/sh\n', mode=0o755)
+        self.write('LICENSE', 'license v1\n')
+        self.write('unrelated.txt', 'not a host input\n')
+        self.ancestor = self.commit('website release source')
+        self.write('LICENSE', 'license v2\n')
+        self.head = self.commit('later merge')
+        run_git(self.repo, 'checkout', '-q', '-b', 'side', self.ancestor)
+        self.write('LICENSE', 'unmerged\n')
+        self.side = self.commit('pull request head')
+        run_git(self.repo, 'checkout', '-q', 'main')
+        environment = dict(GITHUB_SHA=self.head, GITHUB_REPOSITORY='free2z/zuu', GITHUB_REF='refs/heads/main',
+                           GITHUB_REF_PROTECTED='true', GITHUB_EVENT_NAME='workflow_dispatch',
+                           PATH='/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',
+                           GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')
+        for patcher in (patch.object(self.producer, 'ROOT', self.repo),
+                        patch.dict('os.environ', environment, clear=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write(self, name, text, mode=0o644):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(mode)
+
+    def commit(self, message):
+        run_git(self.repo, 'add', '-A')
+        run_git(self.repo, 'commit', '-q', '-m', message)
+        return run_git(self.repo, 'rev-parse', 'HEAD')
+
+    def test_head_and_merged_ancestor_are_accepted(self):
+        self.assertEqual(self.producer.identity(self.head), self.head)
+        self.assertEqual(self.producer.identity(self.ancestor), self.ancestor)
+
+    def test_unmerged_unknown_and_malformed_commits_are_rejected(self):
+        for commit in (self.side, '0' * 40, self.head[:12], 'main', None):
+            with self.subTest(commit=commit), self.assertRaises(ValueError):
+                self.producer.identity(commit)
+
+    def test_replacement_refs_cannot_forge_ancestry(self):
+        run_git(self.repo, 'replace', '--graft', self.head, self.side)
+        self.assertIn(self.side, run_git(self.repo, 'rev-list', 'HEAD'))
+        with self.assertRaises(ValueError):
+            self.producer.identity(self.side)
+
+    def test_shallow_history_fails_closed_for_older_commits(self):
+        shallow = self.base / 'shallow'
+        run_git(self.base, 'clone', '-q', '--depth=1', '--branch=main', self.repo.as_uri(), str(shallow))
+        with patch.object(self.producer, 'ROOT', shallow):
+            self.assertEqual(self.producer.identity(self.head), self.head)
+            with self.assertRaises(ValueError):
+                self.producer.identity(self.ancestor)
+
+    def test_selected_commit_tree_is_built_not_the_newer_checkout(self):
+        source = self.producer.materialize(self.ancestor, self.base / 'work-source')
+        files = self.producer.source_inputs(self.ancestor, source)
+        self.assertEqual(set(files), {'LICENSE', 'rs/zcash-payment-hooks/Cargo.toml',
+                                      'scripts/free2z/host-rust-build.sh'})
+        self.assertEqual((source / 'LICENSE').read_text(), 'license v1\n')
+        self.assertEqual(files['LICENSE'], digest(b'license v1\n'))
+        self.assertFalse((source / '.git').exists())
+        (source / 'LICENSE').write_text('tampered\n')
+        with self.assertRaises(ValueError):
+            self.producer.source_inputs(self.ancestor, source)
+
+    def test_tracked_symlink_input_is_rejected(self):
+        (self.repo / 'LICENSE').unlink()
+        (self.repo / 'LICENSE').symlink_to('unrelated.txt')
+        commit = self.commit('symlink input')
+        with patch.dict('os.environ', {'GITHUB_SHA': commit}):
+            source = self.producer.materialize(commit, self.base / 'link-source')
+            with self.assertRaises(ValueError):
+                self.producer.source_inputs(commit, source)
+
+    def test_fetch_rejects_unmerged_website_before_any_download(self):
+        work, output = self.base / 'work', self.base / 'output'
+        with patch.object(self.producer.provenance, 'verify') as verify, \
+                patch.object(self.producer.tools, 'install') as install:
+            for tag in (f'free2z-web-{self.side}-123-1', 'free2z-web-main-123-1',
+                        f'free2z-web-{self.head}-0-1', f'free2z-web-{self.head}-123-1-extra'):
+                with self.subTest(tag=tag), self.assertRaises(ValueError):
+                    self.producer.fetch(SimpleNamespace(web_tag=tag, work=work, output=output))
+            verify.assert_not_called()
+            install.assert_not_called()
+        self.assertFalse(work.exists())
+
+    def test_fetch_pins_ancestor_source_and_its_website_release(self):
+        work, output = self.base / 'work', self.base / 'output'
+        tag = f'free2z-web-{self.ancestor}-123-1'
+        web = dict(source=dict(repository='free2z/zuu', commit=self.ancestor),
+                   images=dict(backend=dict(repository='ghcr.io/free2z/free2z-backend', digest='sha256:' + 'c' * 64)))
+
+        def verify(repository, gh, web_tag, commit, destination):
+            self.assertEqual((repository, web_tag, commit), (self.repo, tag, self.ancestor))
+            destination.mkdir()
+            (destination / 'release.json').write_bytes(b'{}')
+            return web
+        with patch.object(self.producer.provenance, 'verify', side_effect=verify), \
+                patch.object(self.producer.tools, 'install', return_value={'lock': 1}) as install:
+            self.producer.fetch(SimpleNamespace(web_tag=tag, work=work, output=output))
+        install.assert_called_once_with(work / 'source', work / 'tools')
+        inputs = json.loads((work / 'inputs.json').read_text())
+        self.assertEqual(inputs['source'], dict(repository='free2z/zuu', commit=self.ancestor))
+        self.assertEqual(inputs['source_files']['LICENSE'], digest(b'license v1\n'))
+
+    def test_unsigned_or_failed_website_release_stops_the_ancestor_build(self):
+        work, output = self.base / 'work', self.base / 'output'
+        tag = f'free2z-web-{self.ancestor}-123-1'
+        with patch.object(self.producer.provenance, 'verify',
+                          side_effect=ValueError('website release is not a successful trusted-main invocation')), \
+                patch.object(self.producer.tools, 'install', return_value={}):
+            with self.assertRaises(ValueError):
+                self.producer.fetch(SimpleNamespace(web_tag=tag, work=work, output=output))
+        self.assertFalse((work / 'inputs.json').exists())
+
+
+class WebsiteEvidenceTests(unittest.TestCase):
+    """The website half must be a signed, successful protected-main release of the exact commit."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        self.commit = 'a' * 40
+        self.tag = f'free2z-web-{self.commit}-123-1'
+        self.images = {kind: b'{"image": "' + kind.encode() + b'"}' for kind in ('backend', 'web', 'static')}
+        static = b'{}'
+        self.manifest = dict(schema_version=1, source=dict(repository='free2z/zuu', commit=self.commit),
+                             build=dict(workflow=provenance.WORKFLOW, run_id='123', run_attempt=1),
+                             images={kind: dict(repository='ghcr.io/free2z/free2z-' + kind, digest=digest(data))
+                                     for kind, data in self.images.items()},
+                             static_assets=dict(path='/app/build/client', inventory='static-assets.json',
+                                                sha256=digest(static)),
+                             task_registry=dict(schema_version=1, registered=['task'], scheduled=[]))
+        self.static = static
+        self.run = dict(status='completed', conclusion='success', head_sha=self.commit, head_branch='main',
+                        head_repository=dict(id=int(provenance.REPOSITORY_ID)), path=provenance.WORKFLOW,
+                        event='push', id=123, run_attempt=1)
+        self.signed = True
+        self.calls = []
+
+    def command(self, args, **kwargs):
+        args = [str(arg) for arg in args]
+        self.calls.append(args[1:3])
+        if args[1:3] == ['release', 'download']:
+            with zipfile.ZipFile(Path(args[args.index('--dir') + 1]) / 'free2z-release.zip', 'w') as bundle:
+                bundle.writestr('release.json', json.dumps(self.manifest))
+                bundle.writestr('static-assets.json', self.static)
+                bundle.writestr('release.intoto.jsonl', '{}')
+            return b''
+        if args[1:3] == ['attestation', 'verify']:
+            policy = args[args.index('--source-digest') + 1], args[args.index('--signer-digest') + 1]
+            if not self.signed or policy != (self.commit, self.commit):
+                raise subprocess.CalledProcessError(1, args)
+            certificate = dict(runInvocationURI='https://github.com/free2z/zuu/actions/runs/123/attempts/1',
+                               sourceRepositoryIdentifier=provenance.REPOSITORY_ID,
+                               sourceRepositoryOwnerIdentifier=provenance.OWNER_ID)
+            return json.dumps([dict(verificationResult=dict(signature=dict(certificate=certificate)))]).encode()
+        if args[1:3] == ['attestation', 'download']:
+            name = Path(args[3]).name.removesuffix('.manifest.json')
+            (Path(kwargs['cwd']) / (digest(self.images[name]) + '.jsonl')).write_text('{}')
+            return b''
+        if args[1] == 'api':
+            return json.dumps(self.run).encode()
+        raise AssertionError(args)
+
+    def verify(self):
+        destination = self.base / ('web-' + str(len(list(self.base.iterdir()))))
+        with patch.object(provenance, 'command', side_effect=self.command), \
+                patch.object(provenance, 'backend_manifest',
+                             side_effect=lambda repository, expected: self.images[repository.rsplit('-', 1)[1]]):
+            return provenance.verify(ROOT, Path('/tools/gh'), self.tag, self.commit, destination)
+
+    def test_signed_successful_main_release_is_accepted(self):
+        self.assertEqual(self.verify()['source']['commit'], self.commit)
+        self.assertEqual(self.calls.count(['attestation', 'verify']), 4)
+
+    def test_unsigned_release_is_rejected(self):
+        self.signed = False
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.verify()
+
+    def test_failed_or_untrusted_website_run_is_rejected(self):
+        for change in (dict(conclusion='failure'), dict(status='in_progress'), dict(head_branch='feature'),
+                       dict(event='pull_request'), dict(head_sha='b' * 40), dict(run_attempt=2)):
+            with self.subTest(change=change):
+                self.setUp()
+                self.run.update(change)
+                with self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_release_of_another_commit_is_rejected(self):
+        self.manifest['source']['commit'] = 'b' * 40
+        with self.assertRaises(ValueError):
+            self.verify()
 
 
 class NameServiceQualificationTests(unittest.TestCase):
@@ -491,7 +717,7 @@ class PublicationRecoveryTests(unittest.TestCase):
             def close(self):
                 pass
 
-        with patch.object(producer, 'check'), patch.object(producer, 'identity', return_value='a' * 40), \
+        with patch.object(producer, 'check', return_value='a' * 40), \
                 patch.dict('os.environ', dict(GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', GH_TOKEN='synthetic'), clear=True), \
                 patch('pathlib.Path.is_symlink', return_value=False), patch('pathlib.Path.is_file', return_value=True), \
                 patch('pathlib.Path.stat', return_value=SimpleNamespace(st_size=1)), \
@@ -620,11 +846,56 @@ class LicenseEvidenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     licenses.collect(root, metadata, root / 'cargo', root / 'out')
 
+    def git_fixture(self, root, source, checkout='abcdef1', crate_files=None, root_files=None):
+        rev = 'abcdef1' + '0' * 33
+        source = source.format(rev=rev)
+        checkout_dir = root / 'cargo/git/checkouts/librustzcash-0123456789abcdef' / checkout
+        crate_dir = checkout_dir / 'components/fixture'
+        crate_dir.mkdir(parents=True)
+        (crate_dir / 'Cargo.toml').write_text('[package]\nname="fixture"\nversion="1.0.0"\n')
+        for name, data in (crate_files or {}).items():
+            (crate_dir / name).write_bytes(data)
+        for name, data in (root_files or {}).items():
+            (checkout_dir / name).write_bytes(data)
+        project = root / 'rs/zcash-payment-hooks'
+        project.mkdir(parents=True)
+        (project / 'Cargo.lock').write_text(f'[[package]]\nname="fixture"\nversion="1.0.0"\nsource="{source}"\n')
+        supplements = root / 'build/free2z/host-licenses'
+        supplements.mkdir(parents=True)
+        (supplements / 'manifest.json').write_text(json.dumps(dict(schema_version=1, packages=[])))
+        return dict(packages=[dict(name='fixture', version='1.0.0', source=source, license='MIT',
+                                   manifest_path=str(crate_dir / 'Cargo.toml'))]), rev
+
+    def test_exact_upstream_librustzcash_git_crate_licenses_are_retained(self):
+        source = 'git+https://github.com/zcash/librustzcash?rev={rev}#abcdef10'
+        for crate_files, root_files, expected in (
+                ({'LICENSE-MIT': b'crate'}, {'LICENSE-MIT': b'repo'}, 'LICENSE-MIT'),
+                ({}, {'LICENSE-MIT': b'repo'}, 'repository/LICENSE-MIT')):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                metadata, rev = self.git_fixture(root, source, crate_files=crate_files, root_files=root_files)
+                licenses.collect(root, metadata, root / 'cargo', root / 'out')
+                target = root / ('out/fixture-1.0.0+git-' + rev[:12])
+                self.assertTrue((target / expected).is_file())
+
+    def test_other_git_sources_and_foreign_checkouts_fail(self):
+        for source, checkout, error in (
+                ('git+https://github.com/free2z/librustzcash?rev={rev}#abcdef10', 'abcdef1', 'unsupported crate source'),
+                ('git+https://github.com/zcash/librustzcash?branch=main#abcdef10', 'abcdef1', 'unsupported crate source'),
+                ('git+https://github.com/zcash/librustzcash?rev={rev}#abcdef10', 'fedcba9', 'outside its locked revision'),
+                ('git+https://github.com/zcash/librustzcash?rev={rev}#abcdef10', 'abcdef1', 'no reviewed license')):
+            with self.subTest(source=source, checkout=checkout), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                metadata, _ = self.git_fixture(root, source, checkout=checkout)
+                with self.assertRaisesRegex(ValueError, error):
+                    licenses.collect(root, metadata, root / 'cargo', root / 'out')
+
     def test_checked_in_supplements_match_locked_inputs(self):
         locked = {(p['name'], p['version'], p.get('source')): p.get('checksum')
-                  for p in tomllib.loads((ROOT / 'rs/zcash-payment-hooks/Cargo.lock').read_text())['package']}
+                  for lock in ('rs/zcash-payment-hooks/Cargo.lock', 'rs/zcash-wallet-recovery/Cargo.lock')
+                  for p in tomllib.loads((ROOT / lock).read_text())['package']}
         rows = licenses.load_supplements(ROOT / 'build/free2z/host-licenses', locked)
-        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(rows), 27)
         self.assertIn('host_runtime/licenses.py', (ROOT / 'scripts/free2z/host-rust-build.sh').read_text())
         self.assertIn("'build/free2z/host-licenses'", (ROOT / 'scripts/free2z/host-runtime.py').read_text())
 

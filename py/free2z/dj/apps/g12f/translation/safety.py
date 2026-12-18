@@ -59,6 +59,17 @@ link destination.
 Visible text is flattened before matching, so inline markup, entities, format
 controls and compatibility characters cannot hide a changed destination.
 
+**Image captions are checked as readers see them.** A captioned image stores
+its caption as a JSON string literal (``::caption["..."]``, see
+``ts/svelte/free2z/src/lib/utils/image-caption.ts``), and the renderer shows
+the DECODED string. Escapes such as ``\\t`` or ``\\n`` therefore separate
+characters in the stored Markdown that sit side by side, or one space apart,
+on the page. Every invariant is evaluated twice: once on the Markdown as
+stored and once on :func:`caption_display_view`, which substitutes each caption
+literal with the text the renderer displays. A violation in either view counts.
+``scripts/free2z/check-translation-url-oracle.py`` asserts this decoder agrees
+with the real ``parseCaptionedImage``.
+
 **3. No new markup.** The set of raw HTML tag names in the output must be a
 subset of the source's. ``markdown.ts``'s ``renderer.html`` escapes all
 author-supplied raw HTML, so this cannot currently reach a reader's DOM -- it
@@ -142,6 +153,7 @@ from collections import Counter
 import base64
 from bisect import bisect_right
 import html
+import json
 from pathlib import Path
 import re
 import string
@@ -3470,6 +3482,87 @@ def _valid_grouping(groups):
 
 
 # --------------------------------------------------------------------------- #
+# Image captions
+# --------------------------------------------------------------------------- #
+# Mirror of ``parseCaptionedImage`` in
+# ``ts/svelte/free2z/src/lib/utils/image-caption.ts``: the caption is a JSON
+# string literal that must be non-empty, round-trip through
+# ``JSON.stringify`` unchanged, and contain no control character other than a
+# tab or a line break. A literal the renderer rejects is displayed verbatim,
+# which is exactly what the stored-Markdown view already checks.
+#
+# The literal is found anywhere, not only on a line directly under a
+# standalone image: marked also applies the caption extension inside block
+# quotes and list items, whose container prefixes a line-anchored pattern
+# would miss. Decoding a literal the renderer leaves alone can only add a
+# view to check, never remove one. JavaScript's ``.`` excludes U+2028/U+2029.
+_CAPTION_LITERAL = re.compile(
+    r'::caption\[("(?:[^"\\\r\n]|\\[^\r\n\u2028\u2029])*")\]'
+)
+_CAPTION_FORBIDDEN_CONTROL = re.compile(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f]")
+_JSON_SHORT_ESCAPES = {
+    '"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f",
+    "\n": "\\n", "\r": "\\r", "\t": "\\t",
+}
+
+
+def _js_json_stringify(value):
+    """``JSON.stringify(value)`` for a string, as ECMAScript 2019+ spells it."""
+    out = ['"']
+    for char in value:
+        code = ord(char)
+        if char in _JSON_SHORT_ESCAPES:
+            out.append(_JSON_SHORT_ESCAPES[char])
+        elif code < 0x20 or 0xD800 <= code <= 0xDFFF:
+            # Python strings hold a valid surrogate pair as one astral code
+            # point, so a surrogate here is lone -- which JS escapes too.
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def decode_caption_literal(literal):
+    """The caption text the renderer displays for ``literal``, or ``None``."""
+    try:
+        caption = json.loads(literal)
+    except ValueError:
+        return None
+    if not isinstance(caption, str) or not caption:
+        return None
+    if _js_json_stringify(caption) != literal:
+        return None
+    if _CAPTION_FORBIDDEN_CONTROL.search(caption):
+        return None
+    return caption
+
+
+def caption_display_view(text):
+    """``text`` with every caption literal's escapes replaced by its displayed text.
+
+    The renderer shows a decoded line break as ``<br>``; it becomes a space
+    here so a caption cannot change the line structure the other Markdown
+    checks read. Separators are therefore whitespace in both places, and
+    any pattern that spans whitespace (``$`` followed by a number) matches
+    the displayed caption as it does a paragraph. The enclosing quotes stay
+    as delimiters, so a caption without escapes yields ``text`` unchanged and
+    :func:`find_violations` needs no second pass for it.
+    """
+    value = text or ""
+    if "::caption[" not in value:
+        return value
+
+    def replace(match):
+        caption = decode_caption_literal(match.group(1))
+        if caption is None:
+            return match.group(0)
+        return '::caption["' + re.sub(r"[\r\n]", " ", caption) + '"]'
+
+    return _CAPTION_LITERAL.sub(replace, value)
+
+
+# --------------------------------------------------------------------------- #
 # The invariants
 # --------------------------------------------------------------------------- #
 def check_translation(
@@ -3519,14 +3612,42 @@ def find_violations(
     source, translated, *, untrimmed=None,
     source_language=None, target_language=None,
 ):
-    """Collect safety failures, including explicit bounded-work refusals."""
-    try:
-        return _find_violations(
-            source, translated, untrimmed=untrimmed,
-            source_language=source_language, target_language=target_language,
-        )
-    except UnsafeTranslation as violation:
-        return [violation]
+    """Collect safety failures, including explicit bounded-work refusals.
+
+    Runs every invariant on the Markdown as stored and again on the
+    caption-display view (module docstring, "Image captions"), and returns
+    the union: a code found in either view is reported once, with the items
+    of both.
+    """
+    untrimmed = translated if untrimmed is None else untrimmed
+    views = [(source, translated, untrimmed)]
+    displayed = (
+        caption_display_view(source),
+        caption_display_view(translated),
+        caption_display_view(untrimmed),
+    )
+    if displayed != views[0]:
+        views.append(displayed)
+
+    merged = {}
+    for view_source, view_translated, view_untrimmed in views:
+        try:
+            found = _find_violations(
+                view_source, view_translated, untrimmed=view_untrimmed,
+                source_language=source_language, target_language=target_language,
+            )
+        except UnsafeTranslation as violation:
+            found = [violation]
+        for violation in found:
+            first = merged.get(violation.code)
+            if first is None:
+                merged[violation.code] = violation
+            elif not set(violation.items) <= set(first.items):
+                merged[violation.code] = UnsafeTranslation(
+                    first.code, str(first),
+                    sorted(set(first.items) | set(violation.items)),
+                )
+    return list(merged.values())
 
 
 def _find_violations(
