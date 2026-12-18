@@ -12,6 +12,7 @@
     MessageCircleQuestion,
     MessagesSquare,
     Menu,
+    Rss,
     ShieldCheck,
     TrendingUp,
     Users,
@@ -128,6 +129,19 @@
             aria-hidden="true"
           />
           {$t("common.navigation.notifications", "Notifications")}
+        </a>
+      {/if}
+
+      {#if $isAuthenticated && $currentUser?.username}
+        <a
+          href="/following"
+          onclick={() => (open = false)}
+          class={navLinkClass("/following")}
+          aria-current={isActivePath("/following") ? "page" : undefined}
+          data-testid="mobile-menu-following"
+        >
+          <Rss class={navIconClass("/following")} aria-hidden="true" />
+          {$t("following.title", "Following")}
         </a>
       {/if}
 

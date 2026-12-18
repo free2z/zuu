@@ -1,7 +1,9 @@
 import binascii
 import enum
+import hashlib
 import logging
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
@@ -118,19 +120,23 @@ def consume_token(otp_secret, token):
 class TotpGate(enum.Enum):
     """How:func:`check_user_totp` answered.
 
-    Three outcomes, not two, because a login has to know WHICH way it
+    More than two outcomes, because a login has to know WHICH way it
     passed: ``NOT_ENROLLED`` lets the login through without a second factor,
     ``VERIFIED`` means a code was checked and burned, and only the latter
     earns ``otp``/``mfa`` in the session's recorded ``amr``.
     """
 
     REFUSED = "refused"
+    # Refused without looking at the code: the shared per-account budget is
+    # spent. Distinct so a caller can say "wait" instead of "wrong code"
+    # (a correct code is refused too until the window passes).
+    EXHAUSTED = "exhausted"
     NOT_ENROLLED = "not-enrolled"
     VERIFIED = "verified"
 
     @property
     def passed(self) -> bool:
-        return self is not TotpGate.REFUSED
+        return self in (TotpGate.NOT_ENROLLED, TotpGate.VERIFIED)
 
     @property
     def second_factor(self):
@@ -156,6 +162,30 @@ def lock_factor(user):
     return OTPSecret.objects.select_for_update().filter(user_id=user.pk).first()
 
 
+def context_proves_factor(context, factor):
+    """Whether an AuthContext satisfies the account's current TOTP factor.
+
+    ``factor`` is the row :func:`lock_factor` returned (``None`` when the
+    account never enrolled). An account without an ACTIVE factor needs no
+    proof. An enrolled account needs a context that verified ``otp`` against
+    THIS row and seed: a session or token from before enrolment, from a
+    retired seed, or with no recorded context at all does not qualify. This
+    is the rule every credential exchange applies before it turns an
+    existing credential into a new bearer (Knox token or OAuth grant).
+    """
+    if factor is None or not factor.is_active:
+        return True
+    if context is None:
+        return False
+    from dj.apps.identity.auth_context import AMR_OTP
+
+    return (
+        AMR_OTP in (context.amr or ())
+        and bool(context.otp_binding)
+        and context.otp_binding == factor_binding(factor)
+    )
+
+
 def check_user_totp(user, token) -> TotpGate:
     """:func:`verify_user_totp`, saying which way it passed.
 
@@ -174,8 +204,10 @@ def check_user_totp(user, token) -> TotpGate:
         # A shared per-account budget complements source-IP throttles. New
         # clients, routes or source addresses must not reopen six-digit guesses.
         attempt = claim_totp_attempt('account', user.pk, TOTP_ATTEMPT_TTL_SECONDS)
-        if attempt is None or attempt > TOTP_ATTEMPT_LIMIT:
+        if attempt is None:
             return TotpGate.REFUSED
+        if attempt > TOTP_ATTEMPT_LIMIT:
+            return TotpGate.EXHAUSTED
         if consume_token(otp_secret, token):
             user._verified_totp_binding = factor_binding(otp_secret)
             clear_totp_attempt('account', user.pk)
@@ -211,8 +243,36 @@ def has_active_totp(user):
         return factor is not None and factor.is_active
 
 
+class TotpAttemptNamespaceUnavailable(Exception):
+    """``TOTP_ATTEMPT_NAMESPACE`` is missing or empty: refuse to count."""
+
+
+def _totp_attempt_namespace():
+    """The deployment's attempt-counter namespace, hashed to a fixed size.
+
+    Environments can share one cache database, and the cache has no effective
+    per-environment key prefix, so an un-namespaced key would let one
+    environment spend, or reset, another's budget for the same account id and
+    scope. The namespace is the operator-selected database environment
+    (``settings.TOTP_ATTEMPT_NAMESPACE``), hashed like the other admission
+    namespaces so an oversized value cannot create oversized keys. A missing
+    value is a configuration error, never "no namespace": every caller of
+    :func:`claim_totp_attempt` then fails closed.
+    """
+    namespace = getattr(settings, "TOTP_ATTEMPT_NAMESPACE", None)
+    if not isinstance(namespace, str) or not namespace:
+        raise TotpAttemptNamespaceUnavailable
+    return hashlib.sha256(
+        namespace.encode("utf-8", errors="surrogatepass")
+    ).hexdigest()
+
+
 def _totp_attempt_key(scope, identifier):
-    return f"totp-attempts:{scope}:{identifier}"
+    # ``totp-attempts:v2`` rather than the original ``totp-attempts`` prefix:
+    # the one-time transition is described beside TOTP_ATTEMPT_NAMESPACE in
+    # settings.py. Old-prefix keys are never read again and expire on their
+    # own TTL.
+    return f"totp-attempts:v2:{_totp_attempt_namespace()}:{scope}:{identifier}"
 
 
 def claim_totp_attempt(scope, identifier, timeout):
@@ -222,7 +282,11 @@ def claim_totp_attempt(scope, identifier, timeout):
     closed instead of silently turning an unavailable shared cache into an
     unlimited OTP guessing lane.
     """
-    key = _totp_attempt_key(scope, identifier)
+    try:
+        key = _totp_attempt_key(scope, identifier)
+    except TotpAttemptNamespaceUnavailable:
+        logger.error("TOTP attempt counter namespace is not configured")
+        return None
     try:
         if cache.add(key, 1, timeout=timeout):
             return 1

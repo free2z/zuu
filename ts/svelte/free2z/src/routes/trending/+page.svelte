@@ -4,6 +4,7 @@
   import SeoHead from "$lib/components/SeoHead.svelte";
   import ZpageCard from "$lib/components/ZpageCard.svelte";
   import { Button } from "$lib/components/ui/button";
+  import { isAuthenticated } from "$lib/stores/auth";
   import {
     DEFAULT_TRENDING_SORT,
     TRENDING_PAGE_SIZE,
@@ -72,6 +73,17 @@
     >
       {$t("trending.sortPopular", "Popular")}
     </a>
+    <!-- The signed-in reader's own feed (/following) sits beside the public
+         sorts so it is one tap from the discovery view. -->
+    {#if $isAuthenticated}
+      <a
+        href="/following"
+        data-testid="trending-following-tab"
+        class="inline-flex min-h-11 items-center rounded-lg border border-border px-4 py-2 text-sm font-bold text-muted-foreground transition-colors hover:text-primary sm:min-h-9"
+      >
+        {$t("following.title", "Following")}
+      </a>
+    {/if}
   </div>
 
   {#if data.stories.length}

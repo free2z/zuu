@@ -55,7 +55,7 @@ test("awaited raw login helpers cannot publish the global token", () => {
     declarationSource(api, "completeOtp", "auth"),
     declarationSource(api, "zcashLogin", "auth"),
     declarationSource(api, "completeSocialOAuth", "auth"),
-    declarationSource(transport, "basicLogin"),
+    declarationSource(transport, "passwordTokenLogin"),
   ];
 
   for (const helper of rawHelpers) {

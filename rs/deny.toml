@@ -420,4 +420,8 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
 # PR2261 fixed provider / PR2265 compatibility / PR2266 strictness bridge; exact revision and packages enforced by
 # check-dependency-register and check-crypto-kat-locks. Remove with that bridge.
-allow-git = ["https://github.com/free2z/openmls"]
+# NU8 bridge: rs/zcash-payment-hooks pins one exact upstream librustzcash revision
+# (Mainnet NU8 height, zcash/librustzcash e9a721412) because no crates.io
+# zcash_client_backend works with a v7-parsing zcash_primitives yet. Upstream
+# repository only, never a fork. Remove when those crates are released.
+allow-git = ["https://github.com/free2z/openmls", "https://github.com/zcash/librustzcash"]

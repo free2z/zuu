@@ -1397,3 +1397,95 @@ for (const identity of [CREATOR, { ...CREATOR, id: 2, username: "other" }]) {
     );
   });
 }
+
+// Issue #1299. A paid control's ordinary guard (`ensureAuthenticated`) can join
+// a background `fresh` balance refresh that is already in flight -- the
+// billing layout starts one after every account-balance-reconcile. A fresh
+// check answers `false` for "this read is not proof of a post-settlement
+// balance", which is not "signed out". The guard must receive the answer an
+// ordinary check would have given for the same response, or a valid session is
+// told "Your session has expired" and the paid request is silently dropped.
+const ok = (body) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+
+test("an ordinary guard joining a fenced fresh refresh keeps a valid session", async () => {
+  const { authStore, read } = await freshStore();
+  authStore.hydrateFromSession({ ...CREATOR, tuzis: "75" });
+  const releases = [];
+  globalThis.fetch = () => new Promise((resolve) => releases.push(resolve));
+  const refresh = authStore.checkAuth({
+    force: true,
+    fresh: true,
+    silent: true,
+  });
+  const guard = authStore.ensureAuthenticated();
+  assert.equal(releases.length, 1, "the guard joins the in-flight refresh");
+  // A newer balance read lands first, so the refresh cannot adopt its body.
+  authStore.fenceAccountSnapshot(CREATOR.username);
+  releases[0](ok({ ...CREATOR, tuzis: "100" }));
+  assert.equal(await refresh, false, "fresh semantics are unchanged");
+  assert.equal(await guard, true);
+  assert.equal(read().status, "authenticated");
+  assert.equal(read().creator.tuzis, "75");
+});
+
+test("an ordinary guard joining a superseded fresh refresh takes its successful replacement", async () => {
+  const { authStore, read } = await freshStore();
+  authStore.hydrateFromSession(CREATOR);
+  const releases = [];
+  globalThis.fetch = () => new Promise((resolve) => releases.push(resolve));
+  const refresh = authStore.checkAuth({
+    force: true,
+    fresh: true,
+    silent: true,
+  });
+  const guard = authStore.ensureAuthenticated();
+  const replacement = authStore.checkAuth({
+    force: true,
+    fresh: true,
+    silent: true,
+  });
+  assert.equal(releases.length, 2);
+  releases[1](ok(CREATOR));
+  assert.equal(await replacement, true);
+  releases[0](ok(CREATOR));
+  assert.equal(await refresh, false, "fresh semantics are unchanged");
+  assert.equal(await guard, true);
+  assert.equal(read().status, "authenticated");
+});
+
+for (const [label, respond, expectedStatus] of [
+  ["a 401", () => new Response("{}", { status: 401 }), "anonymous"],
+  ["a superseding 401", null, "anonymous"],
+]) {
+  test(`an ordinary guard joining a fresh refresh still fails closed on ${label}`, async () => {
+    const { authStore, read } = await freshStore();
+    authStore.hydrateFromSession(CREATOR);
+    const releases = [];
+    globalThis.fetch = () => new Promise((resolve) => releases.push(resolve));
+    const refresh = authStore.checkAuth({
+      force: true,
+      fresh: true,
+      silent: true,
+    });
+    const guard = authStore.ensureAuthenticated();
+    if (respond) {
+      releases[0](respond());
+    } else {
+      const replacement = authStore.checkAuth({
+        force: true,
+        fresh: true,
+        silent: true,
+      });
+      releases[1](new Response("{}", { status: 401 }));
+      assert.equal(await replacement, false);
+      releases[0](ok(CREATOR));
+    }
+    assert.equal(await refresh, false);
+    assert.equal(await guard, false);
+    assert.equal(read().status, expectedStatus);
+  });
+}

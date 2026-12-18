@@ -1,8 +1,10 @@
 import urllib.parse
 
 from django.contrib.auth import authenticate, login
+from django.contrib.auth.hashers import make_password
 from django.db import transaction
 
+from rest_framework.parsers import JSONParser
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -10,14 +12,32 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import UserRateThrottle
 
 from dj.free2z.throttling import (
+    PASSWORD_LOGIN_THROTTLES,
     FailClosedAuthThrottleMixin,
     FailOpenThrottleMixin,
 )
 from .models import OTPSecret
-from .serializers import VerifyOTPSerializer
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+
+from .serializers import (
+    PasswordTokenErrorSerializer,
+    PasswordTokenLoginSerializer,
+    PasswordTokenResponseSerializer,
+    VerifyOTPSerializer,
+)
 from dj.apps.identity.auth_context import AMR_PASSWORD, record_login
 
-from .utils import check_user_totp, consume_token, generate_secret, lock_factor, has_active_totp
+from .utils import (
+    INVALID_OTP_TOKEN_MESSAGE,
+    TotpGate,
+    check_user_totp,
+    claim_totp_attempt,
+    clear_totp_attempt,
+    consume_token,
+    generate_secret,
+    has_active_totp,
+    lock_factor,
+)
 
 
 class BruteRateThrottle(
@@ -311,3 +331,334 @@ class LoginWithOTPView(APIView):
             else:
                 return Response({"message": "Invalid token."}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"message": "Invalid credentials."}, status=status.HTTP_401_UNAUTHORIZED)
+
+
+PASSWORD_TOKEN_MFA_ATTEMPT_LIMIT = 5
+PASSWORD_TOKEN_MFA_ATTEMPT_TTL_SECONDS = 300
+
+
+def _password_token_error(code, detail, status_code, retry_after=None):
+    response = Response({"code": code, "detail": detail}, status=status_code)
+    response["Cache-Control"] = "no-store"
+    if retry_after:
+        response["Retry-After"] = str(int(retry_after))
+    return response
+
+
+def _resolve_password_account(username):
+    """The one account ``username`` names, or ``None``.
+
+    An exact match wins; otherwise a case-insensitive match is used only when
+    it is unique. Legacy accounts whose names differ only by case survive the
+    case-insensitive uniqueness migration, and ``.first()`` on an
+    ``iexact`` filter would pick between them by ``Creator.Meta.ordering``
+    (``-total``): the richer account would answer for the other owner's
+    name. An ambiguous name therefore resolves to nobody (fail closed) and
+    its owners sign in with their exact spelling.
+    """
+    from dj.apps.g12f.models import Creator
+
+    candidates = list(
+        Creator.objects.filter(username__iexact=username).order_by("pk")[:16]
+    )
+    exact = [c for c in candidates if c.username == username]
+    if exact:
+        return exact[0]
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
+def _live_token_count(user):
+    from django.utils import timezone
+    from django.db.models import Q
+    from knox.models import AuthToken
+
+    return AuthToken.objects.filter(user=user).filter(
+        Q(expiry__isnull=True) | Q(expiry__gt=timezone.now())
+    ).count()
+
+
+# NOTE: the reasoning lives in this comment, not the docstring, which
+# drf-spectacular publishes verbatim.
+#
+# The bearer-token password login (#369). Native clients (ZUULI) hold no
+# browser session, so they cannot use the session login plus the
+# `/api/token/login/` exchange the website uses, and HTTP Basic auth -- the
+# path ZUULI used to call -- no longer authenticates anything. This view is
+# the one place a password becomes a Knox token, and it enforces TOTP itself:
+#
+# * Password and code are checked in ONE request and the token is minted in
+#   the same transaction, under the account-then-factor lock that every
+#   enrolment mutation takes, so a factor enabled concurrently cannot be
+#   skipped and no token exists before the code is verified.
+# * The password check is WRITE-FREE (`hashers.check_password` without the
+#   model's setter). `user.check_password()` would re-hash and save an
+#   outdated encoding before the lock, and a login that read the hash just
+#   before a password reset would then write the OLD password back over the
+#   new one. Under the lock the stored hash is re-read and must still be the
+#   one that verified; hash upgrades stay with the website login.
+# * An enrolled account that sends no code gets a 401 `otp_required` and
+#   nothing else: no token, no session, no attempt spent. The client asks
+#   for the code and repeats the request with `otp_token`. There is no
+#   intermediate challenge to steal or replay; the code itself is single-use
+#   (consume_token) and every guess is counted twice: here, per account and
+#   route, and in check_user_totp's shared per-account budget.
+# * Knox's `TOKEN_LIMIT_PER_USER` is enforced here, under the lock and before
+#   a code is spent: the token manager does not enforce it, only knox's own
+#   login view does.
+# * No authentication classes: a password endpoint must not be reachable
+#   "as" some other account, and without SessionAuthentication there is no
+#   CSRF dependency for a native client.
+# * Rate limits: the sign-in per-address bucket every password route uses,
+#   plus the one-per-second `brute` brake the captcha-free OTP login uses.
+#   Both fail closed on a counter-store outage, and their refusals carry a
+#   `code` like every other error here (`handle_exception`).
+# * Credential stuffing: there is no captcha a native app can show and no
+#   app attestation in this codebase, so per-username and global failure
+#   counters stand in for the website's reCAPTCHA grant. The policy is
+#   documented in `password_admission`.
+class PasswordTokenLoginView(APIView):
+    """Exchange a username and password (and, when enrolled, a TOTP code) for a Knox token.
+
+    For native clients without a browser session. An account with
+    two-factor authentication answers 401 with `code: otp_required` until
+    the request also carries a valid `otp_token`; no token is issued before
+    then. Every error body has a machine-readable `code`. Repeated failed
+    passwords for one username answer 429 `password_attempts_exhausted`
+    until the window passes, and a sustained failure rate across all
+    accounts pauses this route (503 `temporarily_unavailable`).
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    parser_classes = [JSONParser]
+    throttle_classes = [*PASSWORD_LOGIN_THROTTLES, BruteRateThrottle]
+
+    def handle_exception(self, exc):
+        # Throttles run before post(); without this their 429/503 bodies are
+        # DRF's detail-only shape, not this endpoint's published contract.
+        from rest_framework.exceptions import Throttled
+
+        from dj.free2z.throttling import AuthThrottleUnavailable
+
+        if isinstance(exc, Throttled):
+            response = _password_token_error(
+                "rate_limited",
+                "Too many sign-in attempts. Wait a moment and try again.",
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                retry_after=max(1, round(exc.wait)) if exc.wait else None,
+            )
+        elif isinstance(exc, AuthThrottleUnavailable):
+            response = _password_token_error(
+                "temporarily_unavailable",
+                "Sign-in is temporarily unavailable.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                retry_after=exc.wait,
+            )
+        else:
+            return super().handle_exception(exc)
+        response.exception = True
+        return response
+
+    @extend_schema(
+        operation_id="token_password_login",
+        request=PasswordTokenLoginSerializer,
+        responses={
+            200: PasswordTokenResponseSerializer,
+            400: PasswordTokenErrorSerializer,
+            401: PasswordTokenErrorSerializer,
+            403: PasswordTokenErrorSerializer,
+            409: OpenApiResponse(
+                description=(
+                    "The account is in its deletion grace period; the body "
+                    "carries a keep token instead of a credential."
+                ),
+            ),
+            429: PasswordTokenErrorSerializer,
+            503: PasswordTokenErrorSerializer,
+        },
+    )
+    def post(self, request):
+        from django.contrib.auth.hashers import check_password
+        from django.contrib.auth.signals import user_logged_in
+        from knox.settings import knox_settings
+
+        from dj.apps.g12f import account_deletion
+        from dj.apps.g12f.models import Creator
+        from dj.apps.identity.auth_context import AMR_PASSWORD
+        from dj.apps.ktauth.credentials import (
+            issue_bearer_token,
+            purge_unusable_tokens,
+        )
+
+        from . import password_admission
+
+        serializer = PasswordTokenLoginSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _password_token_error(
+                "invalid_request",
+                "username and password are required.",
+                status.HTTP_400_BAD_REQUEST,
+            )
+        username = serializer.validated_data["username"]
+        password = serializer.validated_data["password"]
+        otp_token = serializer.validated_data.get("otp_token") or ""
+
+        # Before any lookup or hash, so a refused name costs nothing and
+        # reads the same whether or not it exists.
+        admission = password_admission.admit(username)
+        if admission is password_admission.Refusal.USERNAME_EXHAUSTED:
+            return _password_token_error(
+                "password_attempts_exhausted",
+                "Too many failed sign-in attempts for this account. Wait "
+                "15 minutes and try again, or sign in another way.",
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                retry_after=password_admission.USERNAME_WINDOW_SECONDS,
+            )
+        if isinstance(admission, password_admission.Refusal):
+            return _password_token_error(
+                "temporarily_unavailable",
+                "Sign-in is temporarily unavailable.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                retry_after=60,
+            )
+
+        # Exactly one password hash on every path -- an unknown or ambiguous
+        # username included -- so timing does not tell which names exist.
+        user = _resolve_password_account(username)
+        if user is None:
+            make_password(password)
+            admission.password_refused()
+            return _password_token_error(
+                "invalid_credentials", "Invalid credentials.",
+                status.HTTP_401_UNAUTHORIZED,
+            )
+        verified_hash = user.password
+        if not check_password(password, verified_hash):
+            admission.password_refused()
+            return _password_token_error(
+                "invalid_credentials", "Invalid credentials.",
+                status.HTTP_401_UNAUTHORIZED,
+            )
+        admission.password_verified()
+        # Inactive outside the deletion grace period: refused with a clear
+        # error only after the password proved the holder, as on the other
+        # password routes. A pending deletion is answered below, after TOTP.
+        try:
+            account_deletion.ensure_account_can_sign_in(user)
+        except account_deletion.InactiveAccount as exc:
+            return _password_token_error(
+                "account_inactive", exc.detail, status.HTTP_403_FORBIDDEN,
+            )
+
+        with transaction.atomic():
+            # Held through issuance: enrolment, rotation and disable all take
+            # this same account-then-factor lock, and so does every password
+            # change or reset (they write this row).
+            factor = lock_factor(user)
+            # The hash that verified must still be the account's: a password
+            # changed or reset since it was read leaves this attempt with a
+            # password the account no longer has.
+            current_hash = (
+                Creator.objects.filter(pk=user.pk)
+                .values_list("password", flat=True).first()
+            )
+            if current_hash != verified_hash:
+                return _password_token_error(
+                    "invalid_credentials", "Invalid credentials.",
+                    status.HTTP_401_UNAUTHORIZED,
+                )
+            purge_unusable_tokens(user)
+            if _live_token_count(user) >= knox_settings.TOKEN_LIMIT_PER_USER:
+                return _password_token_error(
+                    "token_limit_reached",
+                    "This account has too many active sign-ins. Sign out "
+                    "on another device, or wait for older sign-ins to "
+                    "expire.",
+                    status.HTTP_403_FORBIDDEN,
+                )
+            second_factor = None
+            if factor is not None and factor.is_active:
+                if not otp_token:
+                    return _password_token_error(
+                        "otp_required",
+                        "Two-factor authentication code required.",
+                        status.HTTP_401_UNAUTHORIZED,
+                    )
+                attempt = claim_totp_attempt(
+                    "password-token", user.pk,
+                    PASSWORD_TOKEN_MFA_ATTEMPT_TTL_SECONDS,
+                )
+                if attempt is None:
+                    return _password_token_error(
+                        "temporarily_unavailable",
+                        "Sign-in is temporarily unavailable.",
+                        status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+                if attempt > PASSWORD_TOKEN_MFA_ATTEMPT_LIMIT:
+                    return _password_token_error(
+                        "otp_attempts_exhausted",
+                        "Too many two-factor attempts. Wait a few minutes "
+                        "and try again.",
+                        status.HTTP_429_TOO_MANY_REQUESTS,
+                        retry_after=PASSWORD_TOKEN_MFA_ATTEMPT_TTL_SECONDS,
+                    )
+                gate = check_user_totp(user, otp_token)
+                if gate is not TotpGate.VERIFIED:
+                    # Returned, not raised: AtomicMiddleware would otherwise
+                    # roll back any state this attempt legitimately wrote.
+                    #
+                    # The last allowed guess, or the shared per-account
+                    # budget already spent elsewhere, answers with the
+                    # lockout code: the clients turn `invalid_otp` into
+                    # "wrong code, try again", which here would be untrue
+                    # for the next several minutes.
+                    if (
+                        gate is TotpGate.EXHAUSTED
+                        or attempt == PASSWORD_TOKEN_MFA_ATTEMPT_LIMIT
+                    ):
+                        return _password_token_error(
+                            "otp_attempts_exhausted",
+                            "Too many two-factor attempts. Wait a few "
+                            "minutes and try again.",
+                            status.HTTP_429_TOO_MANY_REQUESTS,
+                            retry_after=PASSWORD_TOKEN_MFA_ATTEMPT_TTL_SECONDS,
+                        )
+                    return _password_token_error(
+                        "invalid_otp", INVALID_OTP_TOKEN_MESSAGE,
+                        status.HTTP_400_BAD_REQUEST,
+                    )
+                second_factor = gate.second_factor
+
+            try:
+                account_deletion.login_gate(
+                    user, methods=[AMR_PASSWORD],
+                    second_factor=second_factor, credential="knox",
+                )
+            except account_deletion.DeletionPending as exc:
+                clear_totp_attempt("password-token", user.pk)
+                return account_deletion.deletion_pending_response(exc)
+
+            # The epoch read with the row that proved the password: a
+            # concurrent ownership event leaves this token stamped behind the
+            # account, and it is refused the first time it is used.
+            account_epoch = user.kt_account_epoch
+            instance, token = issue_bearer_token(user, account_epoch)
+            record_login(
+                request, user,
+                methods=[AMR_PASSWORD],
+                second_factor=second_factor,
+                token=instance,
+                account_epoch=account_epoch,
+            )
+        clear_totp_attempt("password-token", user.pk)
+        user_logged_in.send(sender=user.__class__, request=request, user=user)
+
+        response = Response({
+            "token": token,
+            "expiry": instance.expiry.isoformat() if instance.expiry else None,
+            "username": user.username,
+        })
+        response["Cache-Control"] = "no-store"
+        return response

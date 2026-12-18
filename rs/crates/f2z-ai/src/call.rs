@@ -692,7 +692,10 @@ pub(crate) async fn run(start: Start, head: oneshot::Sender<Result<DeliveryBody,
                 }
                 let output = matches!(
                     event,
-                    Event::Delta(_) | Event::ToolCallDelta(_) | Event::ToolCall(_)
+                    Event::Delta(_)
+                        | Event::ReasoningDelta(_)
+                        | Event::ToolCallDelta(_)
+                        | Event::ToolCall(_)
                 );
                 if let Ok(frame) = event.to_sse() {
                     // Compat clients reconstruct calls from fragments, so never silently drop one.

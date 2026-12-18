@@ -31,12 +31,16 @@
 //! `response.output_text.delta` (and `response.refusal.delta`) → `delta`. A
 //! `function_call` output item emits argument `tool_call_delta` fragments as
 //! `response.function_call_arguments.delta` arrives, then one complete
-//! `tool_call` from its `response.output_item.done`. Reasoning is not streamed.
+//! `tool_call` from its `response.output_item.done`. A reasoning summary
+//! (requested with `reasoning.summary: "auto"`) and raw reasoning text stream
+//! as `reasoning_delta`; `encrypted_content` is not round-tripped yet.
 
 use std::collections::BTreeMap;
 
 use f2z_ai_proto::catalog::{ApiStyle, CatalogModel};
-use f2z_ai_proto::chat::{ChatRequest, ContentPart, FinishReason, Role, ToolCall, Usage};
+use f2z_ai_proto::chat::{
+    ChatRequest, ContentPart, FinishReason, ReasoningSummary, Role, ToolCall, Usage,
+};
 use f2z_ai_proto::event::ToolCallDelta;
 use f2z_ai_proto::{ErrorCode, OrderedJson};
 use reqwest::header::{HeaderMap, HeaderValue};
@@ -117,7 +121,9 @@ impl Provider for OpenAiResponses {
         // No tool_choice / parallel_tool_calls translation here yet: refused,
         // never dropped.
         super::check_tool_translation(request, model)?;
-        super::check_reasoning_effort(request, model)?;
+        // Effort and summary where the catalogue declares them; a budget has
+        // no Responses member and is refused (zuu#1151).
+        super::check_reasoning(request, model)?;
         let mut input = Vec::new();
         let mut instructions = Vec::new();
         for message in &request.messages {
@@ -129,13 +135,15 @@ impl Provider for OpenAiResponses {
                     let content: Vec<Value> = message
                         .content
                         .iter()
-                        .map(|part| match part {
+                        .filter_map(|part| match part {
                             ContentPart::Text { text } => {
-                                json!({"type": "input_text", "text": text})
+                                Some(json!({"type": "input_text", "text": text}))
                             }
-                            ContentPart::Image { media_type, data } => json!({
+                            ContentPart::Image { media_type, data } => Some(json!({
                                 "type": "input_image", "image_url": data_url(media_type, data),
-                            }),
+                            })),
+                            // Only on an assistant turn (`chat::validate`).
+                            ContentPart::Reasoning { .. } => None,
                         })
                         .collect();
                     input.push(json!({"role": "user", "content": content}));
@@ -150,6 +158,11 @@ impl Provider for OpenAiResponses {
                             }
                             // An assistant turn carries no image.
                             ContentPart::Image { .. } => None,
+                            // No OpenAI provider state is round-tripped in
+                            // this build (`encrypted_content` is a follow-up,
+                            // zuu#1151): an earlier turn's reasoning is not
+                            // sent back, as before reasoning parts existed.
+                            ContentPart::Reasoning { .. } => None,
                         })
                         .collect();
                     if !content.is_empty() {
@@ -192,11 +205,18 @@ impl Provider for OpenAiResponses {
         // The gateway keeps no completions (chat-api.md §7); neither should
         // the provider on its behalf.
         body.insert("store".into(), json!(false));
-        // Responses nests it: `reasoning: {"effort": …}`. Nothing else under
-        // `reasoning` (no `summary`) — this build has no reasoning output part
-        // to put one in. Only when set.
-        if let Some(effort) = request.reasoning_effort {
-            body.insert("reasoning".into(), json!({"effort": effort.as_str()}));
+        // Responses nests it: `reasoning: {"effort": …, "summary": "auto"}`.
+        // Each member only when set; `summary: "none"` is the provider's
+        // default (no summary) and sends nothing.
+        let mut reasoning = Map::new();
+        if let Some(effort) = request.effort() {
+            reasoning.insert("effort".into(), json!(effort.as_str()));
+        }
+        if request.reasoning.and_then(|r| r.summary) == Some(ReasoningSummary::Auto) {
+            reasoning.insert("summary".into(), json!("auto"));
+        }
+        if !reasoning.is_empty() {
+            body.insert("reasoning".into(), Value::Object(reasoning));
         }
         let mut caller = Vec::new();
         if !request.tools.is_empty() {
@@ -340,6 +360,21 @@ impl StreamParser for Parser {
                     .ok_or(Malformed("delta"))?;
                 if !text.is_empty() {
                     out.push(Content::Text(text.to_owned()));
+                }
+            }
+            // The reasoning summary a request asked for, and the raw
+            // reasoning text of a model that streams it: `reasoning_delta`
+            // (zuu#1151). Billed inside `output_tokens` either way.
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                let text = data
+                    .get("delta")
+                    .and_then(Value::as_str)
+                    .ok_or(Malformed("reasoning delta"))?;
+                if !text.is_empty() {
+                    out.push(Content::Reasoning {
+                        text: text.to_owned(),
+                        state: None,
+                    });
                 }
             }
             "response.output_item.added" => {
