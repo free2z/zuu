@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use f2z_ai_proto::Event;
-use f2z_ai_proto::chat::ToolCall;
+use f2z_ai_proto::chat::{OutputPart, ToolCall};
 use f2z_ai_proto::event::{Done, EventError, Meta, UsageEvent};
 use tokio::sync::Notify;
 
@@ -428,12 +428,14 @@ impl ChatStream {
     pub async fn collect(mut self) -> Result<Completion, Error> {
         let mut meta = None;
         let mut text = String::new();
+        let mut reasoning_parts = Vec::new();
         let mut tool_calls = Vec::new();
         let mut usage = None;
         while let Some(event) = self.next().await? {
             match event {
                 Event::Meta(m) => meta = Some(m),
                 Event::Delta(d) => text.push_str(&d.text),
+                Event::ReasoningDelta(d) => push_reasoning(&mut reasoning_parts, d),
                 Event::ToolCall(t) => tool_calls.push(t),
                 Event::Usage(u) => usage = Some(u),
                 Event::Done(done) => {
@@ -445,6 +447,7 @@ impl ChatStream {
                             .or_else(|| self.call_id.clone()),
                         meta,
                         text,
+                        reasoning_parts,
                         tool_calls,
                         usage,
                         charge,
@@ -467,6 +470,24 @@ impl ChatStream {
     }
 }
 
+/// Fold one `reasoning_delta` into `parts`: text extends the open reasoning
+/// part, and a delta carrying provider state closes it (zuu#1151).
+fn push_reasoning(parts: &mut Vec<OutputPart>, delta: f2z_ai_proto::event::ReasoningDelta) {
+    if let Some(OutputPart::Reasoning {
+        text,
+        provider_state: provider_state @ None,
+    }) = parts.last_mut()
+    {
+        text.push_str(&delta.text);
+        *provider_state = delta.provider_state;
+    } else if !delta.text.is_empty() || delta.provider_state.is_some() {
+        parts.push(OutputPart::Reasoning {
+            text: delta.text,
+            provider_state: delta.provider_state,
+        });
+    }
+}
+
 /// A finished, successful call: everything the stream delivered.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
@@ -477,6 +498,11 @@ pub struct Completion {
     pub meta: Option<Meta>,
     /// Every `delta`, concatenated.
     pub text: String,
+    /// The reasoning parts (zuu#1151): every `reasoning_delta`'s text,
+    /// split where the provider closed a part with its opaque state. Sent
+    /// back by [`Completion::assistant_message`], which a tool loop with
+    /// Anthropic thinking needs. Only [`OutputPart::Reasoning`] items.
+    pub reasoning_parts: Vec<OutputPart>,
     /// Every `tool_call`, in order.
     pub tool_calls: Vec<ToolCall>,
     /// The `usage` event.

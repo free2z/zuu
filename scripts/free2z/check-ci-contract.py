@@ -59,7 +59,10 @@ def validate(ci, release, dockerfile, ruff):
         job = jobs[name]
         if job.get('needs') != 'changes' or job.get('if') != "needs.changes.outputs.application == 'true'":
             raise ValueError('every application job must use the same selection decision')
-        if job.get('permissions', {'contents':'read'}) != {'contents':'read'}:
+        # Only the backend shards pull a (public) ghcr.io fixture image; they may
+        # read packages with the job token, never write them.
+        allowed = {'contents':'read','packages':'read'} if name == 'backend' else {'contents':'read'}
+        if job.get('permissions', {'contents':'read'}) not in ({'contents':'read'}, allowed):
             raise ValueError('application execution must not receive publishing authority')
     for name, variable, key in [('backend', 'BACKEND', 'group'), ('ui-browser', 'BROWSER', 'shard')]:
         job=jobs[name];env=job['env'];groups=job['strategy']['matrix'][key]

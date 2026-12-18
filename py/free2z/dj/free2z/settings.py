@@ -877,6 +877,23 @@ ZCASH_LOGIN_ADMISSION_LIMITS = {
 # not use a global django-redis KEY_PREFIX here: changing that would split
 # established cache/OAuth namespaces during a mixed-version rollout.
 ZCASH_AUTH_ADMISSION_NAMESPACE = os.environ.get("DBNAME", "free2z")
+# The shared TOTP attempt budget (dj.apps.otp.utils.claim_totp_attempt) is
+# namespaced the same way and for the same reason: environments that share a
+# cache database must not spend, or reset, one another's per-account guess
+# budget. The value is hashed before it reaches a key; a missing or empty
+# value makes every TOTP gate fail closed rather than count un-namespaced.
+#
+# One-time transition: the namespaced keys use a new `totp-attempts:v2:`
+# prefix, so counters held under the old prefix are not carried over. While a
+# rollout mixes old and new pods, one window's budget can therefore be spent
+# once on each side; old keys are never read by new pods and expire on their
+# own TTL (five minutes for login scopes, one day for a password-reset link).
+TOTP_ATTEMPT_NAMESPACE = os.environ.get("DBNAME", "free2z")
+# Native password login (/api/token/password/) has no captcha, so failed
+# passwords across ALL accounts are capped per ten-minute window; past the
+# cap the route refuses every password attempt until the window expires.
+# Policy and trade-offs: dj/apps/otp/password_admission.py.
+PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = 100
 # The cache backend is a declared part of this deployment's topology, not an
 # implicit default.  Leaving CACHES unset makes Django synthesize a
 # LocMemCache -- the right backend for this module, arrived at the wrong way,
@@ -2017,32 +2034,19 @@ SMOKE_TEST_ACCOUNT_USERNAME = os.environ.get("SMOKE_TEST_ACCOUNT_USERNAME", "")
 
 # Cloudflare RealtimeKit (ex-Dyte) control plane -- dj.apps.dyte.client.
 #
-# Two credential shapes are supported so a rollout is never blocked on which
-# one the Cloudflare dashboard hands out:
+# https://api.cloudflare.com/client/v4/accounts/{RTK_ACCOUNT_ID}/realtime/kit/
+# {RTK_APP_ID}/...  with  Authorization: Bearer {RTK_API_TOKEN} (a Cloudflare
+# API token with Realtime or Realtime Admin permission). RTK_APP_ID is the
+# RealtimeKit app id. The startup `rtk_api_mode_selected` log line reports
+# whether all three are present. Every value is server-only (k8s secret
+# `free2z`), never a Vite/public env. Values are stripped because a secret
+# created from a file often ends in a newline.
 #
-#   v4 -- https://api.cloudflare.com/client/v4/accounts/{RTK_ACCOUNT_ID}/
-#         realtime/kit/{RTK_APP_ID}/...  with  Authorization: Bearer
-#         {RTK_API_TOKEN} (a Cloudflare API token with Realtime or Realtime
-#         Admin permission). RTK_APP_ID is the RealtimeKit app id, which is
-#         the former Dyte organization id.
-#   v2 -- {RTK_API_BASE_URL}/v2/...  with HTTP Basic DYTE_ORG:DYTE_KEY (the
-#         legacy Dyte org API key).
-#
-# RTK_API_MODE picks one: "auto" (default) uses v4 when all three RTK_* v4
-# values are set and v2 otherwise; "v4"/"v2" force that mode and fail closed
-# when its credentials are missing. Anything else is treated as "auto" and
-# reported by the startup `rtk_api_mode_selected` log line. Every value is
-# server-only (k8s secret `free2z`), never a Vite/public env. Values are
-# stripped because a secret created from a file often ends in a newline.
-RTK_API_MODE = os.environ.get("RTK_API_MODE", "auto").strip().lower() or "auto"
+# The legacy Dyte-compatible v2 Basic mode (DYTE_ORG/DYTE_KEY, RTK_API_MODE,
+# RTK_API_BASE_URL) was retired in zuu#1275; those variables are ignored.
 RTK_ACCOUNT_ID = os.environ.get("RTK_ACCOUNT_ID", "").strip()
 RTK_APP_ID = os.environ.get("RTK_APP_ID", "").strip()
 RTK_API_TOKEN = os.environ.get("RTK_API_TOKEN", "").strip()
-DYTE_KEY = os.environ.get("DYTE_KEY", "").strip()
-DYTE_ORG = os.environ.get("DYTE_ORG", "").strip()
-# Legacy v2 REST host. Same endpoints, schemas and Basic auth as api.dyte.io.
-RTK_API_BASE_URL = os.environ.get(
-    "RTK_API_BASE_URL", "https://api.realtime.cloudflare.com").strip()
 
 # Register the consumer on every worker before a later deployment enables
 # producers. Obligations stay in CreatorMeeting.host_evictions while disabled.
@@ -2378,6 +2382,23 @@ PUBSUB = {
         "TAG_ZPAGE": f"projects/{PROJECT_ID}/subscriptions/page-update-tagzpage-{NAMESPACE}",
     },
 }
+
+# COMMENT_TAGGING_TRANSPORT -- which path AI-tags a new comment (#1264).
+#   pubsub  (CODE DEFAULT) the resident `tag_comments` Pub/Sub listener tags
+#           it, exactly as before. Nothing enqueues `comments.tag_comment`.
+#   task    the comment post_save enqueues `comments.tag_comment` (queue
+#           `detect`) in the creating transaction, and the listener stops
+#           tagging: it forwards each delivery to the same task and acks.
+# Both paths claim CommentConsumerClaim(consumer="tag_comments") before the
+# paid call, so a rollout where some pods read one value and some the other
+# still buys at most one tagging completion per comment.
+# Register first, produce second: the task ships with this default, and the
+# switch is flipped only once every worker runs a release that registers it.
+# Read by the web pods (enqueue) and the listener; a typo falls back to
+# `pubsub`, the path that already works.
+COMMENT_TAGGING_TRANSPORT = _lenient_choice_env(
+    "COMMENT_TAGGING_TRANSPORT", {"pubsub", "task"}, "pubsub",
+)
 
 # Where django_redis logs the exceptions it SWALLOWS.
 #
@@ -3412,7 +3433,7 @@ if os.getenv('ENABLE_DEBUG_TOOLBAR', False):
 MCP_AI_ENABLED = _boolean_env("MCP_AI_ENABLED", False)
 
 # Versioned producer API uses Cloudflare's current, documented REST surface.
-# Empty by default; compatibility viewer and producer app identities must agree.
+# Empty by default; the viewer app (RTK_APP_ID) and producer app must agree.
 RTK_PRODUCER_ACCOUNT_ID = os.environ.get('RTK_PRODUCER_ACCOUNT_ID', '')
 RTK_PRODUCER_APP_ID = os.environ.get('RTK_PRODUCER_APP_ID', '')
 RTK_PRODUCER_API_TOKEN = os.environ.get('RTK_PRODUCER_API_TOKEN', '')

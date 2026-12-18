@@ -265,6 +265,54 @@ export function formatTuzis(tuzis: number): string {
   return `${Math.round(tuzis).toLocaleString()} 2Z`;
 }
 
+// The backend's Decimal(17, 3) 2Z wire form: at most 14 whole digits and
+// milli-2Z precision, non-negative, no exponent and no redundant leading zero.
+const DECIMAL_TUZIS = /^(0|[1-9]\d{0,13})(?:\.(\d{1,3}))?$/;
+const MAX_WHOLE_DECIMAL_TUZIS = 99_999_999_999_999;
+
+/**
+ * Validate a settled 2Z amount from the backend and keep it as an exact
+ * decimal string — never a float, never rounded to a whole 2Z (#1743). A
+ * non-negative whole JSON number is accepted as the legacy integer wire form.
+ * `null` on anything malformed rather than a best-effort guess.
+ */
+export function parseDecimalTuzis(value: unknown): string | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) &&
+      value >= 0 &&
+      value <= MAX_WHOLE_DECIMAL_TUZIS
+      ? String(value)
+      : null;
+  }
+  return typeof value === "string" && DECIMAL_TUZIS.test(value) ? value : null;
+}
+
+/**
+ * Display an exact decimal 2Z amount ("0.750") without passing it through a
+ * float: the whole part is grouped like `formatTuzis`, the milli-2Z fraction
+ * is kept digit for digit (trailing zeros trimmed), both in `locale`'s own
+ * digits and separators. `null` on a malformed amount.
+ */
+export function formatDecimalTuzis(
+  value: string,
+  locale?: string,
+): string | null {
+  const match = DECIMAL_TUZIS.exec(value);
+  if (!match) return null;
+  const whole = BigInt(match[1]).toLocaleString(locale);
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  if (!fraction) return `${whole} 2Z`;
+  const digit = new Intl.NumberFormat(locale, { useGrouping: false });
+  const separator =
+    new Intl.NumberFormat(locale)
+      .formatToParts(1.5)
+      .find((part) => part.type === "decimal")?.value ?? ".";
+  const localized = [...fraction]
+    .map((character) => digit.format(Number(character)))
+    .join("");
+  return `${whole}${separator}${localized} 2Z`;
+}
+
 /** USD display for a 2Z purchase price. Do not use for balances or spends. */
 export function formatUsd(usd: number): string {
   return usd.toLocaleString(undefined, {
