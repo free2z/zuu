@@ -153,6 +153,55 @@ def _social_mfa(creator, otp_token):
     return None, gate.second_factor
 
 
+def _initiator_binding(request) -> dict:
+    """Who started (or is completing) this OAuth transaction (#380).
+
+    ``actor`` is the authenticated account (``""`` when anonymous),
+    ``actor_epoch`` that account's ownership epoch, and ``actor_session`` a
+    one-way digest of the exact credential that authenticated the request:
+    the Knox token's stored digest, or the Django session key. Recorded at
+    ``start`` for every flow and required to be identical at completion, so
+    a transaction started by account A -- or anonymously -- can never be
+    completed into account B, after a logout/re-login, after an account
+    switch, or across an ownership-epoch rotation.
+    """
+    user = request.user
+    if not user.is_authenticated:
+        return {"actor": "", "actor_epoch": None, "actor_session": ""}
+    credential = ""
+    token_digest = getattr(request.auth, "digest", None)
+    if isinstance(token_digest, str) and token_digest:
+        credential = f"knox:{token_digest}"
+    else:
+        session = getattr(request, "session", None)
+        session_key = getattr(session, "session_key", None)
+        if session_key:
+            credential = f"session:{session_key}"
+    return {
+        "actor": str(user.pk),
+        "actor_epoch": user.kt_account_epoch,
+        "actor_session": _code_digest(credential) if credential else "",
+    }
+
+
+def _initiator_matches(stored: dict, request) -> bool:
+    """Is this completion made by exactly the principal that started it?
+
+    Fails closed on a missing binding: state written without one (none is,
+    after #380) cannot be completed in either mode.
+    """
+    if not all(key in stored for key in ("actor", "actor_epoch", "actor_session")):
+        return False
+    current = _initiator_binding(request)
+    return (
+        stored.get("actor") == current["actor"]
+        and stored.get("actor_epoch") == current["actor_epoch"]
+        and secrets.compare_digest(
+            str(stored.get("actor_session") or ""), current["actor_session"],
+        )
+    )
+
+
 def _allowed_origins() -> set:
     origins = set(getattr(settings, "SOCIAL_REDIRECT_URI_ALLOWLIST", []) or [])
     origins.update(getattr(settings, "CORS_ORIGIN_WHITELIST", []) or [])
@@ -457,6 +506,7 @@ class SocialStartView(APIView):
             completion_state = generate_state()
             store_state(authorization_state, {
                 "flow": "mobile_authorize",
+                **_initiator_binding(request),
                 "completion_state": completion_state,
                 "challenge": challenge,
                 "app_redirect_uri": redirect_uri,
@@ -479,8 +529,7 @@ class SocialStartView(APIView):
         store_state(state, {
             "flow": "direct",
             "browser_binding": _code_digest(browser_binding),
-            "actor": str(request.user.pk) if request.user.is_authenticated else "",
-            "actor_epoch": request.user.kt_account_epoch if request.user.is_authenticated else None,
+            **_initiator_binding(request),
             "verifier": verifier,
             "redirect_uri": redirect_uri,
             "provider": provider,
@@ -607,6 +656,11 @@ class ZuuliMobileOAuthRelayView(APIView):
             )
         store_state(completion_state, {
             "flow": "mobile_received",
+            # The relay is an anonymous provider callback; it forwards the
+            # initiator recorded at start rather than its own (#380).
+            "actor": stored.get("actor"),
+            "actor_epoch": stored.get("actor_epoch"),
+            "actor_session": stored.get("actor_session"),
             "provider": provider,
             "app_redirect_uri": app_redirect_uri,
             "provider_redirect_uri": stored["provider_redirect_uri"],
@@ -770,17 +824,29 @@ class SocialLoginView(APIView):
             check.process_request(request)
             if check.process_view(request, None, (), {}):
                 return Response({"detail": "CSRF verification failed."}, status=403)
-            actor = str(request.user.pk) if request.user.is_authenticated else ""
-            actor_epoch = request.user.kt_account_epoch if request.user.is_authenticated else None
-            if (
-                not secrets.compare_digest(
-                    stored.get("browser_binding", ""),
-                    _code_digest(request.COOKIES.get("__Host-apple-oauth", "")),
-                )
-                or stored.get("actor") != actor
-                or stored.get("actor_epoch") != actor_epoch
+            if not secrets.compare_digest(
+                stored.get("browser_binding", ""),
+                _code_digest(request.COOKIES.get("__Host-apple-oauth", "")),
             ):
                 return Response({"detail": "The sign-in session changed. Start again."}, status=400)
+
+        # #380: every provider and every flow (direct web/desktop and mobile)
+        # completes only under exactly the principal that started it -- same
+        # account (or anonymous), same ownership epoch, same Knox token or
+        # session. Checked before the provider code exchange and before any
+        # identity, session or token write. Direct state was already popped
+        # above, so a refused completion also burns it (fail closed); mobile
+        # state is not burned here, like the verifier checks below, so a
+        # competing handler cannot consume the legitimate app's transaction.
+        if not _initiator_matches(stored, request):
+            logger.warning(
+                "social login rejected provider=%s reason=initiator_mismatch",
+                provider,
+            )
+            return Response(
+                {"detail": "The sign-in session changed. Start again."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # Defense in depth: re-validate the redirect_uri allowlist.
         if not is_allowed_redirect_uri(redirect_uri, provider):

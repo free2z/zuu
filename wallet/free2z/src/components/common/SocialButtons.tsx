@@ -91,6 +91,7 @@ export function SocialButtons({
   } = useSocialProviders();
   const navigate = useNavigate();
   const setUser = useSession((s) => s.setUser);
+  const refreshSession = useSession((s) => s.refresh);
   const [pending, setPending] = useState<SocialProvider | null>(null);
   const attempt = useAttemptLease();
 
@@ -160,6 +161,11 @@ export function SocialButtons({
     } catch (e) {
       if (!isCurrent()) return;
       if (!associate) clearPendingSocialLoginDestination();
+      // A failed link is not proof that nothing changed: the backend may have
+      // committed before the follow-up account read failed, or another device
+      // may have linked meanwhile. Re-read the authoritative account so the
+      // profile never keeps offering a link the backend already holds (#256).
+      if (associate) void refreshSession();
       toast.error(associate ? "Couldn't link that account" : "Couldn't log in", {
         description: e instanceof Error ? e.message : "Please try again.",
       });

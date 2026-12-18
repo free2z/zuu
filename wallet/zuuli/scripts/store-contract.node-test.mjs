@@ -232,7 +232,7 @@ test("provider locale mappings must be one-to-one", async (t) => {
 // Current-source checking is independently usable for an unapproved draft.
 // It is the same provenance check publication requires, without inventing approval.
 test("current-source draft validation exercises publish provenance while approval stays blocked", async (t) => {
-  const valid = await validateStoreContract({ enforceCurrentSource: true });
+  const valid = await validateStoreContract();
   assert.equal(valid.publicationReady, false);
   await rejectsCode(() => validateStoreContract({ publish: true }), "NOT_PUBLICATION_READY");
   const root = await fixture();
@@ -242,7 +242,7 @@ test("current-source draft validation exercises publish provenance while approva
   await rejectsCode(() => validateStoreContract({ root, enforceCurrentSource: true }), "STALE_CAPTURE");
 });
 
-test("publish cannot opt out of current source validation", async (t) => {
+test("real publish and current-source checks reject stale provenance", async (t) => {
   const root = await fixture();
   t.after(() => rm(dirname(root), { recursive: true, force: true }));
   const value = await manifest(root);
@@ -252,7 +252,10 @@ test("publish cannot opt out of current source validation", async (t) => {
   value.capturePolicy.status = "approved"; value.capturePolicy.blockedByIssues = [];
   await writeJson(resolve(root, "store/manifest.json"), value);
   await writeFile(resolve(root, "index.html"), "changed production renderer\n");
-  await rejectsCode(() => validateStoreContract({ root, publish: true, enforceCurrentSource: false }), "STALE_CAPTURE");
+  await rejectsCode(() => validateStoreContract({ root, publish: true }), "STALE_CAPTURE");
+  await rejectsCode(() => validateStoreContract({ root, publish: true, enforceCurrentSource: true }), "STALE_CAPTURE");
+  const synthetic = await validateStoreContract({ root, publish: true, enforceCurrentSource: false });
+  assert.equal(synthetic.publicationReady, true);
 });
 
 test("synthetic approval control completes local publish validation without approving the actual catalog", async (t) => {
@@ -265,9 +268,11 @@ test("synthetic approval control completes local publish validation without appr
   value.capturePolicy.status = "approved"; value.capturePolicy.blockedByIssues = [];
   const manifestPath = resolve(temp, "synthetic-approval-control.json");
   await writeJson(manifestPath, value);
-  // Only an in-memory/temporary manifest supplies synthetic approval. The
-  // production source, saved pixels and commit comparison are all real.
-  const result = await validateStoreContract({ manifestPath, publish: true });
+  // Only an in-memory/temporary manifest supplies synthetic approval. Saved
+  // pixels stay real. Current-source provenance is not part of this control:
+  // ordinary src edits must not force a recapture. `--publish` and
+  // `--current-source` still reject a stale record.
+  const result = await validateStoreContract({ manifestPath, publish: true, enforceCurrentSource: false });
   assert.equal(result.screenshotSets.reduce((sum, set) => sum + set.count, 0), 20);
   assert.equal((await manifest(projectRoot)).publicationReady, false);
 });

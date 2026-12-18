@@ -1872,3 +1872,34 @@ def test_fence_covers_an_old_comment_whose_message_is_still_in_flight(
         published_at=timezone.now() - timedelta(days=20),
     )
     assert announcements.sweep()["retired_tweeter_fenced"] == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("disable_kind", [False, True])
+def test_final_transition_cannot_adopt_successor_attempt_lease(
+        live, fake_x, providers, creator_factory, monkeypatch, disable_kind):
+    _page(creator_factory(), is_published=True)
+    row = _rows().get()
+    newer = uuid.uuid4()
+    original_build_facts = announcements.build_facts
+    count = 0
+
+    def takeover_on_final_facts(ann):
+        nonlocal count
+        result = original_build_facts(ann)
+        count += 1
+        if count == 2:
+            Announcement.objects.filter(pk=ann.pk).update(
+                lease=newer, text="successor text", media_id="successor-media",
+            )
+            if disable_kind:
+                live.F2ZP2P_ZPAGE_FIRST_PUBLISHED_ENABLED = False
+        return result
+
+    monkeypatch.setattr(announcements, "build_facts", takeover_on_final_facts)
+    assert announcements.run_announcement(row.pk) == "noop"
+    row.refresh_from_db()
+    assert (row.status, row.lease, row.text, row.media_id) == (
+        Announcement.GENERATING, newer, "successor text", "successor-media",
+    )
+    assert fake_x.posts == []

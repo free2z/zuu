@@ -795,18 +795,22 @@ def _execute(ann, *, force_live):
     # review). Over the cap: try again later, the copy and media are kept.
     with transaction.atomic():
         current = Announcement.objects.select_for_update().get(pk=ann.pk)
+        # The row lock stabilizes current policy; it cannot grant this worker
+        # the lease acquired by a successor while generation was in flight.
+        if current.lease != ann.lease or current.status != Announcement.GENERATING:
+            return "noop"
         kind_disabled = not force_live and not _kind_enabled(current.kind)
         cap_wait = (False if force_live or kind_disabled else
                     _posting_cap_reached(current))
         if kind_disabled:
-            _owned(current, (Announcement.GENERATING,)).update(
+            _owned(ann, (Announcement.GENERATING,)).update(
                 status=Announcement.SUPPRESSED, reason="kind_disabled",
                 updated_at=timezone.now(),
             )
             ann.status = Announcement.SUPPRESSED
             return Announcement.SUPPRESSED
         moved = 0 if cap_wait else _owned(
-            current, (Announcement.GENERATING,),
+            ann, (Announcement.GENERATING,),
         ).update(
             status=Announcement.POSTING, posting_started_at=timezone.now(),
             updated_at=timezone.now(),
