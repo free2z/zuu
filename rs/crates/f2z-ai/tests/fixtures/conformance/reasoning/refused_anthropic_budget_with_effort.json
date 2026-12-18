@@ -1,0 +1,74 @@
+{
+  "name": "refused_anthropic_budget_with_effort",
+  "feature": "reasoning",
+  "source": "provider::check_reasoning (zuu#1151, ai-api-design §2.5/§3.5.4): refused before any hold, charge or provider request.",
+  "api_style": "anthropic_messages",
+  "provider": "anthropic",
+  "catalog_model": {
+    "capabilities": {
+      "reasoning": true,
+      "reasoning_effort": true,
+      "reasoning_budget": true
+    },
+    "controls": {
+      "effort_budgets": {
+        "low": 1024
+      }
+    }
+  },
+  "request": {
+    "model": "m-anthropic",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Half of a pie?"
+          }
+        ]
+      }
+    ],
+    "max_output_tokens": 4096,
+    "reasoning": {
+      "effort": "low",
+      "budget_tokens": 2048
+    }
+  },
+  "expect": {
+    "refusal": {
+      "status": 400,
+      "code": "invalid_request",
+      "details": {
+        "field": "reasoning.budget_tokens",
+        "reason": "reasoning_unsupported",
+        "conflict": "reasoning.effort"
+      }
+    },
+    "encodings": {
+      "chat_completions": {
+        "refusal": {
+          "status": 400,
+          "code": "invalid_request",
+          "details": {
+            "reason": "reasoning_unsupported",
+            "field": "/f2z/reasoning/budget_tokens"
+          },
+          "body": {
+            "error": {
+              "code": "invalid_request",
+              "details": {
+                "conflict": "reasoning.effort",
+                "field": "/f2z/reasoning/budget_tokens",
+                "reason": "reasoning_unsupported"
+              },
+              "message": "send reasoning.budget_tokens or an effort, not both",
+              "param": "/f2z/reasoning/budget_tokens",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

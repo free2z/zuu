@@ -12,16 +12,24 @@
 // the whole flow is absent rather than stubbed behind a button that would throw
 // — the same call #912 made for Login with Zcash. What remains is genuinely
 // HTTP: the *already linked* Zcash identity is read off the session user
-// (`zcash_identity`, returned by the account endpoint), and social linking is
-// an OAuth round trip with no key involved.
+// (`zcash_identity_linked`, returned by the account endpoint), and social
+// linking is an OAuth round trip with no key involved.
+//
+// Link state is account state, not UI state (#256). The card renders only what
+// GET /api/auth/user/ said, and re-reads it whenever it mounts, so a link made
+// on another device (or a link whose completion was interrupted) shows here
+// without a restart; when the response omits the fields, it says so and offers
+// a re-check rather than guessing "Not linked".
 //
 // Linking a NEW Zcash key from this surface is a cross-surface grant of the
 // `sign-challenge` family, which #904 deliberately does not wire first and
 // which ships no transport before #461.
 
-import { Github, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Github, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card } from "@/components/ui/card";
 import { SocialButtons } from "@/components/common/SocialButtons";
@@ -31,6 +39,7 @@ import {
   type AuthUser,
   type SocialProvider,
 } from "@/lib/api/types";
+import { useSession } from "@/store/session";
 import type { ReactNode } from "react";
 
 interface IdentityRowProps {
@@ -88,7 +97,35 @@ function ZcashLinkPending() {
   );
 }
 
+/** Re-read the authoritative account on mount; expose a manual re-check. */
+function useAuthoritativeAccount() {
+  const refresh = useSession((s) => s.refresh);
+  const [checking, setChecking] = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    void refresh();
+    return () => {
+      mounted.current = false;
+    };
+  }, [refresh]);
+
+  async function recheck() {
+    if (checking) return;
+    setChecking(true);
+    try {
+      await refresh();
+    } finally {
+      if (mounted.current) setChecking(false);
+    }
+  }
+
+  return { checking, recheck };
+}
+
 export function LinkedAccounts({ user }: { user: AuthUser }) {
+  const { checking, recheck } = useAuthoritativeAccount();
   const zcashLinked = user.zcash_identity_linked === true;
   const identityStateKnown =
     typeof user.zcash_identity_linked === "boolean" &&
@@ -171,9 +208,28 @@ export function LinkedAccounts({ user }: { user: AuthUser }) {
             }
           />
         ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            Unable to verify linked accounts. Refresh your profile to try again.
-          </p>
+          <div
+            role="status"
+            className="flex flex-col items-start gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
+          >
+            <span>Unable to verify linked accounts.</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-tap"
+              disabled={checking}
+              onClick={() => void recheck()}
+              data-linked-identities-recheck
+            >
+              {checking ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <RefreshCw className="h-4 w-4" aria-hidden />
+              )}
+              {checking ? "Checking" : "Check again"}
+            </Button>
+          </div>
         )}
       </div>
     </Card>

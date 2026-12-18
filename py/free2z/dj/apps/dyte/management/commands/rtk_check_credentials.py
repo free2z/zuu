@@ -1,18 +1,18 @@
 """Verify the RealtimeKit control-plane credential with one read-only call.
 
-    python manage.py rtk_check_credentials            # the configured mode
-    python manage.py rtk_check_credentials --mode v4  # probe v4 explicitly
+    python manage.py rtk_check_credentials
 
 Performs exactly one ``GET meetings?page_no=1&per_page=1`` (list meetings) --
 no meeting, participant, recording or preset is created or changed -- and
-prints one JSON line with the mode used and the provider's HTTP status. It
+prints one JSON line with the auth mode (always ``v4``) and the provider's
+HTTP status. It
 prints no credential, header, URL or provider body. Exit status 0 when the
 provider accepted the credential, 1 otherwise, so a detached Kubernetes Job
 reports the verdict in its own completion state.
 
-``--mode`` lets an operator prove a newly added v4 token while the running
-pods are still on v2 (``RTK_API_MODE=auto`` with the v4 keys absent), or
-prove the legacy key still works after v4 keys were added.
+The legacy v2 Basic mode was retired (zuu#1275). ``--mode`` still accepts
+``auto`` and ``v4`` so existing runbooks and Jobs keep working; both probe the
+v4 credential.
 """
 import json
 import sys
@@ -34,11 +34,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             '--mode', choices=CONFIGURED_MODES, default=None,
-            help="Credential mode to probe (default: RTK_API_MODE).",
+            help="Accepted for compatibility; v4 is the only mode.",
         )
 
     def handle(self, *args, mode=None, **options):
-        client = DyteClient(mode=mode)
+        client = DyteClient()
         report = {
             'event': 'rtk_credentials_check',
             **mode_report(),
@@ -46,8 +46,6 @@ class Command(BaseCommand):
             'auth_mode': client.auth_mode,
             'operation': 'list_meetings',
         }
-        report['keys_present'] = report[
-            f'{client.auth_mode}_keys_present']
         try:
             response = client.list_meetings(per_page=1)
         except ProviderError as exc:

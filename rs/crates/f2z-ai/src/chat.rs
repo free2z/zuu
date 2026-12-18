@@ -927,7 +927,9 @@ fn decode(bytes: &[u8], text_limit: usize) -> Result<ChatRequest, ApiFailure> {
             {
                 return Err(refusal);
             }
-            if let Some(refusal) = reasoning_effort_refusal(bytes) {
+            if let Some(refusal) =
+                reasoning_effort_refusal(bytes).or_else(|| reasoning_refusal(bytes))
+            {
                 return Err(refusal);
             }
             let reason = match error.classify() {
@@ -1051,6 +1053,68 @@ fn reasoning_effort_refusal(bytes: &[u8]) -> Option<ApiFailure> {
         "unsupported",
         "reasoning_effort must be \"minimal\", \"low\", \"medium\" or \"high\"",
     ))
+}
+
+/// As [`reasoning_effort_refusal`], for the `reasoning` object (zuu#1151):
+/// a `null`, a non-object, an unknown member or a member of the wrong shape
+/// is named by field. Error path only; never quotes the request.
+fn reasoning_refusal(bytes: &[u8]) -> Option<ApiFailure> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let reasoning = value.get("reasoning")?;
+    let Some(object) = reasoning.as_object() else {
+        return Some(invalid(
+            "reasoning",
+            if reasoning.is_null() {
+                "null"
+            } else {
+                "unsupported"
+            },
+            "reasoning must be an object; omit it for the provider's default",
+        ));
+    };
+    for (key, member) in object {
+        let (field, message) = match key.as_str() {
+            "effort" => (
+                "reasoning.effort",
+                "reasoning.effort must be \"minimal\", \"low\", \"medium\" or \"high\"",
+            ),
+            "budget_tokens" => (
+                "reasoning.budget_tokens",
+                "reasoning.budget_tokens must be a positive integer",
+            ),
+            "summary" => (
+                "reasoning.summary",
+                "reasoning.summary must be \"auto\" or \"none\"",
+            ),
+            _ => {
+                return Some(invalid(
+                    "reasoning",
+                    "unknown_member",
+                    "reasoning takes effort, budget_tokens and summary only",
+                ));
+            }
+        };
+        let fits = match key.as_str() {
+            "effort" => {
+                serde_json::from_value::<f2z_ai_proto::chat::ReasoningEffort>(member.clone())
+                    .is_ok()
+            }
+            "budget_tokens" => member.as_u64().is_some(),
+            _ => serde_json::from_value::<f2z_ai_proto::ReasoningSummary>(member.clone()).is_ok(),
+        };
+        if !fits {
+            return Some(invalid(
+                field,
+                if member.is_null() {
+                    "null"
+                } else {
+                    "unsupported"
+                },
+                message,
+            ));
+        }
+    }
+    None
 }
 
 fn image_count(request: &ChatRequest) -> usize {
@@ -1183,6 +1247,19 @@ pub fn validate(request: &ChatRequest) -> Result<(), ApiFailure> {
             }
             _ => {}
         }
+        // A reasoning part is the model's own earlier output (zuu#1151).
+        if message.role != Role::Assistant
+            && let Some(part_index) = message
+                .content
+                .iter()
+                .position(|part| matches!(part, ContentPart::Reasoning { .. }))
+        {
+            return Err(invalid(
+                &format!("messages[{index}].content[{part_index}]"),
+                "reasoning_not_supported_for_role",
+                "a reasoning part is only valid on an assistant message",
+            ));
+        }
         if !message.tool_calls.is_empty() && message.role != Role::Assistant {
             return Err(invalid(
                 &at("tool_calls"),
@@ -1221,6 +1298,32 @@ pub fn validate(request: &ChatRequest) -> Result<(), ApiFailure> {
     request
         .check_tools()
         .map_err(|e| invalid(&e.field, e.reason, e.message))?;
+    if let Some(reasoning) = &request.reasoning {
+        if reasoning.is_empty() {
+            return Err(invalid(
+                "reasoning",
+                "empty",
+                "reasoning must set effort, budget_tokens or summary; omit it otherwise",
+            ));
+        }
+        if reasoning.budget_tokens == Some(0) {
+            return Err(invalid(
+                "reasoning.budget_tokens",
+                "out_of_range",
+                "reasoning.budget_tokens must be at least 1",
+            ));
+        }
+        // design §2.5: one control under two names; never reconciled.
+        if let (Some(nested), Some(flat)) = (reasoning.effort, request.reasoning_effort)
+            && nested != flat
+        {
+            return Err(invalid(
+                "reasoning.effort",
+                "conflict",
+                "reasoning.effort and reasoning_effort differ; send one",
+            ));
+        }
+    }
     if request.max_output_tokens == Some(0) {
         return Err(invalid(
             "max_output_tokens",

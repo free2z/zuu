@@ -424,6 +424,16 @@ fn prompt_tokens(encoding: Encoding, request: &ChatRequest, model: &CatalogModel
             }
         }
         n = n.saturating_add(count(&text));
+        // Reasoning history (zuu#1151, design §3.5.4) enters the reservation
+        // by its serialized size, provider state included, like a tool
+        // definition — whether or not the adapter forwards it.
+        for part in &message.content {
+            if let ContentPart::Reasoning { .. } = part {
+                n = n.saturating_add(
+                    serde_json::to_string(part).map_or(u64::MAX, |json| count(&json)),
+                );
+            }
+        }
         let parallel = message.tool_calls.len() > 1;
         for call in &message.tool_calls {
             n = n

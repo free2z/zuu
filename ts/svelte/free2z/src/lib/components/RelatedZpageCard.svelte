@@ -35,9 +35,9 @@
   }
 
   $: href = articleHref();
-  $: imageUrl = buildAssetUrl(
-    story?.featured_image?.thumbnail || story?.featured_image?.url,
-  );
+  // Server-chosen preview (#51); `featured_image` for an older backend.
+  $: cardImage = story?.preview_image ?? story?.featured_image;
+  $: imageUrl = buildAssetUrl(cardImage?.thumbnail || cardImage?.url);
   $: avatarUrl = buildAssetUrl(
     story?.creator?.avatar_image?.thumbnail ||
       story?.creator?.avatar_image?.url,
@@ -55,7 +55,7 @@
     {#if imageUrl}
       <FeaturedImageFrame
         src={imageUrl}
-        alt={story?.featured_image?.title || story?.title || ""}
+        alt={cardImage?.title || story?.title || ""}
         loading="lazy"
         class="h-full w-full"
       />
