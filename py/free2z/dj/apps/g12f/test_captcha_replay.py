@@ -44,6 +44,7 @@ from dj.apps.g12f.captcha import (
     verify_captcha_response,
 )
 from dj.apps.otp.models import OTPSecret
+from dj.apps.otp.test_clock import pin_pyotp_212_clock
 
 SITEVERIFY = "https://www.google.com/recaptcha/api/siteverify"
 
@@ -165,6 +166,7 @@ def _freeze_totp_clock(monkeypatch):
     monkeypatch.setattr(
         pyotp.totp, "datetime", SimpleNamespace(datetime=FrozenDateTime)
     )
+    pin_pyotp_212_clock(monkeypatch, FrozenDateTime, frozen_timestamp)
 
     import dj.apps.otp.utils as otp_utils
 

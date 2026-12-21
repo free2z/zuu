@@ -20,6 +20,7 @@ import pyotp.totp
 import pytest
 
 from dj.apps.otp.models import OTPSecret
+from dj.apps.otp.test_clock import pin_pyotp_212_clock
 
 CHANGE_URL = "/api/auth/password/change/"
 NEW_PASSWORD = "an-entirely-new-passphrase-9271"
@@ -47,6 +48,7 @@ def _freeze_totp_clock(monkeypatch, frozen_now):
     monkeypatch.setattr(
         pyotp.totp, "datetime", SimpleNamespace(datetime=FrozenDateTime)
     )
+    pin_pyotp_212_clock(monkeypatch, FrozenDateTime, frozen_timestamp)
 
     import dj.apps.otp.utils as otp_utils
 

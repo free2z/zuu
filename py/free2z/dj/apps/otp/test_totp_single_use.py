@@ -26,6 +26,7 @@ import pytest
 from django.core.cache import cache
 
 from dj.apps.otp.models import OTPSecret
+from dj.apps.otp.test_clock import pin_pyotp_212_clock
 
 
 _TEST_TOTP_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
@@ -104,6 +105,8 @@ def _freeze_time(monkeypatch, clock=None):
     monkeypatch.setattr(
         pyotp.totp, "datetime", SimpleNamespace(datetime=FrozenDateTime)
     )
+    # pyotp_ts moves independently of utils.timezone.now().
+    pin_pyotp_212_clock(monkeypatch, FrozenDateTime, lambda: clock.pyotp_ts)
 
     class FrozenTimezone:
         @staticmethod
