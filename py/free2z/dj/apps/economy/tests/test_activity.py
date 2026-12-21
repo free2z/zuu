@@ -249,7 +249,11 @@ def test_cursor_is_actor_bound_and_tamper_evident():
     from datetime import datetime, timezone
     token = activity.encode_cursor(7, datetime(2026, 1, 2, tzinfo=timezone.utc), 42)
     assert activity.decode_cursor(token, 7) == (datetime(2026, 1, 2, tzinfo=timezone.utc), 42)
-    assert '42' not in token
+    # Fernet ciphertext is urlsafe base64, so digits can appear by chance.
+    # Quotes and colons are outside that alphabet: plaintext JSON still fails.
+    assert '"i":42' not in token
+    assert 'T00:00:00' not in token
+    assert '"' not in token and ':' not in token
     for actor, value in ((8, token), (7, token[:-2] + 'AA'), (7, 'x')):
         with pytest.raises(activity.InvalidActivityCursor):
             activity.decode_cursor(value, actor)
