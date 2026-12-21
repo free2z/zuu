@@ -12,6 +12,7 @@ from dj_rest_auth.app_settings import api_settings as rest_auth_settings
 from dj_rest_auth.views import LoginView, PasswordChangeView
 
 from dj.apps.otp.models import OTPSecret
+from dj.apps.otp.test_clock import pin_pyotp_212_clock
 from dj.apps.g12f.serializers.creator import (
     CreatorLoginSerializer,
     CreatorPasswordChangeSerializer,
@@ -203,6 +204,7 @@ def test_login_accepts_valid_totp_with_otp_token_and_captcha(
         "datetime",
         SimpleNamespace(datetime=FrozenDateTime),
     )
+    pin_pyotp_212_clock(monkeypatch, FrozenDateTime, frozen_timestamp)
 
     import dj.apps.otp.utils as otp_utils
 
@@ -289,6 +291,7 @@ def _freeze_totp_clock(monkeypatch, frozen_now):
         "datetime",
         SimpleNamespace(datetime=FrozenDateTime),
     )
+    pin_pyotp_212_clock(monkeypatch, FrozenDateTime, frozen_timestamp)
 
     import dj.apps.otp.utils as otp_utils
 

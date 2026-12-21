@@ -144,7 +144,7 @@ psycopg2==2.9.13
 psycopg==3.3.9
 pydantic==2.14.4
 PyJWT==2.15.1
-pyotp==2.10.0
+pyotp==2.12.5
 pyyaml==6.0.3
 # **A native image decoder fed attacker-supplied bytes** -- the same category
 # as `av` above, and the same rule applies: bumping this pin is a security
