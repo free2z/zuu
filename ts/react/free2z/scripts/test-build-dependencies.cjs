@@ -181,3 +181,36 @@ test('patched CSS selector parser preserves SVG optimization and escaped selecto
   assert.match(result.data, /style="fill:red"/);
   assert.doesNotMatch(result.data, /<style/);
 });
+
+test('patched domutils keeps the build-time selector consumers working', () => {
+  const { createRequire } = require('node:module');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><style>.keep{fill:red}</style><path class="keep" d="M0 0h10v10z"/></svg>';
+  const cssnanoSvgo = createRequire(require.resolve('postcss-svgo'))('svgo');
+  assert.match(cssnanoSvgo.optimize(svg).data, /style="fill:red"/);
+  // html-webpack-plugin reports build errors through pretty-error and renderkid,
+  // which match their style rules with css-select's default adapter. domutils 4
+  // no longer re-exports domhandler's type guards, so renderkid carries css-select 7.
+  const PrettyError = createRequire(require.resolve('html-webpack-plugin'))('pretty-error');
+  const rendered = new PrettyError().withoutColors().render(new Error('synthetic build failure'));
+  assert.match(rendered, /^ {2}Error: synthetic build failure$/m);
+  assert.match(rendered, /^ {2}- \S/m);
+  const { parseDocument, parseFeed, DomUtils } = require('htmlparser2');
+  const document = parseDocument('<main><p class="keep">selected</p><p>other</p></main>');
+  assert.equal(DomUtils.textContent(document), 'selectedother');
+  assert.equal(DomUtils.getOuterHTML(document), '<main><p class="keep">selected</p><p>other</p></main>');
+  assert.equal(parseFeed('<rss><channel><title>feed</title><item><title>entry</title></item></channel></rss>').items[0].title, 'entry');
+});
+
+test('patched parse5 keeps the MathJax server DOM parsing and rendering', async () => {
+  const { createRequire } = require('node:module');
+  const { JSDOM } = createRequire(require.resolve('rehype-mathjax'))('jsdom');
+  const dom = new JSDOM('<!doctype html><table><tr><td>a<p>b</table><svg><path d="M0 0"/></svg>');
+  assert.equal(dom.window.document.body.innerHTML, '<table><tbody><tr><td>a<p>b</p></td></tr></tbody></table><svg><path d="M0 0"></path></svg>');
+  assert.equal(JSDOM.fragment('<li>1<li>2').childNodes.length, 2);
+  const { unified } = await import('unified');
+  const { default: rehypeMathjax } = await import('rehype-mathjax');
+  const tree = { type: 'root', children: [{ type: 'element', tagName: 'code', properties: { className: ['language-math', 'math-inline'] }, children: [{ type: 'text', value: 'x^2' }] }] };
+  const rendered = await unified().use(rehypeMathjax).run(tree);
+  assert.equal(rendered.children[0].tagName, 'mjx-container');
+  assert.equal(rendered.children[0].children[0].tagName, 'svg');
+});
