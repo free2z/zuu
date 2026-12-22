@@ -92,6 +92,16 @@
       "follow_up": "Remove this entry when docs/about-free2z resolves domutils >= 4.1.0 everywhere: when Docusaurus moves to a cheerio release that accepts domutils 4, or when cheerio-select and renderkid stop requiring the 3.x and 2.x lines. Re-check by expiry. This exception is void if the blog plugin is enabled, or if any code in docs/about-free2z passes request, user or network data to cheerio, htmlparser2 or domutils.",
       "reviewed_on": "2026-12-22",
       "expires": "2027-01-22"
+    },
+    {
+      "ecosystem": "pip",
+      "package": "pillow",
+      "advisory": "GHSA-rr9w-vmjp-9cg9",
+      "rationale": "No fixed release exists. GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940, medium) affects Pillow <= 13.0.0 with first_patched_version: null, and 13.0.0 is the newest Pillow on PyPI, so there is nothing to bump to. Pillow is a direct pin (Pillow==13.0.0 in py/free2z/requirements/main.in) and no other package in main.txt requires it; the test, tool and language-data locks do not contain it. Downgrading does not help because every earlier release is in the affected range.",
+      "reachability": "The flaw is in ImageMath: integer division or modulo of a mode-I image holding INT32_MIN by -1 raises a hardware exception. No module under py/free2z imports or calls PIL.ImageMath; the application imports only Image, UnidentifiedImageError and ExifTags from PIL, to open, verify, resize and re-encode uploads. Opening a crafted TIFF alone does not reach the faulting code; it needs an ImageMath divide or modulo over that image, which the application never performs.",
+      "follow_up": "Pin the first Pillow release that fixes GHSA-rr9w-vmjp-9cg9 and remove this exception. Re-check by expiry. This exception is void if application code imports PIL.ImageMath, or a dependency that evaluates ImageMath expressions over uploaded images is added.",
+      "reviewed_on": "2026-12-22",
+      "expires": "2027-01-22"
     }
   ]
 }
