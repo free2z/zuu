@@ -80,3 +80,14 @@ test('patched selector parser preserves document selection and selector escaping
   const nested = ':not('.repeat(7000) + 'a' + ')'.repeat(7000);
   assert.equal(stringify(parse(nested)), nested);
 });
+
+test('patched parse5 keeps the blog feed HTML parser and serializer working', () => {
+  const { load } = require('cheerio');
+  const document = load('<table><tr><td>cell<p>open</table><template><i>kept</i></template><svg viewBox="0 0 1 1"><path d="M0 0"/></svg><p>a &amp; b<br>c</p>');
+  assert.equal(
+    document('body').html(),
+    '<table><tbody><tr><td>cell<p>open</p></td></tr></tbody></table><template><i>kept</i></template><svg viewBox="0 0 1 1"><path d="M0 0"></path></svg><p>a &amp; b<br>c</p>',
+  );
+  assert.equal(document('td > p').text(), 'open');
+  assert.equal(load('<li>1<li>2', null, false).html(), '<li>1</li><li>2</li>');
+});
