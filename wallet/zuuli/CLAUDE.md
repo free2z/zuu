@@ -92,7 +92,7 @@ never merge two identity directories or add an insecure mobile import path.
 ## Stack
 
 - React 18 + TypeScript 5 + Vite 6
-- TailwindCSS 3 + shadcn/ui (Radix primitives + CVA), dark-first, violet primary
+- TailwindCSS 4 + shadcn/ui (Radix primitives + CVA), dark-first, violet primary
 - react-router 7 (routing), Zustand 5 (state)
 - @tauri-apps/api 2 (IPC), Tauri v2 backend
 - qrcode.react, sonner (toasts), lucide-react. **No Markdown, Mermaid,
@@ -123,7 +123,7 @@ result as proof of a product operation.
 ## Architecture / conventions
 
 - **The contract** lives in `src/lib/` and MUST stay stable — features depend on it:
-  - `src/lib/api/free2z.ts` — the typed free2z surface: `{ auth, ai, articles, live, tuzi, discover, estimateTuzis }`. Distilled from `tuzi/f2z.yaml` (the OpenAPI spec). Types in `src/lib/api/types.ts`; HTTP + Knox-token auth in `src/lib/api/http.ts`. **Only `auth` and `tuzi` have callers here** after #904 phase 4; the rest is unreferenced and is kept as the shared contract rather than pruned in the same change.
+  - `src/lib/api/free2z.ts` — the typed free2z surface: `{ auth, ai, articles, live, tuzi, discover, estimateTuzis }`. Distilled from `../../py/free2z/dj/free2z/openapi/f2z.yaml` (the OpenAPI spec). Types in `src/lib/api/types.ts`; HTTP + Knox-token auth in `src/lib/api/http.ts`. **Only `auth` and `tuzi` have callers here** after #904 phase 4; the rest is unreferenced and is kept as the shared contract rather than pruned in the same change.
   - `src/lib/wallet/bridge.ts` — the ONLY place that talks to the Zcash engine. Mirrors `tauri-plugin-zcash` commands 1:1. Never call `invoke()` from a component.
   - `src/lib/format.ts` — money/units. **1 Tuzi (2Z) = 1 US cent.** ZEC amounts are zatoshis. 2Z pricing is cost-plus, rounded up (`usdToTuzis`).
   - `src/store/session.ts` (auth + live 2Z balance), `src/store/wallet.ts` (wallet state).

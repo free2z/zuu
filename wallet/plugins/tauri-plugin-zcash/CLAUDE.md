@@ -71,12 +71,11 @@ Checklist:
 
 1. **Implement logic** in the appropriate `src/wallet/*.rs` module.
 2. **Add command handler** in `src/commands.rs` — annotate with `#[command]`, make it `pub(crate) async fn`, take `AppHandle<R>` and an args struct.
-3. **Register in `src/lib.rs`** — add `commands::your_command` to the `invoke_handler` list.
-4. **Register in `build.rs`** — add `"your_command"` to the `COMMANDS` array.
-5. **Add models** in `src/models.rs` — args struct (`Deserialize, camelCase`) and return struct (`Serialize, camelCase`).
-6. **Add TypeScript wrapper** in `wallet/zuuli/src/lib/tauri.ts` and matching interface in `wallet/zuuli/src/types/index.ts`.
+3. **Register in `command_registry.rs`** — add `your_command` to the `with_zcash_commands!` list. `src/lib.rs` (the `invoke_handler`) and `build.rs` (`COMMANDS`, which generates `permissions/`) both expand that one list; neither has a list of its own to edit.
+4. **Add models** in `src/models.rs` — args struct (`Deserialize, camelCase`) and return struct (`Serialize, camelCase`).
+5. **Add TypeScript wrapper** in each app that calls the command. ZUULI: a method on the `wallet` object in `wallet/zuuli/src/lib/wallet/bridge.ts` and the matching interface in `wallet/zuuli/src/lib/wallet/types.ts`. Zuuallet: an exported function in `wallet/zuuallet/src/lib/tauri.ts` and the matching interface in `wallet/zuuallet/src/types/index.ts`.
 
-All four registration points (commands.rs handler, lib.rs invoke_handler, build.rs COMMANDS, models.rs) must be in sync or the build fails.
+The registry entry and the `commands.rs` handler must agree or the build fails: `src/lib.rs` resolves every registry name to `commands::<name>`. `scripts/check-tauri-plugin-permissions.mjs` (repo root) also checks the registry against the committed `permissions/` output, `permissions/default.toml`, and the consuming apps' capability files.
 
 ## Sync driver (`src/wallet/sync.rs`)
 
