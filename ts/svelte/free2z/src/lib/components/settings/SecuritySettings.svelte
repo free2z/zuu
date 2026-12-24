@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { profilePath } from "$lib/profile-path";
   import { requestLogin } from "$lib/stores/auth-modal";
   import { currentUser } from "$lib/stores/auth";
   import { onMount } from "svelte";
@@ -175,9 +176,8 @@
         passwordError = "";
         if (creator?.username !== originalUsername) {
           currentPassword = newPassword = confirmPassword = otpToken = "";
-          window.location.assign(
-            `/${encodeURIComponent(creator?.username || "")}/dashboard/settings`,
-          );
+          const href = profilePath(creator?.username, "dashboard/settings");
+          if (href) window.location.assign(href);
         }
       },
     });

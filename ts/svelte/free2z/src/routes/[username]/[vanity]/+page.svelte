@@ -35,6 +35,7 @@
     resolveContentLanguageRange,
     resolveFallbackDisclosure,
   } from "$lib/zpage-language.js";
+  import { profilePath } from "$lib/profile-path";
   import { tagHref } from "$lib/tags.js";
   import { processMarkdown } from "$lib/utils/markdown";
   import { useFirstPartyCards } from "$lib/first-party-card-resolver";
@@ -711,6 +712,7 @@
   $: thumbnailUrl = buildThumbnailUrl(article);
   $: avatarUrl = buildAvatarUrl(article);
   $: authorName = buildAuthorName(article);
+  $: authorHref = profilePath(article?.creator?.username);
   $: createdDate = formatDate(article?.created_at);
   $: pageMeta = buildZPageMeta(article, {
     loading: switchingZPage,
@@ -990,8 +992,9 @@
             class="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
           >
             <div class="group flex items-center gap-3">
-              <a
-                href={"/" + (article?.creator?.username || "")}
+              <svelte:element
+                this={authorHref ? "a" : "div"}
+                href={authorHref || undefined}
                 rel="author"
                 title={`View ${authorName}'s profile`}
                 class="block h-10 w-10 shrink-0 overflow-hidden rounded-full border border-primary/20 bg-muted ring-2 ring-transparent ring-offset-2 ring-offset-background transition-all [text-shadow:none] group-has-[a:hover]:ring-primary/40"
@@ -1011,10 +1014,11 @@
                     {authorName.charAt(0).toUpperCase()}
                   </div>
                 {/if}
-              </a>
+              </svelte:element>
               <div class="flex flex-col">
-                <a
-                  href={"/" + (article?.creator?.username || "")}
+                <svelte:element
+                  this={authorHref ? "a" : "div"}
+                  href={authorHref || undefined}
                   rel="author"
                   title={`View ${authorName}'s profile`}
                   class="zhero__author-name w-fit text-sm font-semibold text-foreground transition-colors group-has-[a:hover]:text-primary"
@@ -1027,7 +1031,7 @@
                      a second name -- and an RTL name drags that neutral across
                      with it. The PR body has the measurement. -->
                   <bdi>{authorName}</bdi>
-                </a>
+                </svelte:element>
                 <span class="text-xs text-muted-foreground">
                   {createdDate}{#if readingTime}
                     · {readingTime} min read{/if}

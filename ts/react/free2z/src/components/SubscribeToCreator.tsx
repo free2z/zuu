@@ -23,6 +23,7 @@ import {
   subscribeRecoveryKeys,
   subscribeIdempotencyHeaders,
 } from "../subscribeIdempotency";
+import { memberPageTarget } from "./nullableUrlAttribute";
 
 type SubscribeToCreatorProps = {
   showPay: boolean;
@@ -384,9 +385,10 @@ export const CreatorSubscribeContent = (props: SubscribeToCreatorProps) => {
                           severity: "success",
                           duration: null,
                         });
-                        if (props.memberPage) {
+                        const memberPage = memberPageTarget(props.memberPage);
+                        if (memberPage) {
                           // redirect to a specific page after subscribing
-                          navigate(`${props.memberPage}`);
+                          navigate(memberPage);
                         }
                       })
                       .catch((err) => {
