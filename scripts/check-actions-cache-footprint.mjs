@@ -31,9 +31,10 @@
 // ## The protection rule
 //
 // A cache key whose family contains `rust_clippy`, `rust_app`,
-// `rust_native_clippy`, `rust_native_tests`, or `setup-java-Linux-x64-gradle`
-// backs a REQUIRED gate job (the last is the Gradle user home that the
-// required `SDK / mobile (android)` job restores). The
+// `rust_native_clippy`, `rust_native_tests`, `setup-java-Linux-x64-gradle`,
+// or `zuuli-kotlin-jars` backs a REQUIRED gate job (the Gradle name is the
+// user home that `SDK / mobile (android)` restores; the Kotlin name is the
+// compiler jars that `Rust / Android 32-bit` restores). The
 // single most-recently-accessed entry in each such family is never a deletion
 // candidate, full stop — even if every other entry in the repository has
 // already been deleted and the total is still over threshold. Deletion always
@@ -82,6 +83,10 @@ export const PROTECTED_SUBSTRINGS = [
   // throttles shared runner IPs with HTTP 429. The daily sweep used to evict
   // the ~0.9 GB pair within an hour of main saving it.
   "setup-java-Linux-x64-gradle",
+  // Kotlin compiler jars for the required `Rust / Android 32-bit` job.
+  // check-native-record.py fetches them from Maven Central; a 429 storm
+  // outlasts its retries. Main saves one entry keyed on jvm-artifacts.json.
+  "zuuli-kotlin-jars",
 ];
 
 /// A trailing run of one or more hyphen-joined pure-hex segments, 6-64 hex

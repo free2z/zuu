@@ -1331,8 +1331,25 @@ jobs:
           workspaces: wallet/plugins/tauri-plugin-zcash
           key: zuuli-plugin-android-armv7-ndk27.0.12077973-api29
 
+      - name: Restore pinned Kotlin compiler jars
+        # jvm-artifacts.json is the pin: the maven path includes the version,
+        # and each row has the sha256 the checker still verifies on a hit.
+        # PRs restore this entry; only main saves it, same as the clippy cache.
+        id: kotlin_jars
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kotlin-jvm-jars
+          key: zuuli-kotlin-jars-${{ hashFiles('wallet/plugins/tauri-plugin-notify/tests/jvm-artifacts.json') }}
+
       - name: Test production Kotlin notification record transitions (JVM only)
-        run: python3 wallet/plugins/tauri-plugin-notify/tests/check-native-record.py kotlin
+        run: python3 wallet/plugins/tauri-plugin-notify/tests/check-native-record.py kotlin --cache "${{ runner.temp }}/kotlin-jvm-jars"
+
+      - name: Save pinned Kotlin compiler jars
+        if: github.ref == 'refs/heads/main' && steps.kotlin_jars.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kotlin-jvm-jars
+          key: ${{ steps.kotlin_jars.outputs.cache-primary-key }}
 
       - name: Type-check the shared plugin on 32-bit Android
         run: |
