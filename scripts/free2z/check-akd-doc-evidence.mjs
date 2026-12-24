@@ -1316,12 +1316,24 @@ function isTransientResponse(response) {
     response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0";
 }
 
+// Six tries cover a short shared-runner 429/503 burst (~4s of linear backoff)
+// and then fail closed. A 429 is never accepted as the pinned value.
+const PINNED_FETCH_ATTEMPTS = 6;
+const PINNED_FETCH_BACKOFF_MS = 250;
+
+function pinnedFetchBackoff(attempts = PINNED_FETCH_ATTEMPTS) {
+  return Array.from(
+    { length: Math.max(0, attempts - 1) },
+    (_, index) => (index + 1) * PINNED_FETCH_BACKOFF_MS,
+  );
+}
+
 const delay = (milliseconds) => new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
 const timeoutSignal = (milliseconds) => AbortSignal.timeout(milliseconds);
 
 async function fetchPinnedValue(url, {
   accept,
-  attempts = 3,
+  attempts = PINNED_FETCH_ATTEMPTS,
   consume,
   fetchImpl = fetch,
   signalForTimeout = timeoutSignal,
@@ -1350,7 +1362,7 @@ async function fetchPinnedValue(url, {
         throw new EvidenceTransportError(url, lastFailure);
       }
     }
-    await sleep(attempt * 250);
+    await sleep(attempt * PINNED_FETCH_BACKOFF_MS);
   }
   throw new EvidenceTransportError(url, lastFailure ?? "request failed");
 }
@@ -1650,6 +1662,50 @@ async function live() {
   process.stdout.write("AKD documentation evidence verified\n");
 }
 
+async function selfTestRateLimitBurst(killed, inertSignal) {
+  const pin = Buffer.from("pinned-evidence");
+  let recoveredAttempts = 0;
+  const recoveredSleeps = [];
+  const recovered = await fetchPinnedBytes("https://example.invalid/429-then-pin", {
+    fetchImpl: async () => {
+      recoveredAttempts += 1;
+      return recoveredAttempts === 1
+        ? new Response("rate-limited-body", { status: 429 })
+        : new Response(pin, { status: 200 });
+    },
+    signalForTimeout: () => inertSignal,
+    sleep: async (milliseconds) => recoveredSleeps.push(milliseconds),
+  });
+  assert.deepEqual(recovered, pin, "HTTP 429 then 200 did not return the pin");
+  assert.notEqual(recovered.toString(), "rate-limited-body", "HTTP 429 body was treated as the pin");
+  assert.equal(recoveredAttempts, 2, "HTTP 429 then 200 did not retry once");
+  assert.deepEqual(recoveredSleeps, [PINNED_FETCH_BACKOFF_MS], "HTTP 429 then 200 used the wrong backoff");
+  killed.transportGuards += 1;
+
+  let exhaustedAttempts = 0;
+  const exhaustedSleeps = [];
+  await assert.rejects(
+    fetchPinnedBytes("https://example.invalid/429-exhausted", {
+      fetchImpl: async () => {
+        exhaustedAttempts += 1;
+        return new Response("rate-limited-body", { status: 429 });
+      },
+      signalForTimeout: () => inertSignal,
+      sleep: async (milliseconds) => exhaustedSleeps.push(milliseconds),
+    }),
+    (error) => {
+      assert(error instanceof EvidenceTransportError, "exhausted HTTP 429 lost its transport verdict");
+      assert.equal(error.name, "EvidenceTransportError", "exhausted HTTP 429 lost its error name");
+      assert.match(error.message, /pinned evidence unavailable .*HTTP 429/, "exhausted HTTP 429 lost its status");
+      assert.equal(/rate-limited-body/.test(error.message), false, "exhausted HTTP 429 treated its body as evidence");
+      return true;
+    },
+  );
+  assert.equal(exhaustedAttempts, PINNED_FETCH_ATTEMPTS, "HTTP 429 exhaustion did not stop at the attempt cap");
+  assert.deepEqual(exhaustedSleeps, pinnedFetchBackoff(), "HTTP 429 exhaustion used the wrong backoff");
+  killed.transportGuards += 1;
+}
+
 async function selfTest() {
   const benchmark = JSON.parse(await readFile(benchmarkPath, "utf8"));
   const audit = JSON.parse(await readFile(auditPath, "utf8"));
@@ -1806,9 +1862,11 @@ async function selfTest() {
     });
     assert.equal(value.toString(), "anchored", `HTTP ${status} did not recover`);
     assert.equal(attempts, 2, `HTTP ${status} did not traverse the real retry path`);
-    assert.deepEqual(sleeps, [250], `HTTP ${status} used the wrong retry delay`);
+    assert.deepEqual(sleeps, [PINNED_FETCH_BACKOFF_MS], `HTTP ${status} used the wrong retry delay`);
     killed.transportGuards += 1;
   }
+
+  await selfTestRateLimitBurst(killed, inertSignal);
 
   for (const { headers = {}, status } of [
     { status: 400 },
@@ -1884,20 +1942,20 @@ async function selfTest() {
       return true;
     },
   );
-  assert.equal(timeoutAttempts, 3, "timeout-exception retry guard survived");
-  assert.deepEqual(timeoutSleeps, [250, 500], "timeout-exception backoff guard survived");
-  assert.deepEqual(timeoutDurations, [30_000, 30_000, 30_000], "each timeout retry lost its full window");
+  assert.equal(timeoutAttempts, PINNED_FETCH_ATTEMPTS, "timeout-exception retry guard survived");
+  assert.deepEqual(timeoutSleeps, pinnedFetchBackoff(), "timeout-exception backoff guard survived");
+  assert.deepEqual(timeoutDurations, Array(PINNED_FETCH_ATTEMPTS).fill(30_000), "each timeout retry lost its full window");
   assert.deepEqual(observedTimeoutSignals, timeoutSignals, "timeout signals were not attached to their own attempts");
-  assert.equal(new Set(observedTimeoutSignals).size, 3, "timeout retries reused an aborted signal");
-  assert.deepEqual(timeoutRequests.map(({ url }) => url), Array(3).fill("https://api.github.com/example"), "timeout retries changed URL");
+  assert.equal(new Set(observedTimeoutSignals).size, PINNED_FETCH_ATTEMPTS, "timeout retries reused an aborted signal");
+  assert.deepEqual(timeoutRequests.map(({ url }) => url), Array(PINNED_FETCH_ATTEMPTS).fill("https://api.github.com/example"), "timeout retries changed URL");
   assert.deepEqual(
     timeoutRequests.map(({ options }) => options.headers.Authorization),
-    Array(3).fill("Bearer test-token"),
+    Array(PINNED_FETCH_ATTEMPTS).fill("Bearer test-token"),
     "timeout retries lost authenticated headers",
   );
   assert.deepEqual(
     timeoutRequests.map(({ options }) => options.headers.Accept),
-    Array(3).fill("application/vnd.github+json"),
+    Array(PINNED_FETCH_ATTEMPTS).fill("application/vnd.github+json"),
     "timeout retries lost JSON media headers",
   );
   killed.transportGuards += 1;
@@ -1918,7 +1976,7 @@ async function selfTest() {
       return true;
     },
   );
-  assert.equal(exhaustedAttempts, 3, "transient HTTP retry exhaustion guard survived");
+  assert.equal(exhaustedAttempts, PINNED_FETCH_ATTEMPTS, "transient HTTP retry exhaustion guard survived");
   killed.transportGuards += 1;
 
   for (const [kind, consumeMethod] of [
@@ -1946,8 +2004,8 @@ async function selfTest() {
       assert.match(error.message, /pinned evidence unavailable .*terminated response body/, `${kind} body transport lost its verdict`);
       return true;
     });
-    assert.equal(attempts, 3, `${kind} body transport was not retried`);
-    assert.deepEqual(sleeps, [250, 500], `${kind} body transport used the wrong backoff`);
+    assert.equal(attempts, PINNED_FETCH_ATTEMPTS, `${kind} body transport was not retried`);
+    assert.deepEqual(sleeps, pinnedFetchBackoff(), `${kind} body transport used the wrong backoff`);
     killed.transportGuards += 1;
   }
 
@@ -1968,8 +2026,8 @@ async function selfTest() {
       return true;
     },
   );
-  assert.equal(malformedJsonAttempts, 3, "malformed JSON body was not retried");
-  assert.deepEqual(malformedJsonSleeps, [250, 500], "malformed JSON body used the wrong backoff");
+  assert.equal(malformedJsonAttempts, PINNED_FETCH_ATTEMPTS, "malformed JSON body was not retried");
+  assert.deepEqual(malformedJsonSleeps, pinnedFetchBackoff(), "malformed JSON body used the wrong backoff");
   killed.transportGuards += 1;
 
   const expectedMetrics = metricValues(benchmark);
@@ -2608,7 +2666,11 @@ async function selfTest() {
 const argument = process.argv[2];
 if (argument === undefined) await live();
 else if (argument === "--self-test") await selfTest();
-else {
-  process.stderr.write("usage: check-akd-doc-evidence.mjs [--self-test]\n");
+else if (argument === "--retry-self-test") {
+  const killed = { transportGuards: 0 };
+  await selfTestRateLimitBurst(killed, AbortSignal.abort("self-test"));
+  process.stdout.write(`AKD evidence retry self-test passed: ${JSON.stringify(killed)}\n`);
+} else {
+  process.stderr.write("usage: check-akd-doc-evidence.mjs [--self-test|--retry-self-test]\n");
   process.exitCode = 2;
 }
