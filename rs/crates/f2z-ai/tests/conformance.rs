@@ -782,10 +782,9 @@ async fn sampling_logprobs_are_additive_and_requested_only() {
 }
 
 /// [`provider_request_mismatches`] for a request sent through
-/// `/v1/chat/completions`. The compat decoder still loses member order inside
-/// JSON Schemas (zuu#1793): until that is fixed, only that mismatch is
-/// tolerated here. The compat decoder also accepts `n: 1` (OpenAI's default)
-/// without forwarding it. Every other member and value must still match.
+/// `/v1/chat/completions`. Schema member order is compared (zuu#1793). The
+/// compat decoder accepts `n: 1` (OpenAI's default) without forwarding it.
+/// Every other member and value must still match.
 fn compat_provider_request_mismatches(fixture: &Fixture, sent: &J) -> Vec<String> {
     provider_request_mismatches(
         fixture.expect.provider_request.as_ref().unwrap(),
@@ -793,7 +792,6 @@ fn compat_provider_request_mismatches(fixture: &Fixture, sent: &J) -> Vec<String
         &fixture.api_style,
     )
     .into_iter()
-    .filter(|m| !m.ends_with("(same members, different order inside a schema)"))
     .filter(|m| m != "n: missing, expected 1")
     .collect()
 }
