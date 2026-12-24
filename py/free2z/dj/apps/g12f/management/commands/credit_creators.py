@@ -54,11 +54,11 @@ from zcashrpc.client import Client
 from dj.apps.g12f.models.creator import Creator
 from dj.apps.tuzis.zec import (
     CREDIT_BLOCKED_SIGNAL, CREDIT_UNBACKED_SIGNAL, AlreadyCredited,
-    InstantCreditRefused, RefundedZecNote, credit_zec_purchase,
-    credit_zec_purchase_instantly,
+    InstantCreditRefused, RefundedZecNote, UnreliableOutputIndex,
+    credit_zec_purchase, credit_zec_purchase_instantly,
     canonical_disposition_note, disposition_amount_from_tx,
     instant_credit_policy, note_output_index, note_pool, note_zatoshi,
-    notify_pending_note, record_zec_memo_observation,
+    notify_pending_note, output_index_is_reliable, record_zec_memo_observation,
     unresolved_unbacked_credits, watch_instant_credits,
     ZecMemoDispositionConflict, ZecMemoDispositionIdentityError,
 )
@@ -395,6 +395,7 @@ class Command(BaseCommand):
         unreadable_other = 0
         disposition_blocked = 0
         disposition_conflicts = 0
+        unreliable = 0
         total_zec = Decimal("0")
         total_tuzis = Decimal("0")
         # (txid, output_index) -> amount, for THIS scan only. Used to notice a
@@ -423,13 +424,20 @@ class Command(BaseCommand):
         # so nothing is lost by looking early.
         # ------------------------------------------------------------------
         settled, vanished, unverifiable = watch_instant_credits(
-            confirmed_keys={note_key(tx) for tx in confirmed},
-            pending_keys={note_key(tx) for tx in held},
+            confirmed_keys={
+                note_key(tx) for tx in confirmed if output_index_is_reliable(tx)},
+            pending_keys={
+                note_key(tx) for tx in held if output_index_is_reliable(tx)},
             # An adapter with no `pending_notes` cannot show us young notes,
             # so an empty `pending_keys` from it means "cannot see" and not
             # "none exist". Accusing a young note on that basis is what an
             # ordinary partial VM rollback would trigger.
             pending_visible=hasattr(z, "pending_notes"),
+            # A substituted index must not settle or vanish a receipt.
+            ambiguous_txids={
+                tx.get("txid") for tx in (*confirmed, *held)
+                if not output_index_is_reliable(tx)
+            },
         )
         for receipt in settled:
             print(f"instant credit {receipt} reached the confirmation floor; "
@@ -662,6 +670,11 @@ class Command(BaseCommand):
                 # Readable, and not a buy_2z. Somebody else's business.
                 continue
             ascii_memo, username = purchase
+            if not output_index_is_reliable(tx):
+                # Fallback index 0 is not this output. Issuing against it
+                # misses a refund recorded at the real index.
+                unreliable += 1
+                continue
             action = PURCHASE_ACTION
             memo = tx['memo']
 
@@ -742,9 +755,13 @@ class Command(BaseCommand):
                     memo_plain=ascii_memo,
                     action=action,
                     confirmations=tx.get("confirmations"),
+                    output_index_reliable=output_index_is_reliable(tx),
                 )
             except AlreadyCredited:
                 already += 1
+                continue
+            except UnreliableOutputIndex:
+                unreliable += 1
                 continue
             except RefundedZecNote as exc:
                 # Resolved by an operator: the ZEC went back to the payer.
@@ -849,6 +866,9 @@ class Command(BaseCommand):
             if parsed is None:
                 continue
             ascii_memo, username = parsed
+            if not output_index_is_reliable(tx):
+                unreliable += 1
+                continue
             txid = tx['txid']
             output_index = note_output_index(tx)
             pool = note_pool(tx)
@@ -903,7 +923,11 @@ class Command(BaseCommand):
                         memo_plain=ascii_memo,
                         action="buy_2z",
                         confirmations=confirmations,
+                        output_index_reliable=output_index_is_reliable(tx),
                     )
+                except UnreliableOutputIndex:
+                    unreliable += 1
+                    continue
                 except AlreadyCredited:
                     already += 1
                     continue
@@ -974,6 +998,17 @@ class Command(BaseCommand):
 
         print(f"Saw {scanned} notes for {total_zec} ZEC "
               f"({credited} credited, {already} already credited)")
+
+        if unreliable:
+            # Clearable: the line stops when the wallet reports the real
+            # index, or when that exact note already has a disposition.
+            # Restarting the cycle cannot make the fallback index exact.
+            print(BLOCKED.format(reason=(
+                f"{unreliable} note(s) have an unreliable output index and "
+                f"were not credited; blocked until the wallet reports each "
+                f"index exactly or an operator records a disposition for "
+                f"the exact note"
+            )))
 
         if failed:
             print(BLOCKED.format(
