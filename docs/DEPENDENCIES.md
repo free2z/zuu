@@ -39,10 +39,10 @@ Every row in §3 now names the file that verifies it and every number in it is a
 | | |
 |---|---|
 | **Kind** | Reviewed submodule source bridge |
-| **Points at** | `https://github.com/free2z/librustzcash`, branch `f2z/parameter-download-tls-nu8`, commit `bc3105033ed6e2edb905b02dc49b64efa3372cb5` |
+| **Points at** | `https://github.com/free2z/librustzcash`, branch `f2z/parameter-download-tls-nu8`, commit `b34d9fc589d84800936abff665044c73304f120f` |
 | **Upstream** | `zcash/librustzcash`, `main` |
 | **Base** | Upstream `main` at `50a7db4472` (2026-12-14), the same revision `rs/zcash-payment-hooks` pins. It carries the Mainnet NU8 activation height (3,685,000, branch `0x42E13092`, set in `e9a721412`), ZIP 248 v7 transactions, ZIP 317 Revision 3 fees and the ZIP 219 Sapling deposit rule, with no `zcash_unstable` cfg |
-| **Delta** | One commit: move proving-parameter downloads to minreq 3 on the maintained rustls 0.23 line and adapt the lazy response reader, with loopback tests. |
+| **Delta** | Two commits: move proving-parameter downloads to minreq 3 on the maintained rustls 0.23 line and adapt the lazy response reader, with loopback tests; then reject an explicit URL port outside 1..=65535 before `download_http_request` constructs the minreq request. |
 | **Exit condition** | Upstream ships a maintained parameter-download TLS client. Verify all incident chains and shipping wallet builds before returning to upstream. |
 | **Security tracking** | `free2z/zuu#1235` |
 
@@ -56,7 +56,7 @@ secp256k1 0.33 and the released `bip32 0.6` (`c1d750af45`), so
 zcash/librustzcash#3010 no longer carries anything this bridge needs. The
 upstream minreq proposal was discussed in issue #2334, which closed without the
 port. No upstream PR for the port is claimed. This row was verified on
-2026-12-14.
+2026-12-23.
 
 The previous pin `60e8e5a440` stays reachable on the fork's
 `f2z/parameter-download-tls-nu7` branch. Its base `70310fe87b` had no Mainnet
