@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as env from "$app/env/public";
   import type { CreatorList } from "$lib/api/f2z.schemas";
+  import { profilePath } from "$lib/profile-path";
   import * as Avatar from "$lib/components/ui/avatar/index.js";
   import { ArrowUpRight, BadgeCheck, FileText } from "@lucide/svelte";
 
@@ -17,11 +18,13 @@
 
   $: avatarUrl = imageUrl();
   $: displayName = creator?.full_name?.trim() || creator.username;
+  $: href = profilePath(creator?.username);
 </script>
 
-<a
-  href="/{creator.username}"
-  aria-label="View {displayName}'s profile"
+<svelte:element
+  this={href ? "a" : "div"}
+  href={href || undefined}
+  aria-label={href ? `View ${displayName}'s profile` : undefined}
   class="group flex min-w-0 items-center gap-4 rounded-xl border border-(--f2z-border-primary) bg-(--f2z-bg-secondary) p-4 transition-[border-color,background-color,transform,box-shadow] hover:-translate-y-0.5 hover:border-(--f2z-accent-primary)/60 hover:shadow-lg hover:shadow-black/5 focus-visible:border-(--f2z-accent-primary) focus-visible:ring-3 focus-visible:ring-(--f2z-accent-primary)/15 focus-visible:outline-none dark:hover:bg-(--f2z-bg-tertiary)/55 dark:hover:shadow-black/20"
 >
   <Avatar.Root class="size-12 shrink-0 border border-(--f2z-border-primary)">
@@ -64,4 +67,4 @@
   >
     <ArrowUpRight class="size-4" />
   </span>
-</a>
+</svelte:element>

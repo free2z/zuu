@@ -17,6 +17,7 @@
   import { Button } from "$lib/components/ui/button";
   import type { PageData } from "./$types";
   import { buildZPageMeta } from "$lib/meta";
+  import { profilePath } from "$lib/profile-path";
   import MarkdownContent from "$lib/components/MarkdownContent.svelte";
   import ProfileSubscribe from "$lib/components/profile/ProfileSubscribe.svelte";
   import { processMarkdown } from "$lib/utils/markdown";
@@ -109,6 +110,7 @@
 
   $: imageUrl = buildImageUrl();
   $: authorName = buildAuthorName($t);
+  $: authorHref = profilePath(article?.creator?.username);
   $: publishDate = formatDate(article?.created_at, $locale);
   $: pageMeta = buildZPageMeta(article, { translate: $t });
   $: jsonLdString = pageMeta.jsonLdString ?? null;
@@ -174,9 +176,10 @@
       <div
         class="mb-6 flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:gap-4"
       >
-        <a
+        <svelte:element
+          this={authorHref ? "a" : "span"}
           class="rounded font-medium text-primary transition-colors hover:text-primary/80 hover:underline focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:outline-none"
-          href={"/" + (article?.creator?.username || "")}
+          href={authorHref || undefined}
           rel="author"
           title={$t("common.article.viewProfile", "View {name}'s profile", {
             name: authorName,
@@ -188,7 +191,7 @@
                construction for the moment one of them moves into the same
                inline run. -->
           <bdi>{authorName}</bdi>
-        </a>
+        </svelte:element>
         <span class="hidden sm:inline">•</span>
         <span>{publishDate}</span>
       </div>

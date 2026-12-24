@@ -55,6 +55,7 @@
   } from "$lib/i18n";
   import { getRtkTranslator } from "$lib/rtk-i18n";
   import { LocalizedError } from "$lib/i18n-message";
+  import { profilePath } from "$lib/profile-path";
   import { streamWatchPath } from "$lib/utils/stream-path";
   import {
     compareDecimalText,
@@ -875,7 +876,7 @@
       </p>
       <Button
         class="mt-4 rounded-full bg-white/10 px-6 py-2 font-medium text-white hover:bg-white/20"
-        href={`/${username}`}
+        href={profilePath(username) || undefined}
       >
         {$t("comments.viewProfile", "View profile")}
       </Button>

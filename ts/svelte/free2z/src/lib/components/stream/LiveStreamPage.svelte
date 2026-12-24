@@ -12,6 +12,7 @@
     compactText,
     toAbsoluteUrl,
   } from "$lib/seo";
+  import { profilePath } from "$lib/profile-path";
   import { streamWatchPath } from "$lib/utils/stream-path";
   import { loginDestination } from "$lib/login-destination";
   import type { LivePageData } from "$lib/stream-types";
@@ -31,6 +32,8 @@
     Boolean(currentUser?.id && creator?.id) && currentUser?.id === creator?.id;
 
   $: displayName = creator?.full_name || username;
+  $: profileHref = profilePath(username);
+  $: manageStreamHref = profilePath(username, "dashboard/stream");
 
   // SEO
   $: title = $t("live.streamMetaTitle", "{name}'s stream - Free2Z", {
@@ -88,7 +91,7 @@
       <Button
         variant="ghost"
         size="sm"
-        href={`/${username}`}
+        href={profileHref || undefined}
         class="text-zinc-400 hover:text-white"
       >
         <ArrowLeft class="mr-2 h-4 w-4" />
@@ -102,7 +105,7 @@
     </div>
     {#if isOwner}
       <a
-        href={`/${username}/dashboard/stream`}
+        href={manageStreamHref || undefined}
         data-testid="owner-viewer-notice"
         class="flex min-w-0 items-center gap-2 rounded-full border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:border-zinc-500 hover:text-white"
         title={$t(
