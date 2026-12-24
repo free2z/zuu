@@ -98,6 +98,8 @@ tauri-build = "2"
 tauri = { version = "2", features = ["test"] }
 
 [dev-dependencies]
+# `tests/minreq_port_bounds.rs` calls the downloader's port gate directly.
+zcash_proofs = { path = "../../../z/zcash/librustzcash/zcash_proofs", features = ["download-params"] }
 # The behavioral send tests exercise the same generic production boundary with
 # librustzcash's real in-memory wallet DSL. These features expose test support;
 # they do not replace proposal or transaction behavior with mocks.

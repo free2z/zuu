@@ -184,9 +184,11 @@ const TRACKED = [
     forkUrl: "https://github.com/free2z/librustzcash",
     forkBranch: "f2z/parameter-download-tls-nu8",
     // Upstream `main` plus one security overlay: the parameter-download TLS
-    // port. Upstream absorbed the former RustCrypto pin removal (#3010's
-    // content) on its own, so there is no longer a separate upstream PR head.
-    forkRev: "bc3105033ed6e2edb905b02dc49b64efa3372cb5",
+    // port, and a reject of explicit URL ports outside 1..=65535 before the
+    // download request is built. Upstream absorbed the former RustCrypto pin
+    // removal (#3010's content) on its own, so there is no longer a separate
+    // upstream PR head.
+    forkRev: "b34d9fc589d84800936abff665044c73304f120f",
     exitInstructions: "Verify upstream carries a maintained parameter-download TLS client before dropping this fork. Re-run all incident-chain and native wallet checks.",
     upstreamRepo: "zcash/librustzcash",
     upstreamBranch: "main",
@@ -194,7 +196,7 @@ const TRACKED = [
     registerTokens: [
       "https://github.com/free2z/librustzcash",
       "f2z/parameter-download-tls-nu8",
-      "bc3105033ed6e2edb905b02dc49b64efa3372cb5",
+      "b34d9fc589d84800936abff665044c73304f120f",
       "free2z/zuu#1235",
     ],
   },
@@ -1662,11 +1664,11 @@ function runSelfTest() {
       "the register forgets which commit the librustzcash bridge builds",
       withRegister(
         baseline.register.replaceAll(
-          "bc3105033ed6e2edb905b02dc49b64efa3372cb5",
+          "b34d9fc589d84800936abff665044c73304f120f",
           "the reviewed commit",
         ),
       ),
-      "does not mention `bc3105033ed6e2edb905b02dc49b64efa3372cb5`",
+      "does not mention `b34d9fc589d84800936abff665044c73304f120f`",
     ],
     [
       "the register drops a deliberate hold from section 3",

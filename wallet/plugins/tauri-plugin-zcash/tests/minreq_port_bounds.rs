@@ -48,3 +48,33 @@ fn the_highest_valid_port_still_parses() {
         assert_ne!(error.kind(), ErrorKind::InvalidInput, "{error}");
     }
 }
+
+/// Port 65536 and port 0 are not TCP ports we will dial. The downloader checks
+/// the URL before it builds a minreq request, so neither reaches a socket.
+#[test]
+fn port_65536_and_port_0_do_not_connect() {
+    for port in ["65536", "0"] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://127.0.0.1:{port}/");
+
+        let result = zcash_proofs::download_http_request(&url)
+            .and_then(|request| request.with_timeout(2).send());
+
+        match result {
+            Err(minreq::Error::IoError(error)) => {
+                assert_eq!(error.kind(), ErrorKind::InvalidInput);
+                assert!(
+                    error.to_string().contains("invalid URL port"),
+                    "port {port} was not rejected before connect: {error}"
+                );
+            }
+            other => panic!("port {port} was not rejected before connect: {other:?}"),
+        }
+        assert_eq!(
+            listener.accept().map(|_| ()).map_err(|error| error.kind()),
+            Err(ErrorKind::WouldBlock),
+            "port {port} reached a listener"
+        );
+    }
+}
