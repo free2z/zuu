@@ -65,7 +65,8 @@ function job(workflow, name) {
 }
 
 function namedStep(jobContents, name) {
-  const start = new RegExp(`^      - name: ${name.replaceAll("/", "\\/")}\\n`, "m").exec(
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = new RegExp(`^      - name: ${escaped}\\n`, "m").exec(
     jobContents,
   );
   if (!start) return "";
@@ -251,6 +252,52 @@ function check(
   ) {
     failures.push("32-bit Android cache must bind its pinned action, target, NDK, and API level");
   }
+  const kotlinJarPath = "${{ runner.temp }}/kotlin-jvm-jars";
+  const kotlinJarKey =
+    "zuuli-kotlin-jars-${{ hashFiles('wallet/plugins/tauri-plugin-notify/tests/jvm-artifacts.json') }}";
+  const kotlinCachePin =
+    "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3";
+  const expectedKotlinCache = [
+    "      - name: Restore pinned Kotlin compiler jars",
+    "        # jvm-artifacts.json is the pin: the maven path includes the version,",
+    "        # and each row has the sha256 the checker still verifies on a hit.",
+    "        # PRs restore this entry; only main saves it. A private CARGO_HOME",
+    "        # keeps this second rust-cache from cleaning the plugin registry.",
+    "        uses: " + kotlinCachePin,
+    "        with:",
+    "          workspaces: " + kotlinJarPath,
+    "          key: " + kotlinJarKey,
+    "          cache-directories: " + kotlinJarPath,
+    '          cache-targets: "false"',
+    '          cache-bin: "false"',
+    '          add-rust-environment-hash-key: "false"',
+    "          save-if: ${{ github.ref == 'refs/heads/main' }}",
+    "        env:",
+    "          CARGO_HOME: ${{ runner.temp }}/kotlin-jvm-cargo-home",
+  ].join("\n");
+  const expectedKotlinRun = [
+    "      - name: Test production Kotlin notification record transitions (JVM only)",
+    '        run: python3 wallet/plugins/tauri-plugin-notify/tests/check-native-record.py kotlin --cache "' +
+      kotlinJarPath +
+      '"',
+  ].join("\n");
+  const kotlinCache = namedStep(android, "Restore pinned Kotlin compiler jars");
+  const kotlinRun = namedStep(
+    android,
+    "Test production Kotlin notification record transitions (JVM only)",
+  );
+  if (
+    kotlinCache !== expectedKotlinCache ||
+    kotlinRun !== expectedKotlinRun ||
+    android.indexOf(kotlinCache) > android.indexOf(kotlinRun)
+  ) {
+    failures.push(
+      "32-bit Android Kotlin jars must restore via Swatinem/rust-cache before the check, pass --cache, save only from main, and key on jvm-artifacts.json",
+    );
+  }
+  if (android.includes("actions/cache")) {
+    failures.push("32-bit Android job must not use actions/cache");
+  }
   const expectedTypecheckStep = [
     "      - name: Type-check the shared plugin on 32-bit Android",
     "        run: |",
@@ -365,6 +412,30 @@ function runSelfTest(workflow, toolchainEnv) {
       "the cache action is replaced by decorative text",
       "      - name: Restore the 32-bit Android Rust cache\n        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3",
       `      - name: Restore the 32-bit Android Rust cache\n        run: echo 'key: ${cacheKey}'`,
+    ],
+    [
+      "the Kotlin jar cache saves from every ref",
+      "          save-if: ${{ github.ref == 'refs/heads/main' }}\n        env:\n          CARGO_HOME: ${{ runner.temp }}/kotlin-jvm-cargo-home",
+      "          save-if: true\n        env:\n          CARGO_HOME: ${{ runner.temp }}/kotlin-jvm-cargo-home",
+      "32-bit Android Kotlin jars must restore via Swatinem/rust-cache before the check, pass --cache, save only from main, and key on jvm-artifacts.json",
+    ],
+    [
+      "the Kotlin jar cache key ignores the pin file",
+      "key: zuuli-kotlin-jars-${{ hashFiles('wallet/plugins/tauri-plugin-notify/tests/jvm-artifacts.json') }}",
+      "key: zuuli-kotlin-jars",
+      "32-bit Android Kotlin jars must restore via Swatinem/rust-cache before the check, pass --cache, save only from main, and key on jvm-artifacts.json",
+    ],
+    [
+      "the Kotlin record check stops passing its jar cache",
+      'kotlin --cache "${{ runner.temp }}/kotlin-jvm-jars"',
+      "kotlin",
+      "32-bit Android Kotlin jars must restore via Swatinem/rust-cache before the check, pass --cache, save only from main, and key on jvm-artifacts.json",
+    ],
+    [
+      "actions/cache is used for the Kotlin jars",
+      "      - name: Restore pinned Kotlin compiler jars\n",
+      "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0\n      - name: Restore pinned Kotlin compiler jars\n",
+      "32-bit Android job must not use actions/cache",
     ],
     [
       "the job is detached from change detection",
