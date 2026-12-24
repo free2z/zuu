@@ -920,3 +920,193 @@ def test_zero_unknown_note_has_no_positive_observation(wallet, capsys):
     call_command('credit_creators', no_color=True)
     assert not ZecMemoDisposition.objects.exists()
     assert 'CREDITING BLOCKED' not in capsys.readouterr().out
+
+
+def _page_fund(txid, page_id, *, output_index=0, reliable=True):
+    note = _note(
+        txid, amount='0.25000000', output_index=output_index,
+        memo=_memo_hex({'act': 'page_fund', 'id': page_id}))
+    if reliable:
+        note['output_index_reliable'] = True
+    else:
+        note['output_index_reliable'] = False
+    return note
+
+
+@pytest.mark.django_db
+def test_unreliable_index_is_not_credited_for_a_refunded_output(
+        creator_factory, wallet, capsys):
+    """A refund at the real index must not be missed when the wallet
+    later substitutes index 0. A reliable sibling still credits."""
+    from dj.apps.g12f.models.transaction import Transaction
+    from dj.apps.tuzis.zec import (
+        RefundedZecNote, UnreliableOutputIndex, credit_zec_purchase,
+    )
+
+    buyer = creator_factory(username='unreliable-buyer', tuzis=Decimal('5'))
+    txid = 'd0' * 32
+    unknown = _note(txid, output_index=3, memo='')
+    unknown.update(memo='', memo_available=False)
+    wallet([unknown])
+    call_command('credit_creators', no_color=True)
+    capsys.readouterr()
+    _record(txid, output_index=3, decision='refunded',
+            reason='ZEC returned to payer')
+    capsys.readouterr()
+
+    with pytest.raises(UnreliableOutputIndex):
+        credit_zec_purchase(
+            creator=buyer, txid=txid, output_index=0, pool='sapling',
+            amount_zec=Decimal('0.5'), tuzis_per_zec=RATE,
+            output_index_reliable=False)
+    with pytest.raises(RefundedZecNote):
+        credit_zec_purchase(
+            creator=buyer, txid=txid, output_index=3, pool='sapling',
+            amount_zec=Decimal('0.5'), tuzis_per_zec=RATE,
+            output_index_reliable=True)
+    assert not ZecCreditReceipt.objects.filter(txid=txid).exists()
+    assert _balance(buyer) == Decimal('5')
+
+    fallback = _note(
+        txid, output_index=0,
+        memo=_memo_hex({'act': 'buy_2z', 'id': buyer.username}))
+    fallback['output_index_reliable'] = False
+    sibling = _note(
+        'd1' * 32, output_index=1,
+        memo=_memo_hex({'act': 'buy_2z', 'id': buyer.username}))
+    wallet([fallback, sibling])
+    call_command('credit_creators', no_color=True)
+    out = capsys.readouterr().out
+    assert 'unreliable output index' in out
+    assert 'CREDITING BLOCKED' in out
+    assert 'cycle ok' in out
+    assert not ZecCreditReceipt.objects.filter(txid=txid).exists()
+    assert not Transaction.objects.filter(txid=txid).exists()
+    assert ZecCreditReceipt.objects.filter(txid=sibling['txid']).count() == 1
+    assert _balance(buyer) == Decimal('5') + Decimal('45000.000')
+    assert Event.objects.filter(type='BOUGHT_TUZI').count() == 1
+
+    exact = dict(fallback, output_index=3, output_index_reliable=True)
+    wallet([exact, sibling])
+    call_command('credit_creators', no_color=True)
+    out = capsys.readouterr().out
+    assert 'was refunded' in out
+    assert 'CREDITING BLOCKED' not in out
+    assert 'cycle ok' in out
+    assert not ZecCreditReceipt.objects.filter(txid=txid).exists()
+    assert ZecCreditReceipt.objects.filter(txid=sibling['txid']).count() == 1
+    assert _balance(buyer) == Decimal('5') + Decimal('45000.000')
+
+
+@pytest.mark.django_db
+def test_unreliable_buy_is_credited_once_the_index_is_reported(
+        creator_factory, wallet, capsys):
+    """No refund yet: still do not credit the fallback index. The same
+    note credits once the wallet reports the real index."""
+    buyer = creator_factory(username='later-exact-buyer', tuzis=Decimal('5'))
+    txid = 'd2' * 32
+    note = _note(
+        txid, output_index=0,
+        memo=_memo_hex({'act': 'buy_2z', 'id': buyer.username}))
+    note['output_index_reliable'] = False
+    wallet([note])
+    call_command('credit_creators', no_color=True)
+    out = capsys.readouterr().out
+    assert 'unreliable output index' in out
+    assert 'CREDITING BLOCKED' in out
+    assert not ZecCreditReceipt.objects.filter(txid=txid).exists()
+    assert _balance(buyer) == Decimal('5')
+
+    exact = dict(note, output_index=4, output_index_reliable=True)
+    wallet([exact])
+    call_command('credit_creators', no_color=True)
+    out = capsys.readouterr().out
+    assert 'CREDITING BLOCKED' not in out
+    assert 'cycle ok' in out
+    receipt = ZecCreditReceipt.objects.get(txid=txid)
+    assert receipt.output_index == 4
+    assert receipt.pool == 'sapling'
+    assert _balance(buyer) == Decimal('5') + Decimal('45000.000')
+
+
+@pytest.mark.django_db
+def test_unreliable_index_does_not_fund_a_refunded_page(
+        creator_factory, mocker, capsys):
+    """Page funding must not record a fallback index over a refund at
+    the real index. A reliable fund of a different note still records."""
+    from dj.apps.g12f.models import zPage
+    from dj.apps.g12f.models.transaction import Transaction
+
+    owner = creator_factory(username='page-unrel-owner')
+    page = zPage.objects.create(
+        creator=owner, title='t', free2zaddr='page-unrel')
+    txid = 'd3' * 32
+    amount = Decimal('0.25000000')
+    record_zec_memo_observation(
+        txid=txid, pool='sapling', output_index=3, amount_zec=amount,
+        classification=ZecMemoDisposition.PAGE_TARGET_NOT_FOUND,
+        memo_action='page_fund', memo_target=page.free2zaddr)
+    record_zec_memo_disposition(
+        txid=txid, pool='sapling', output_index=3, amount_zec=amount,
+        decision='refunded', operator='ops', reason='returned to payer')
+    pages = 'dj.apps.g12f.management.commands.credit_pages_unified'
+    other_id = 'd4' * 32
+    mocker.patch(
+        f'{pages}.Client',
+        lambda: FakeWallet([
+            _page_fund(txid, page.free2zaddr, reliable=False),
+            _page_fund(other_id, page.free2zaddr, output_index=1),
+        ]))
+    call_command('credit_pages_unified', no_color=True)
+    out = capsys.readouterr().out
+    assert 'unreliable output index' in out
+    assert 'CREDITING BLOCKED' in out
+    assert not Transaction.objects.filter(txid=txid).exists()
+    assert Transaction.objects.filter(txid=other_id).exists()
+
+    mocker.patch(
+        f'{pages}.Client',
+        lambda: FakeWallet([
+            _page_fund(txid, page.free2zaddr, output_index=3),
+            _page_fund(other_id, page.free2zaddr, output_index=1),
+        ]))
+    call_command('credit_pages_unified', no_color=True)
+    out = capsys.readouterr().out
+    assert 'CREDITING BLOCKED' not in out
+    assert not Transaction.objects.filter(txid=txid).exists()
+    assert Transaction.objects.filter(txid=other_id).count() == 1
+
+
+@pytest.mark.django_db
+def test_unreliable_page_is_funded_once_the_index_is_reported(
+        creator_factory, mocker, capsys):
+    from dj.apps.g12f.models import zPage
+    from dj.apps.g12f.models.transaction import Transaction
+
+    owner = creator_factory(username='page-later-owner')
+    page = zPage.objects.create(
+        creator=owner, title='t', free2zaddr='page-later')
+    txid = 'd5' * 32
+    pages = 'dj.apps.g12f.management.commands.credit_pages_unified'
+    mocker.patch(
+        f'{pages}.Client',
+        lambda: FakeWallet([
+            _page_fund(txid, page.free2zaddr, reliable=False),
+        ]))
+    call_command('credit_pages_unified', no_color=True)
+    out = capsys.readouterr().out
+    assert 'unreliable output index' in out
+    assert 'CREDITING BLOCKED' in out
+    assert not Transaction.objects.filter(txid=txid).exists()
+
+    mocker.patch(
+        f'{pages}.Client',
+        lambda: FakeWallet([
+            _page_fund(txid, page.free2zaddr, output_index=4),
+        ]))
+    call_command('credit_pages_unified', no_color=True)
+    out = capsys.readouterr().out
+    assert 'CREDITING BLOCKED' not in out
+    funded = Transaction.objects.get(txid=txid)
+    assert funded.zpage_id == page.pk
+    assert funded.action == 'page_fund'
