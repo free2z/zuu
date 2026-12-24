@@ -20,6 +20,15 @@ EXIT_AUDIT_FAILED = 1
 # mistake "this script was invoked wrongly" for "the registry blipped, retry".
 EXIT_INFRASTRUCTURE = 3
 
+# Keep in step with NPM_AUDIT_PROJECT in run-dependency-audits.sh. A baseline
+# project outside this set is a repo bug, not an advisory match.
+AUDIT_PROJECTS = frozenset({
+    "ts/svelte/free2z",
+    "ts/react/free2z",
+    "docs/about-free2z",
+    "docs/free2z/website",
+})
+
 
 class AuditFailure(Exception):
     """A scanner or reviewed-baseline invariant was not satisfied."""
@@ -65,6 +74,7 @@ class BaselineEntry:
     reachability: str
     follow_up: str
     expires: dt.date
+    project: str | None = None
 
     @property
     def package_key(self) -> str:
@@ -120,6 +130,29 @@ def nonempty_string(record: dict[str, Any], key: str, index: int) -> str:
     return value.strip()
 
 
+def optional_project(record: dict[str, Any], index: int, ecosystem: str) -> str | None:
+    """Return the entry's npm project, or None when the exception is unscoped.
+
+    Pip is one inventory, so a project there would never be enforced. An npm
+    project must be one the audit runner actually scans.
+    """
+
+    if "project" not in record:
+        return None
+    value = record["project"]
+    if ecosystem != "npm":
+        raise AuditFailure(
+            f"baseline entry {index} cannot set project for ecosystem {ecosystem}; "
+            "project scope is npm-only"
+        )
+    if not isinstance(value, str) or not value.strip() or value.strip() not in AUDIT_PROJECTS:
+        raise AuditFailure(
+            f"baseline entry {index} project must be a registered npm audit project, "
+            f"got {value!r}"
+        )
+    return value.strip()
+
+
 def load_baseline(path: Path) -> list[BaselineEntry]:
     raw = load_json(path, "dependency audit baseline")
     if not isinstance(raw, dict) or raw.get("schema_version") != 1:
@@ -129,7 +162,7 @@ def load_baseline(path: Path) -> list[BaselineEntry]:
         raise AuditFailure("baseline findings must be a list")
 
     parsed: list[BaselineEntry] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str, str, str]] = set()
     for index, record in enumerate(entries, start=1):
         if not isinstance(record, dict):
             raise AuditFailure(f"baseline entry {index} must be an object")
@@ -138,6 +171,7 @@ def load_baseline(path: Path) -> list[BaselineEntry]:
             raise AuditFailure(f"baseline entry {index} has unsupported ecosystem {ecosystem!r}")
         package = nonempty_string(record, "package", index)
         advisory = normalized_identifier(nonempty_string(record, "advisory", index))
+        project = optional_project(record, index, ecosystem)
         rationale = nonempty_string(record, "rationale", index)
         reachability = nonempty_string(record, "reachability", index)
         follow_up = nonempty_string(record, "follow_up", index)
@@ -148,10 +182,11 @@ def load_baseline(path: Path) -> list[BaselineEntry]:
             raise AuditFailure(
                 f"baseline entry {index} expires must be ISO-8601 YYYY-MM-DD, got {expires_raw!r}"
             ) from error
-        key = (ecosystem, package_key(ecosystem, package), advisory)
+        key = (ecosystem, package_key(ecosystem, package), advisory, project or "")
         if key in seen:
+            scope = f" in project {project}" if project else ""
             raise AuditFailure(
-                f"baseline repeats exact advisory {advisory} for {ecosystem} package {package}"
+                f"baseline repeats exact advisory {advisory} for {ecosystem} package {package}{scope}"
             )
         seen.add(key)
         parsed.append(
@@ -163,6 +198,7 @@ def load_baseline(path: Path) -> list[BaselineEntry]:
                 reachability=reachability,
                 follow_up=follow_up,
                 expires=expires,
+                project=project,
             )
         )
     return parsed
@@ -332,18 +368,30 @@ def ensure_expected_scanner_status(status: int, findings: list[Finding]) -> None
         )
 
 
+def entry_applies_to_project(entry: BaselineEntry, project: str | None) -> bool:
+    # Omitting --project must not widen a scoped exception to every app.
+    if entry.project is None:
+        return True
+    return project is not None and entry.project == project
+
+
 def validate_findings(
-    findings: list[Finding], baseline: list[BaselineEntry], today: dt.date
+    findings: list[Finding],
+    baseline: list[BaselineEntry],
+    today: dt.date,
+    project: str | None = None,
 ) -> tuple[list[str], int]:
     failures: list[str] = []
     matched_entries: set[BaselineEntry] = set()
+    applicable = [entry for entry in baseline if entry_applies_to_project(entry, project)]
     for finding in findings:
         matches = [
             entry
-            for entry in baseline
+            for entry in applicable
             if entry.ecosystem == finding.ecosystem
             and entry.package_key == finding.package_key
             and entry.advisory in finding.identifiers
+            and entry_applies_to_project(entry, project)
         ]
         if not matches:
             failures.append(
@@ -382,6 +430,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--ecosystem", choices=("npm", "pip"), required=True)
     parser.add_argument("--input", type=Path, required=True, help="scanner JSON report")
     parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument(
+        "--project",
+        choices=sorted(AUDIT_PROJECTS),
+        default=None,
+        help="npm audit project this report belongs to; a baseline project field matches only this value",
+    )
     parser.add_argument("--pip-lock", type=Path, action="append", default=[], help="require complete applicable locked package/version coverage")
     parser.add_argument(
         "--scanner-exit",
@@ -412,12 +466,14 @@ def main(argv: list[str]) -> int:
             if args.ecosystem != "pip":
                 raise AuditFailure("--pip-lock requires the pip ecosystem")
             ensure_pip_lock_coverage(payload, args.pip_lock)
+        if args.project is not None and args.ecosystem != "npm":
+            raise AuditFailure("--project is only valid for the npm ecosystem")
         baseline = [
             entry
             for entry in load_baseline(args.baseline)
-            if entry.ecosystem == args.ecosystem
+            if entry.ecosystem == args.ecosystem and entry_applies_to_project(entry, args.project)
         ]
-        failures, matched = validate_findings(findings, baseline, args.today)
+        failures, matched = validate_findings(findings, baseline, args.today, args.project)
     except ScannerInfrastructureFailure as error:
         # NOT a clean audit and NOT a findings report: the scanner produced
         # nothing to judge. The caller may retry this class; if every attempt
@@ -453,10 +509,12 @@ def main(argv: list[str]) -> int:
     inactive = len(baseline) - matched
     baseline_label = "entry" if len(baseline) == 1 else "entries"
     inactive_label = "entry" if inactive == 1 else "entries"
+    scope = f" Project scope: {args.project}." if args.project else ""
     print(
         f"Dependency audit accepted {len(findings)} exact {args.ecosystem} advisory finding(s) "
         f"against {len(baseline)} reviewed {args.ecosystem} baseline {baseline_label} "
         f"({inactive} {args.ecosystem} baseline {inactive_label} currently absent/fixed)."
+        f"{scope}"
     )
     return EXIT_ACCEPTED
 

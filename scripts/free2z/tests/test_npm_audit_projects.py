@@ -42,6 +42,71 @@ class NpmAuditProjects(unittest.TestCase):
             self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
             self.assertIn('unregistered application npm project', run.stderr)
 
+    def test_project_field_does_not_cross_npm_projects(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            helpers = root / 'scripts/free2z'
+            helpers.mkdir(parents=True)
+            for name in ('run-dependency-audits.sh', 'check-dependency-audit.py'):
+                shutil.copyfile(ROOT / 'scripts/free2z' / name, helpers / name)
+            github = root / '.github'
+            github.mkdir()
+            (github / 'dependency-audit-baseline.json').write_text(json.dumps({
+                'schema_version': 1,
+                'findings': [{
+                    'ecosystem': 'npm',
+                    'project': 'docs/about-free2z',
+                    'package': 'scoped-package',
+                    'advisory': 'GHSA-1111-2222-3333',
+                    'rationale': 'Project scope fixture.',
+                    'reachability': 'fixture only',
+                    'follow_up': 'Remove with the fixture.',
+                    'expires': '2099-01-01',
+                }],
+            }))
+            report = json.dumps({
+                'vulnerabilities': {
+                    'scoped-package': {
+                        'via': [{
+                            'name': 'scoped-package',
+                            'url': 'https://github.com/advisories/GHSA-1111-2222-3333',
+                        }],
+                    },
+                },
+            })
+            fakebin = root / 'bin'
+            fakebin.mkdir()
+            npm = fakebin / 'npm'
+            npm.write_text("#!/bin/sh\ncat <<'JSON'\n%s\nJSON\nexit 1\n" % report)
+            npm.chmod(0o755)
+            for project in ('docs/about-free2z', 'ts/svelte/free2z', 'ts/react/free2z'):
+                (root / project).mkdir(parents=True)
+            env = {
+                **os.environ,
+                'PATH': str(fakebin) + os.pathsep + os.environ['PATH'],
+                'PYTHON': sys.executable,
+                'DEPENDENCY_AUDIT_NPM_ONLY': '1',
+                'DEPENDENCY_AUDIT_ATTEMPTS': '1',
+            }
+            accepted = subprocess.run(
+                ['bash', str(helpers / 'run-dependency-audits.sh')],
+                env={**env, 'NPM_AUDIT_PROJECT': 'docs/about-free2z'},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+            self.assertIn('Project scope: docs/about-free2z.', accepted.stdout)
+            for project in ('ts/svelte/free2z', 'ts/react/free2z'):
+                with self.subTest(project=project):
+                    rejected = subprocess.run(
+                        ['bash', str(helpers / 'run-dependency-audits.sh')],
+                        env={**env, 'NPM_AUDIT_PROJECT': project},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(rejected.returncode, 1, rejected.stdout + rejected.stderr)
+                    self.assertIn('UNBASELINED npm scoped-package GHSA-1111-2222-3333', rejected.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
