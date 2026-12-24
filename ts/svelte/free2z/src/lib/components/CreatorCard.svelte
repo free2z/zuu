@@ -6,6 +6,7 @@
   import { liveStatusFromStreams } from "$lib/live-discovery.js";
   import type { PublicMeetingList } from "$lib/api/f2z.schemas";
   import SmoothImage from "$lib/components/SmoothImage.svelte";
+  import { profilePath } from "$lib/profile-path";
   import {
     formatLocalizedNumber,
     isSingularCount,
@@ -31,6 +32,7 @@
       : liveStreams === null
         ? null
         : liveStatusFromStreams(liveStreams);
+  $: href = profilePath(creator?.username);
 </script>
 
 <!--
@@ -43,13 +45,15 @@
   data-testid="creator-card"
   class="group glass-card relative flex h-28 w-full min-w-0 flex-row overflow-hidden rounded-2xl border-border/40 p-0 transition-colors duration-300 hover:border-primary/50 sm:aspect-square sm:h-auto sm:flex-col"
 >
-  <a
-    href={`/${creator.username}`}
-    class="absolute inset-0 z-0"
-    aria-label={$t("common.article.viewProfile", "View {name}'s profile", {
-      name: creator.display_name || creator.username,
-    })}
-  ></a>
+  {#if href}
+    <a
+      {href}
+      class="absolute inset-0 z-0"
+      aria-label={$t("common.article.viewProfile", "View {name}'s profile", {
+        name: creator.display_name || creator.username,
+      })}
+    ></a>
+  {/if}
 
   <div
     class="pointer-events-none relative h-full w-[34%] shrink-0 overflow-hidden bg-muted sm:h-[35%] sm:w-full"

@@ -15,6 +15,7 @@
   import { slide } from "svelte/transition";
   import ConverseComposer from "./ConverseComposer.svelte";
   import CommentReportButton from "$lib/components/moderation/CommentReportButton.svelte";
+  import { profilePath } from "$lib/profile-path";
   import { blockedUsernames, isBlockedIn } from "$lib/stores/blocks";
   import type { ConversePostData } from "./types";
   import {
@@ -43,6 +44,7 @@
   //Converse lists can be server-rendered without the reader's
   // session, so a blocked author's post is replaced here as well.
   $: hiddenByBlock = isBlockedIn($blockedUsernames, post.author.username);
+  $: authorHref = profilePath(post.author?.username);
   $: headline = getVisibleHeadline(post);
   $: sourceUrl = root ? getSourceUrl(post) : null;
   $: sourceIdentifier = root ? getSourceIdentifier(post) : null;
@@ -142,8 +144,9 @@
     {/if}
 
     <div class="flex gap-3">
-      <a
-        href={`/${post.author.username}`}
+      <svelte:element
+        this={authorHref ? "a" : "div"}
+        href={authorHref || undefined}
         class="h-fit shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
         aria-label={$t("comments.viewProfile", "View profile")}
       >
@@ -157,7 +160,7 @@
             {post.author.username.substring(0, 2).toUpperCase()}
           </Avatar.Fallback>
         </Avatar.Root>
-      </a>
+      </svelte:element>
 
       <div class="min-w-0 flex-1">
         <div
@@ -166,12 +169,13 @@
             ? 'pr-6'
             : ''}"
         >
-          <a
-            href={`/${post.author.username}`}
+          <svelte:element
+            this={authorHref ? "a" : "span"}
+            href={authorHref || undefined}
             class="truncate text-sm font-semibold text-foreground hover:text-primary"
           >
             {post.author.username}
-          </a>
+          </svelte:element>
           <span class="text-muted-foreground/50" aria-hidden="true">·</span>
           <a
             href={threadUrl}
