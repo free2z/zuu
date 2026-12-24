@@ -228,6 +228,11 @@ audit_ecosystem() {
   local ecosystem="$1" scanner="$2" report="$3"
   local attempt=1 scanner_status checker_status delay
   local -a inventory_args=()
+  local -a project_args=()
+  if [ "$ecosystem" = npm ]; then
+    # A baseline project field matches only this scan. Pip is one inventory.
+    project_args+=(--project "$npm_project")
+  fi
   if [ "$ecosystem" = pip ]; then
     for lock in main.txt test.txt lock-tools.txt language-data.txt ci-audit.txt ci-lint.txt ci-policy.txt; do
       inventory_args+=(--pip-lock "$repo_root/py/free2z/requirements/$lock")
@@ -256,6 +261,7 @@ audit_ecosystem() {
       --input "$report" \
       --baseline "$baseline" \
       --scanner-exit "$scanner_status" \
+      ${project_args[@]+"${project_args[@]}"} \
       ${inventory_args[@]+"${inventory_args[@]}"}
     checker_status=$?
     set -e

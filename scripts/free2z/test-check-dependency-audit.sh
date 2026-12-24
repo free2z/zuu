@@ -244,4 +244,196 @@ grep -q 'exited 0 but its JSON contains findings' "$scratch/status-contents-disa
 # reviewed record briefly does not make the checker fail.
 expect_exit 0 removed-finding python3 "$checker" --ecosystem npm --input "$npm_removed" --baseline "$baseline" --scanner-exit 0
 
+# An unscoped entry still covers every registered npm project.
+expect_exit 0 known-npm-project python3 "$checker" --ecosystem npm --input "$npm_known" --baseline "$baseline" --project ts/react/free2z --scanner-exit 1
+grep -q 'against 2 reviewed npm baseline entries (1 npm baseline entry currently absent/fixed).' "$scratch/known-npm-project.out"
+grep -q 'Project scope: ts/react/free2z.' "$scratch/known-npm-project.out"
+
+scoped_baseline="$scratch/scoped-baseline.json"
+other_project_baseline="$scratch/other-project-baseline.json"
+ambiguous_project_baseline="$scratch/ambiguous-project-baseline.json"
+duplicate_project_baseline="$scratch/duplicate-project-baseline.json"
+bad_project_baseline="$scratch/bad-project-baseline.json"
+pip_project_baseline="$scratch/pip-project-baseline.json"
+
+cat >"$scoped_baseline" <<'JSON'
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "ecosystem": "npm",
+      "project": "docs/about-free2z",
+      "package": "known-package",
+      "advisory": "GHSA-1111-2222-3333",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    },
+    {
+      "ecosystem": "npm",
+      "project": "ts/svelte/free2z",
+      "package": "known-package",
+      "advisory": "GHSA-2222-3333-4444",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    }
+  ]
+}
+JSON
+
+cat >"$other_project_baseline" <<'JSON'
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "ecosystem": "npm",
+      "project": "ts/svelte/free2z",
+      "package": "known-package",
+      "advisory": "GHSA-1111-2222-3333",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    }
+  ]
+}
+JSON
+
+cat >"$ambiguous_project_baseline" <<'JSON'
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "ecosystem": "npm",
+      "package": "known-package",
+      "advisory": "GHSA-1111-2222-3333",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    },
+    {
+      "ecosystem": "npm",
+      "project": "docs/about-free2z",
+      "package": "known-package",
+      "advisory": "GHSA-1111-2222-3333",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    }
+  ]
+}
+JSON
+
+cat >"$duplicate_project_baseline" <<'JSON'
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "ecosystem": "npm",
+      "project": "docs/about-free2z",
+      "package": "known-package",
+      "advisory": "GHSA-1111-2222-3333",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    },
+    {
+      "ecosystem": "npm",
+      "project": "docs/about-free2z",
+      "package": "known-package",
+      "advisory": "GHSA-1111-2222-3333",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    }
+  ]
+}
+JSON
+
+cat >"$bad_project_baseline" <<'JSON'
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "ecosystem": "npm",
+      "project": "wallet/zuuli",
+      "package": "known-package",
+      "advisory": "GHSA-1111-2222-3333",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    }
+  ]
+}
+JSON
+
+cat >"$pip_project_baseline" <<'JSON'
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "ecosystem": "pip",
+      "project": "docs/about-free2z",
+      "package": "Django",
+      "advisory": "GHSA-AAAA-BBBB-CCCC",
+      "rationale": "Positive-control fixture.",
+      "reachability": "fixture only",
+      "follow_up": "Remove with fixture finding.",
+      "expires": "2099-01-01"
+    }
+  ]
+}
+JSON
+
+# A project field accepts the advisory only for that npm audit. The other
+# project's entry is not part of this run's reviewed set.
+expect_exit 0 scoped-match python3 "$checker" --ecosystem npm --input "$npm_known" --baseline "$scoped_baseline" --project docs/about-free2z --scanner-exit 1
+grep -q 'against 1 reviewed npm baseline entry (0 npm baseline entries currently absent/fixed).' "$scratch/scoped-match.out"
+grep -q 'Project scope: docs/about-free2z.' "$scratch/scoped-match.out"
+
+expect_exit 1 scoped-other-project python3 "$checker" --ecosystem npm --input "$npm_known" --baseline "$scoped_baseline" --project ts/svelte/free2z --scanner-exit 1
+grep -q 'UNBASELINED npm known-package GHSA-1111-2222-3333' "$scratch/scoped-other-project.out"
+
+expect_exit 1 scoped-omitted-project python3 "$checker" --ecosystem npm --input "$npm_known" --baseline "$other_project_baseline" --scanner-exit 1
+grep -q 'UNBASELINED npm known-package GHSA-1111-2222-3333' "$scratch/scoped-omitted-project.out"
+
+# The same advisory may be recorded for two projects. Only the audited project
+# matches; an unscoped twin of that project's entry is ambiguous, not a wider pass.
+expect_exit 0 scoped-sibling-ignored python3 "$checker" --ecosystem npm --input "$npm_known" --baseline "$ambiguous_project_baseline" --project ts/react/free2z --scanner-exit 1
+expect_exit 1 scoped-and-unscoped-ambiguous python3 "$checker" --ecosystem npm --input "$npm_known" --baseline "$ambiguous_project_baseline" --project docs/about-free2z --scanner-exit 1
+grep -q 'AMBIGUOUS baseline aliases' "$scratch/scoped-and-unscoped-ambiguous.out"
+
+expect_exit 1 duplicate-project python3 "$checker" --ecosystem npm --input "$npm_removed" --baseline "$duplicate_project_baseline" --project docs/about-free2z --scanner-exit 0
+grep -q 'repeats exact advisory GHSA-1111-2222-3333 for npm package known-package in project docs/about-free2z' "$scratch/duplicate-project.out"
+expect_exit 1 bad-project python3 "$checker" --ecosystem npm --input "$npm_removed" --baseline "$bad_project_baseline" --project docs/about-free2z --scanner-exit 0
+grep -q 'project must be a registered npm audit project' "$scratch/bad-project.out"
+expect_exit 1 pip-project python3 "$checker" --ecosystem pip --input "$pip_alias" --baseline "$pip_project_baseline" --scanner-exit 1
+grep -q 'cannot set project for ecosystem pip' "$scratch/pip-project.out"
+expect_exit 1 pip-cli-project python3 "$checker" --ecosystem pip --input "$pip_alias" --baseline "$baseline" --project docs/about-free2z --scanner-exit 1
+grep -q -- '--project is only valid for the npm ecosystem' "$scratch/pip-cli-project.out"
+expect_exit 2 unknown-project python3 "$checker" --ecosystem npm --input "$npm_removed" --baseline "$baseline" --project wallet/zuuli --scanner-exit 0
+
+# The committed baseline must name the real Docusaurus config, and its domutils
+# exceptions must be the docs project only.
+real_baseline="$repo_root/.github/dependency-audit-baseline.json"
+if grep -q 'docusaurus.config.ts' "$real_baseline"; then
+  echo "baseline still cites docusaurus.config.ts" >&2
+  exit 1
+fi
+config_cites="$(grep -c 'docs/about-free2z/docusaurus.config.js sets blog: false on line 44' "$real_baseline")"
+project_cites="$(grep -c '"project": "docs/about-free2z"' "$real_baseline")"
+if [ "$config_cites" -ne 6 ] || [ "$project_cites" -ne 6 ]; then
+  echo "expected 6 docs config citations and 6 docs project fields, got $config_cites and $project_cites" >&2
+  exit 1
+fi
+expect_exit 0 real-baseline-empty python3 "$checker" --ecosystem npm --input "$npm_removed" --baseline "$real_baseline" --project docs/about-free2z --scanner-exit 0
+
 echo "dependency audit baseline checker positive controls passed"
