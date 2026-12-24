@@ -9,6 +9,7 @@
   import { translateCategory } from "$lib/components/mdEditor/categoryNames";
   import TagChips from "$lib/components/TagChips.svelte";
   import { articleVariantHref } from "$lib/zpage-language.js";
+  import { profilePath } from "$lib/profile-path";
   import { zpageCanonicalPath } from "$lib/zpage-path";
   import { blockedUsernames, isBlockedIn } from "$lib/stores/blocks";
 
@@ -66,6 +67,7 @@
   $: cardImage = story?.preview_image ?? story?.featured_image;
   $: img = buildImageUrl(cardImage?.thumbnail || cardImage?.url);
   $: hav = avatarUrl(story?.creator);
+  $: authorHref = profilePath(story?.creator?.username);
   //a list rendered without the reader's session (cached homepage,
   // SSR feeds) can still carry a page by an account they blocked.
   $: hiddenByBlock =
@@ -150,8 +152,9 @@
         </h3>
       </a>
 
-      <a
-        href="/{story?.creator?.username}"
+      <svelte:element
+        this={authorHref ? "a" : "div"}
+        href={authorHref || undefined}
         class="mt-auto flex min-h-11 min-w-0 items-center gap-2 self-start rounded-sm text-xs text-(--f2z-text-muted) no-underline transition-colors hover:text-(--f2z-text-primary) focus-visible:ring-2 focus-visible:ring-(--f2z-accent-primary)/40 focus-visible:outline-none"
       >
         <div
@@ -169,7 +172,7 @@
         <span class="truncate">
           {story?.creator?.full_name || `@${story?.creator?.username}`}
         </span>
-      </a>
+      </svelte:element>
     </div>
   </article>
 {:else}
@@ -328,8 +331,9 @@
              anonymous. This row stands in at that width and disappears at sm:
              where the real footer returns. -->
       {#if (mobileHorizontal || compactOnMobile) && story?.creator}
-        <a
-          href="/{story.creator.username}"
+        <svelte:element
+          this={authorHref ? "a" : "div"}
+          href={authorHref || undefined}
           class="mt-auto flex min-h-6 min-w-0 items-center gap-1.5 rounded-sm text-[11px] text-(--f2z-text-muted) no-underline transition-colors hover:text-(--f2z-text-primary) focus-visible:ring-2 focus-visible:ring-(--f2z-accent-primary)/40 focus-visible:outline-none {compactOnMobile &&
           !mobileHorizontal
             ? 'sm:hidden'
@@ -348,15 +352,16 @@
           <span class="truncate">
             {story.creator.full_name || `@${story.creator.username}`}
           </span>
-        </a>
+        </svelte:element>
       {/if}
     </CardContent>
     <!-- Footer: Author & Action -->
     <CardFooter
       class={`${mobileHorizontal ? "hidden" : compactOnMobile ? "hidden sm:flex" : "flex"} mt-auto items-center justify-between gap-3 border-t border-primary/10 px-5 pt-3 pb-5`}
     >
-      <a
-        href="/{story?.creator?.username}"
+      <svelte:element
+        this={authorHref ? "a" : "div"}
+        href={authorHref || undefined}
         class="group/author z-10 flex min-h-11 items-center gap-2"
       >
         <div
@@ -387,7 +392,7 @@
             </span>
           {/if}
         </div>
-      </a>
+      </svelte:element>
 
       <a
         href={articleHref(story)}

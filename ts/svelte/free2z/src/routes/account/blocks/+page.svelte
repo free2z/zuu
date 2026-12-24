@@ -3,6 +3,7 @@
   import { Button } from "$lib/components/ui/button";
   import { tStore as t } from "$lib/i18n";
   import { setBlocked } from "$lib/moderation";
+  import { profilePath } from "$lib/profile-path";
   import { authStore, currentUser } from "$lib/stores/auth";
   import {
     blockedUsernames,
@@ -94,8 +95,13 @@
     {#if names.length}
       <ul class="mt-4 divide-y divide-border">
         {#each names as username (username)}
+          {@const href = profilePath(username)}
           <li class="flex items-center justify-between gap-4 py-3">
-            <a class="underline" href="/{username}">@{username}</a>
+            {#if href}
+              <a class="underline" {href}>@{username}</a>
+            {:else}
+              <span>@{username}</span>
+            {/if}
             <Button
               type="button"
               variant="outline"

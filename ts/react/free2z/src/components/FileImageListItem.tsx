@@ -3,6 +3,7 @@ import { ImageListItem, ImageListItemBar, IconButton, Link, Box } from "@mui/mat
 import { useState } from "react"
 import ReactPlayer from 'react-player/lazy'
 import { FileMetadata } from "./DragDropFiles"
+import { thumbnailSrcSet } from "./nullableUrlAttribute"
 import UploadEditDialog from "./UploadEditDialog"
 
 
@@ -66,9 +67,10 @@ export function FileItem(props: { file: FileMetadata }) {
             </Box>
         )
     } else if (file.mime_type?.startsWith('image')) {
+        const thumbnail = thumbnailSrcSet(file.thumbnail)
         return <img
-            src={`${file.thumbnail || file.url}`}
-            srcSet={`${file.thumbnail}`}
+            src={thumbnail || file.url}
+            srcSet={thumbnail}
             alt={file.title || file.name}
             // loading="lazy"
             // style={{

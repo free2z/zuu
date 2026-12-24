@@ -22,6 +22,7 @@
   import { CONVERSE_RSS_PATH } from "$lib/converse/feed-filters";
   import { extractPlainText } from "$lib/utils/markdown";
   import { trendingHref } from "$lib/trending.js";
+  import { profilePath } from "$lib/profile-path";
   import { zpageCanonicalPath } from "$lib/zpage-path";
   import MobileFeed from "$lib/components/MobileFeed.svelte";
   import MobileIntro from "$lib/components/MobileIntro.svelte";
@@ -338,6 +339,7 @@
           </article>
         {:else if hero}
           {@const hav = avatarUrl(hero?.creator)}
+          {@const authorHref = profilePath(hero?.creator?.username)}
 
           <div class="group flex flex-col gap-6">
             <!-- Header Meta -->
@@ -402,8 +404,9 @@
               </a>
 
               <!-- Floating Author Badge -->
-              <a
-                href="/{hero?.creator?.username}"
+              <svelte:element
+                this={authorHref ? "a" : "div"}
+                href={authorHref || undefined}
                 class="group/author absolute bottom-4 left-4 z-10 flex items-center gap-3 rounded-2xl border border-border bg-background/90 py-1.5 pr-5 pl-1.5 shadow-lg backdrop-blur-md transition-transform hover:scale-105"
               >
                 <div
@@ -427,7 +430,7 @@
                     {hero?.creator?.full_name || hero?.creator?.username}
                   </span>
                 </div>
-              </a>
+              </svelte:element>
             </div>
 
             <div class="space-y-4">

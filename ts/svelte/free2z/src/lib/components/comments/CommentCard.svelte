@@ -23,6 +23,7 @@
   import { cn } from "$lib/utils";
   import { tStore as t, locale } from "$lib/i18n";
   import CommentReportButton from "$lib/components/moderation/CommentReportButton.svelte";
+  import { profilePath } from "$lib/profile-path";
   import { blockedUsernames, isBlockedIn } from "$lib/stores/blocks";
 
   export let comment: CommentData;
@@ -95,6 +96,7 @@
   // it serves with the reader's session; this covers lists that reached the
   // browser without it (SSR, cached pages).
   $: hiddenByBlock = isBlockedIn($blockedUsernames, comment.author.username);
+  $: authorHref = profilePath(comment.author?.username);
 
   $: isThreadPage = page.url.pathname === `/converse/${comment.uuid}`;
   $: navigationKind = comment.parent
@@ -138,8 +140,9 @@
 {:else}
   <article id={`comment-${comment.uuid}`} class="group/comment scroll-mt-24">
     <div class="flex gap-2.5 sm:gap-3">
-      <a
-        href={`/${comment.author.username}`}
+      <svelte:element
+        this={authorHref ? "a" : "div"}
+        href={authorHref || undefined}
         class="shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
         on:mouseenter={() => (authorHover = true)}
         on:mouseleave={() => (authorHover = false)}
@@ -159,13 +162,14 @@
             {comment.author.username.substring(0, 2).toUpperCase()}
           </Avatar.Fallback>
         </Avatar.Root>
-      </a>
+      </svelte:element>
 
       <div class="min-w-0 flex-1">
         <div class="flex items-start justify-between gap-2">
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <a
-              href={`/${comment.author.username}`}
+            <svelte:element
+              this={authorHref ? "a" : "span"}
+              href={authorHref || undefined}
               class={cn(
                 "truncate text-sm font-semibold tracking-tight transition-colors motion-reduce:transition-none",
                 authorHover ? "text-primary" : "text-foreground",
@@ -176,7 +180,7 @@
               on:blur={() => (authorHover = false)}
             >
               {comment.author.username}
-            </a>
+            </svelte:element>
             <a
               href={`/converse/${comment.uuid}`}
               class="inline-flex shrink-0 items-center gap-1 rounded text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none"
