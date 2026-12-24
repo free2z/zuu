@@ -8,6 +8,8 @@
   export let canShare = false;
   export let maxShares = -1;
   export let selfSharing = true;
+  /** When true, enableScreenShare rejects and the current share stays as it was. */
+  export let enableFails = false;
 
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const peers = new Map<string, any>();
@@ -56,6 +58,18 @@
       canProduceScreenshare: canShare ? "ALLOWED" : "NOT_ALLOWED",
     }),
     config: { maxScreenShareCount: maxShares },
+    roomState: "joined",
+    enableScreenShare: async () => {
+      calls.push("enable");
+      if (enableFails) throw new Error("provider rejected");
+      self.screenShareEnabled = true;
+      emitter("self").emit("screenShareUpdate");
+    },
+    disableScreenShare: async () => {
+      calls.push("disable");
+      self.screenShareEnabled = false;
+      emitter("self").emit("screenShareUpdate");
+    },
   });
   let pending: Array<{
     ids: string[];

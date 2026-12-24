@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  canPublishScreenShare,
   collectScreenShares,
   diffScreenShareSubscriptions,
   deviceCanScreenShare,
   limitScreenShares,
+  performScreenShare,
   pickVisibleScreenShares,
+  publishesOneScreenPerParticipant,
+  screenShareControl,
+  screenShareJoined,
   screenShareNotices,
 } from "../src/lib/utils/concurrent-screen-shares.ts";
 
@@ -164,6 +169,160 @@ test("limit notices cover overflow, the preset cap and unsupported browsers", ()
     screenShareNotices({ ...base, total: 2, visible: 2, canShare: false }),
     [],
   );
+});
+
+const allowed = {
+  intent: "start",
+  joined: true,
+  permission: "ALLOWED",
+  stageStatus: "ON_STAGE",
+  stageKnown: true,
+  deviceCanShare: true,
+  selfSharing: false,
+  activeShares: 1,
+  maxShares: -1,
+  screenShareTracks: { audio: null, video: null },
+};
+
+test("a second participant can start while another share is up", () => {
+  assert.deepEqual(screenShareControl(allowed), { action: "start" });
+  assert.deepEqual(
+    screenShareControl({ ...allowed, maxShares: 0, activeShares: 3 }),
+    { action: "start" },
+  );
+});
+
+test("one screen per participant stays up and is not sent to the provider again", () => {
+  assert.equal(
+    publishesOneScreenPerParticipant({ audio: null, video: { id: "v" } }),
+    true,
+  );
+  assert.equal(publishesOneScreenPerParticipant([{ id: "v" }]), false);
+  assert.deepEqual(
+    screenShareControl({ ...allowed, selfSharing: true, activeShares: 1 }),
+    { action: "blocked", reason: "oneScreen" },
+  );
+  assert.deepEqual(
+    screenShareControl({
+      ...allowed,
+      selfSharing: true,
+      activeShares: 1,
+      screenShareTracks: [{ video: { id: "a" } }],
+    }),
+    { action: "share-another" },
+  );
+});
+
+test("a full room and the stage hold block a new share without a stop", () => {
+  assert.deepEqual(
+    screenShareControl({ ...allowed, maxShares: 1, activeShares: 1 }),
+    { action: "blocked", reason: "roomLimit" },
+  );
+  assert.deepEqual(
+    screenShareControl({
+      ...allowed,
+      permission: "CAN_REQUEST",
+      stageStatus: "OFF_STAGE",
+    }),
+    { action: "blocked", reason: "offStage" },
+  );
+  assert.deepEqual(
+    screenShareControl({
+      ...allowed,
+      permission: "CAN_REQUEST",
+      stageStatus: "ON_STAGE",
+    }),
+    { action: "start" },
+  );
+  assert.deepEqual(
+    screenShareControl({ ...allowed, stageStatus: "OFF_STAGE" }),
+    { action: "blocked", reason: "offStage" },
+  );
+  assert.equal(
+    canPublishScreenShare({
+      permission: "CAN_REQUEST",
+      stageKnown: false,
+    }),
+    false,
+  );
+  assert.equal(screenShareJoined("init"), false);
+  assert.equal(screenShareJoined(undefined), true);
+  assert.deepEqual(
+    screenShareControl({ ...allowed, selfSharing: true, intent: "stop" }),
+    { action: "stop" },
+  );
+});
+
+test("a refused or cancelled start never stops the share that is up", async () => {
+  const calls = [];
+  const sdk = {
+    enableScreenShare: async () => {
+      calls.push("enable");
+      throw new Error("provider rejected");
+    },
+    disableScreenShare: async () => {
+      calls.push("disable");
+    },
+  };
+  assert.equal(
+    await performScreenShare({ action: "start" }, sdk, () => true),
+    "rejected",
+  );
+  const silent = {
+    enableScreenShare: async () => {
+      calls.push("enable-silent");
+    },
+    disableScreenShare: async () => {
+      calls.push("disable");
+    },
+  };
+  assert.equal(
+    await performScreenShare({ action: "start" }, silent, () => false),
+    "rejected",
+  );
+  const cancel = {
+    enableScreenShare: async () => {
+      calls.push("enable-cancel");
+      const error = new Error("picker dismissed");
+      error.name = "NotAllowedError";
+      throw error;
+    },
+    disableScreenShare: async () => {
+      calls.push("disable");
+    },
+  };
+  assert.equal(
+    await performScreenShare({ action: "start" }, cancel, () => true),
+    "cancelled",
+  );
+  assert.equal(
+    await performScreenShare(
+      { action: "blocked", reason: "oneScreen" },
+      sdk,
+      () => true,
+    ),
+    "blocked",
+  );
+  assert.deepEqual(calls, ["enable", "enable-silent", "enable-cancel"]);
+});
+
+test("stopping a share only disables that participant", async () => {
+  const calls = [];
+  let sharing = true;
+  const sdk = {
+    enableScreenShare: async () => {
+      calls.push("enable");
+    },
+    disableScreenShare: async () => {
+      calls.push("disable");
+      sharing = false;
+    },
+  };
+  assert.equal(
+    await performScreenShare({ action: "stop" }, sdk, () => sharing),
+    "ok",
+  );
+  assert.deepEqual(calls, ["disable"]);
 });
 
 test("device support mirrors the RealtimeKit toggle check", () => {

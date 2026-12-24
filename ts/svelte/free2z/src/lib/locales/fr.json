@@ -2401,6 +2401,12 @@
       "overflow": "{visible} écrans partagés affichés sur {total}. Choisissez un nom pour changer d’écran.",
       "unsupported": "Ce navigateur ne peut pas partager l’écran. Vous pouvez toujours regarder les écrans partagés ici.",
       "limitReached": "Cette salle autorise {max} écrans partagés à la fois, et tous sont utilisés. Vous pourrez partager quand quelqu’un arrêtera.",
+      "start": "Partager votre écran",
+      "stop": "Arrêter le partage",
+      "shareAnother": "Partager un autre écran",
+      "oneScreen": "Vous pouvez partager un seul écran à la fois. Celui-ci reste jusqu’à ce que vous l’arrêtiez.",
+      "rejected": "La salle n’a pas accepté ce partage d’écran. Les écrans déjà partagés restent.",
+      "stopError": "Votre partage d’écran n’a pas pu être arrêté. Il est toujours actif.",
       "dismiss": "Fermer"
     },
     "backToProfile": "Retour au profil",

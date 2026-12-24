@@ -2401,6 +2401,12 @@
       "overflow": "Mostrando {visible} de {total} telas compartilhadas. Escolha um nome para trocar de tela.",
       "unsupported": "Este navegador não consegue compartilhar a tela. Você ainda pode assistir às telas compartilhadas aqui.",
       "limitReached": "Esta sala permite {max} telas compartilhadas ao mesmo tempo, e todas estão em uso. Você poderá compartilhar quando alguém parar.",
+      "start": "Compartilhar sua tela",
+      "stop": "Parar de compartilhar",
+      "shareAnother": "Compartilhar outra tela",
+      "oneScreen": "Você pode compartilhar uma tela por vez. Esta continua até você parar.",
+      "rejected": "A sala não aceitou esse compartilhamento de tela. As telas que já estão compartilhadas continuam.",
+      "stopError": "Não foi possível parar o seu compartilhamento de tela. Ele continua ativo.",
       "dismiss": "Dispensar"
     },
     "backToProfile": "Voltar ao perfil",

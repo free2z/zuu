@@ -13,6 +13,7 @@
   import { generateConfig } from "@cloudflare/realtimekit-ui";
   import { withoutNativeRecording } from "$lib/utils/recording-controls";
   import HostRecordingControls from "$lib/components/stream/HostRecordingControls.svelte";
+  import ConcurrentScreenShares from "$lib/components/stream/ConcurrentScreenShares.svelte";
   import MeetingRecordingNotice from "$lib/components/stream/MeetingRecordingNotice.svelte";
   import VideoEffectsPanel from "$lib/components/stream/VideoEffectsPanel.svelte";
   import { defineCustomElements } from "@cloudflare/realtimekit-ui/loader";
@@ -597,6 +598,7 @@
           t={getRtkTranslator($locale)}
           class="min-h-0 w-full flex-1"
         ></rtk-meeting>
+        <ConcurrentScreenShares {meeting} />
         <MeetingRecordingNotice {meeting} {serverRecording} />
       </div>
       <RtkAudioHealth

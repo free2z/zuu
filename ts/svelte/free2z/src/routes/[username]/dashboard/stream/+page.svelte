@@ -60,6 +60,7 @@
   import HostRecordingControls from "$lib/components/stream/HostRecordingControls.svelte";
   import HostBroadcastUsage from "$lib/components/stream/HostBroadcastUsage.svelte";
   import VideoEffectsPanel from "$lib/components/stream/VideoEffectsPanel.svelte";
+  import ConcurrentScreenShares from "$lib/components/stream/ConcurrentScreenShares.svelte";
   import MeetingRecordingNotice from "$lib/components/stream/MeetingRecordingNotice.svelte";
   import { withoutNativeRecording } from "$lib/utils/recording-controls";
   import RtkAudioHealth from "$lib/components/stream/RtkAudioHealth.svelte";
@@ -1958,6 +1959,7 @@
               t={getRtkTranslator($locale)}
               class="min-h-0 w-full flex-1"
             ></rtk-meeting>
+            <ConcurrentScreenShares {meeting} />
             <MeetingRecordingNotice {meeting} serverRecording={hostRecording} />
           </div>
           {#if hostMeetingError}

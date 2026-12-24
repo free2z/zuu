@@ -5,7 +5,10 @@
   import {
     collectScreenShares,
     deviceCanScreenShare,
+    performScreenShare,
     pickVisibleScreenShares,
+    screenShareControl,
+    screenShareJoined,
     screenShareNotices,
     type ScreenShareItem,
     type ScreenShareNotice,
@@ -18,6 +21,12 @@
   let unsupportedDismissed = false;
   let selectedId = "";
   let error = "";
+  let rejection = "";
+  let showStart = false;
+  let showStop = false;
+  let showAnother = false;
+  let showOneScreen = false;
+  let busy = false;
   let revision = 0;
   let disposed = false;
   const owned = new Set<string>();
@@ -43,8 +52,65 @@
   }
 
   function selfCanShare() {
-    // Preset permission, as RealtimeKit's own toggle reads it.
-    return meeting.self?.permissions?.canProduceScreenshare === "ALLOWED";
+    const start = screenShareControl({ ...controlInput(), intent: "start" });
+    if (start.action !== "blocked") return true;
+    return (
+      start.reason === "roomLimit" ||
+      start.reason === "oneScreen" ||
+      start.reason === "unsupported"
+    );
+  }
+
+  function controlInput() {
+    return {
+      joined: screenShareJoined(meeting.self?.roomState),
+      permission: meeting.self?.permissions?.canProduceScreenshare,
+      stageStatus: meeting.stage?.status,
+      stageKnown: Boolean(meeting.stage),
+      deviceCanShare: deviceCanScreenShare(),
+      selfSharing: Boolean(meeting.self?.screenShareEnabled),
+      activeShares: collectScreenShares(participants()).length,
+      maxShares: presetMaxShares(),
+      screenShareTracks: meeting.self?.screenShareTracks,
+    };
+  }
+
+  function updateControls() {
+    const input = controlInput();
+    const start = screenShareControl({ ...input, intent: "start" });
+    const stop = screenShareControl({ ...input, intent: "stop" });
+    showStart = start.action === "start";
+    showAnother = start.action === "share-another";
+    showStop = stop.action === "stop";
+    showOneScreen = start.action === "blocked" && start.reason === "oneScreen";
+  }
+
+  async function run(intent: "start" | "stop") {
+    if (busy || disposed) return;
+    const self = meeting.self;
+    if (!self?.enableScreenShare || !self?.disableScreenShare) return;
+    const decision = screenShareControl({ ...controlInput(), intent });
+    busy = true;
+    try {
+      const result = await performScreenShare(decision, self, () =>
+        Boolean(meeting.self?.screenShareEnabled),
+      );
+      if (disposed) return;
+      if (result === "rejected")
+        rejection = t(
+          "live.screenShares.rejected",
+          "The room did not accept that screen share. Screens already being shared stay up.",
+        );
+      else if (result === "stopFailed")
+        rejection = t(
+          "live.screenShares.stopError",
+          "Your screen share could not be stopped. It is still on.",
+        );
+      else rejection = "";
+      refresh();
+    } finally {
+      busy = false;
+    }
   }
 
   function presetMaxShares() {
@@ -102,6 +168,7 @@
       selfSharing: Boolean(meeting.self?.screenShareEnabled),
       maxShares: presetMaxShares(),
     });
+    updateControls();
     const remoteIds = visible
       .map((share) => share.id)
       .filter((id) => id !== meeting.self.id);
@@ -173,6 +240,8 @@
     joined.on("participantLeft", refresh);
     joined.on("participantsCleared", refresh);
     meeting.self?.on?.("screenShareUpdate", refresh);
+    meeting.self?.on?.("roomJoined", refresh);
+    meeting.self?.on?.("roomLeft", refresh);
     // Preset permissions and stage access can change mid-room.
     meeting.self?.permissions?.on?.("permissionsUpdate", refresh);
     meeting.stage?.on?.("stageStatusUpdate", refresh);
@@ -216,6 +285,8 @@
       joined.off("participantsUpdate", update);
       joined.off("participantLeft", update);
       meeting.self?.off?.("screenShareUpdate", refresh);
+      meeting.self?.off?.("roomJoined", refresh);
+      meeting.self?.off?.("roomLeft", refresh);
       meeting.self?.permissions?.off?.("permissionsUpdate", refresh);
       meeting.stage?.off?.("stageStatusUpdate", refresh);
       for (const { peer, fn } of peerListeners.values())
@@ -237,6 +308,67 @@
   });
 </script>
 
+{#if showStart || showStop || showAnother}
+  <div
+    class="flex flex-wrap items-center gap-2 px-2 py-1"
+    data-testid="screen-share-controls"
+  >
+    {#if showStart}
+      <button
+        type="button"
+        class="cursor-pointer rounded px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 disabled:cursor-not-allowed"
+        data-testid="screen-share-start"
+        disabled={busy}
+        onclick={() => void run("start")}
+      >
+        {t("live.screenShares.start", "Share your screen")}
+      </button>
+    {/if}
+    {#if showAnother}
+      <button
+        type="button"
+        class="cursor-pointer rounded px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 disabled:cursor-not-allowed"
+        data-testid="screen-share-another"
+        disabled={busy}
+        onclick={() => void run("start")}
+      >
+        {t("live.screenShares.shareAnother", "Share another screen")}
+      </button>
+    {/if}
+    {#if showStop}
+      <button
+        type="button"
+        class="cursor-pointer rounded px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 disabled:cursor-not-allowed"
+        data-testid="screen-share-stop"
+        disabled={busy}
+        onclick={() => void run("stop")}
+      >
+        {t("live.screenShares.stop", "Stop sharing")}
+      </button>
+    {/if}
+  </div>
+{/if}
+{#if showOneScreen}
+  <p
+    class="px-2 py-1 text-sm text-amber-200"
+    role="note"
+    data-testid="screen-share-notice-oneScreen"
+  >
+    {t(
+      "live.screenShares.oneScreen",
+      "You can share one screen at a time. This one stays up until you stop it.",
+    )}
+  </p>
+{/if}
+{#if rejection}
+  <p
+    class="px-2 py-1 text-sm text-amber-200"
+    role="note"
+    data-testid="screen-share-notice-rejected"
+  >
+    {rejection}
+  </p>
+{/if}
 {#each notices.filter((notice) => notice.kind !== "overflow" && !(notice.kind === "unsupported" && unsupportedDismissed)) as notice (notice.kind)}
   <p
     class="flex items-center gap-2 px-2 py-1 text-sm text-amber-200"

@@ -2401,6 +2401,12 @@
       "overflow": "Showing {visible} of {total} shared screens. Choose a name to switch screens.",
       "unsupported": "This browser cannot share a screen. You can still watch shared screens here.",
       "limitReached": "This room allows {max} shared screens at once, and all are in use. You can share when someone stops.",
+      "start": "Share your screen",
+      "stop": "Stop sharing",
+      "shareAnother": "Share another screen",
+      "oneScreen": "You can share one screen at a time. This one stays up until you stop it.",
+      "rejected": "The room did not accept that screen share. Screens already being shared stay up.",
+      "stopError": "Your screen share could not be stopped. It is still on.",
       "dismiss": "Dismiss"
     },
     "backToProfile": "Back to Profile",
