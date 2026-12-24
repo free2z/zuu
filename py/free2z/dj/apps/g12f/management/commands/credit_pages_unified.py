@@ -29,7 +29,7 @@ from dj.apps.tuzis.models import ZecMemoDisposition
 from dj.apps.tuzis.zec import (
     CREDIT_BLOCKED_SIGNAL, ZecMemoDispositionConflict,
     ZecMemoDispositionIdentityError, canonical_disposition_note,
-    take_note_disposition_lock,
+    output_index_is_reliable, take_note_disposition_lock,
     disposition_amount_from_tx, record_zec_memo_observation,
 )
 
@@ -117,9 +117,13 @@ def page_instruction(json_memo):
 def _refunded(tx) -> bool:
     """Has an operator recorded that this exact note was refunded?
 
-    Rows only ever exist under the strict canonical identity, so a note the
-    wallet cannot identify exactly cannot have one.
+    Rows only exist under the strict canonical identity. An unreliable
+    output index is not that identity: returning False would fund a note
+    that was refunded at its real index. Callers must not record it.
     """
+    if not output_index_is_reliable(tx):
+        raise ZecMemoDispositionIdentityError(
+            "wallet adapter could not reliably report a pool-local output index")
     try:
         txid, pool, index = canonical_disposition_note(tx)
     except ValueError:
@@ -183,6 +187,7 @@ class Command(BaseCommand):
         self.unidentifiable = 0
         self.conflicts = 0
         self.zero_value = 0
+        self.unreliable = 0
 
         # Could be 2 during interim
         # for address in Address.objects.filter(is_current=True):
@@ -246,6 +251,14 @@ class Command(BaseCommand):
                     why="names a zPage that does not exist")
                 continue
 
+            if not output_index_is_reliable(tx):
+                # Fallback index 0 is not this output. Funding it would
+                # record a page payment for a note refunded at its real
+                # index. Stay blocked until the wallet reports that index,
+                # or an operator has a disposition for the exact note.
+                self.unreliable += 1
+                continue
+
             if _refunded(tx):
                 # The payer got this ZEC back. If the page it named appears
                 # later (restored, or created with that id) the note must not
@@ -301,6 +314,13 @@ class Command(BaseCommand):
                 f"payment note(s) could not be durably identified or "
                 f"reconciled; fix the wallet adapter or review the "
                 f"conflicting audit row"
+            )))
+        if self.unreliable:
+            print(BLOCKED.format(reason=(
+                f"{self.unreliable} page payment note(s) have an unreliable "
+                f"output index and were not funded; blocked until the wallet "
+                f"reports each index exactly or an operator records a "
+                f"disposition for the exact note"
             )))
         if self.zero_value:
             print(f"{self.zero_value} zero-value note(s) carried an "
