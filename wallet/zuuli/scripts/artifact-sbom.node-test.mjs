@@ -23,6 +23,8 @@ import { deflateSync, inflateSync } from "node:zlib";
 import {
   appImagePayloadOffset,
   artifactSbomWorkflowFailures,
+  shippedSbomScanInputFailures,
+  syftInventoryConfigFailures,
   extractTarArchive,
   extractDmg,
   finalizeArtifactSbom,
@@ -3441,4 +3443,57 @@ test("workflow contract catches removal or weakening of artifact scans", () => {
     ),
     "every Linux verification must independently supply the exact Cargo lock",
   );
+  const macosSourceInput = release.replace(
+    "path: wallet/zuuli/artifact-sbom-work/macos-dmg/root,\n            config: wallet/zuuli/syft-artifact.yaml,",
+    "path: wallet/zuuli,\n            config: wallet/zuuli/syft.yaml,",
+  );
+  assert.notEqual(macosSourceInput, release);
+  assert.ok(
+    artifactSbomWorkflowFailures(packaging, macosSourceInput).some((failure) =>
+      failure.includes(
+        "release macos-dmg: SBOM input is the excluded source tree, not the unpacked shipped payload",
+      ),
+    ),
+    "a macOS DMG scan cannot use the excluded source tree",
+  );
+  const macosZipSourceInput = packaging.replace(
+    "path: wallet/zuuli/artifact-sbom-work/macos-zip/root\n          config: wallet/zuuli/syft-artifact.yaml",
+    "path: wallet/zuuli\n          config: wallet/zuuli/syft.yaml",
+  );
+  assert.notEqual(macosZipSourceInput, packaging);
+  assert.ok(
+    artifactSbomWorkflowFailures(macosZipSourceInput, release).some((failure) =>
+      failure.includes(
+        "packaging macos-zip: SBOM input is the excluded source tree, not the unpacked shipped payload",
+      ),
+    ),
+    "a macOS app ZIP scan cannot use the excluded source tree",
+  );
+});
+
+test("artifact SBOM config cannot inherit the excluded source tree", () => {
+  const sourceYaml = readFileSync(resolve(appRoot, "syft.yaml"), "utf8");
+  const artifactYaml = readFileSync(
+    resolve(appRoot, "syft-artifact.yaml"),
+    "utf8",
+  );
+  assert.deepEqual(syftInventoryConfigFailures(sourceYaml, artifactYaml), []);
+  const excluded = `${artifactYaml}\nexclude:\n  - "**/node_modules/**"\n  - "**/target/**"\n  - "**/dist/**"\n  - "**/release-artifacts/**"\n`;
+  assert.ok(
+    syftInventoryConfigFailures(sourceYaml, excluded).some((failure) =>
+      failure.includes("excludes shipped payload path **/dist/**"),
+    ),
+    "syft-artifact.yaml cannot drop dist the way the source config does",
+  );
+  const opened = sourceYaml.replace('  - "**/release-artifacts/**"\n', "");
+  assert.notEqual(opened, sourceYaml);
+  assert.ok(
+    syftInventoryConfigFailures(opened, artifactYaml).some((failure) =>
+      failure.includes("no longer excludes **/release-artifacts/**"),
+    ),
+  );
+  assert.deepEqual(shippedSbomScanInputFailures("", "packaging"), [
+    "packaging: shipped SBOM scans must cover exactly android, ios, linux-appimage, linux-deb, linux-rpm, macos-dmg, macos-zip",
+    "packaging: labeled source inventory scans changed",
+  ]);
 });

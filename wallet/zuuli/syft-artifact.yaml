@@ -1,6 +1,9 @@
 # Shipped-artifact inventory. The input is an unpacked package payload, never
 # the source tree. File metadata stays enabled so Syft package discovery and the
 # repository's independent complete-file reconciliation see the same boundary.
+# Do not copy syft.yaml's excludes. That file drops node_modules, target, dist,
+# and release-artifacts, and the workflow policy rejects this config if it
+# starts excluding shipped payload paths.
 file:
   metadata:
     selection: "all"

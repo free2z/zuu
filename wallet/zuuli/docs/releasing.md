@@ -80,6 +80,14 @@ closed. Archive size, entry-count, and expanded-byte ceilings bound extraction
 resource use. The release manifest then hashes the artifact, SBOM, and binding
 record, and protected jobs attest every member of `release-artifacts`.
 
+`wallet/zuuli/syft.yaml` is only the labeled source inventory. It excludes
+`node_modules`, `target`, `dist`, and `release-artifacts` and selects no file
+metadata, so it is a lockfile inventory. The workflow policy fails if an
+artifact scan uses that config, scans `wallet/zuuli` itself, or if
+`syft-artifact.yaml` grows the same excludes. Windows has no job in
+`zuuli-packaging.yml` or `zuuli-release.yml`, so there is no Windows package
+to scan and the source inventory is not used in its place.
+
 One #379 acceptance item remains separate from artifact fidelity: the release
 train does not yet reconcile each source-declared dependency set with the
 components discovered in every Android, iOS, Linux, and macOS artifact SBOM.
