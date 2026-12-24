@@ -24,9 +24,11 @@
 	# AGENTS.md "It's a real upstream regression -> branch, PR, pin, resume".
 	#
 	# free2z/librustzcash `f2z/parameter-download-tls-nu8` is upstream `main`
-	# plus one commit: zcash_proofs parameter downloads move from minreq 2
+	# plus two commits: zcash_proofs parameter downloads move from minreq 2
 	# (rustls 0.21 and its obsolete certificate trust) to minreq 3 on the
-	# maintained rustls 0.23 line, with loopback tests for the lazy reader.
+	# maintained rustls 0.23 line, with loopback tests for the lazy reader,
+	# and an explicit URL port outside 1..=65535 is rejected before minreq
+	# builds the download request.
 	#
 	# The earlier RustCrypto pre-release pin removal is gone from the delta:
 	# upstream dropped those pins itself when it moved to secp256k1 0.33 and

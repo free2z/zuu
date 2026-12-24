@@ -15,13 +15,14 @@ const SUBMODULE_PATH = "z/zcash/librustzcash";
 // mainnet NU7 and NU8 activation without any `zcash_unstable` cfg, and has
 // itself dropped the stale RustCrypto pins our earlier delta removed) plus one
 // security overlay: zcash_proofs parameter downloads move to minreq 3 on the
-// maintained rustls 0.23 line, with loopback tests for the lazy reader.
+// maintained rustls 0.23 line, with loopback tests for the lazy reader, and an
+// explicit URL port outside 1..=65535 is rejected before that request is built.
 //
 // Retire the overlay only when upstream carries a maintained parameter-download
 // TLS path; verify all incident chains and shipping native builds before
 // dropping the bridge. See docs/DEPENDENCIES.md.
 const EXPECTED_LIBRUSTZCASH_SHA =
-  "bc3105033ed6e2edb905b02dc49b64efa3372cb5";
+  "b34d9fc589d84800936abff665044c73304f120f";
 const SEND_SOURCE =
   "wallet/plugins/tauri-plugin-zcash/src/wallet/send.rs";
 const NATIVE_SEND_POLICY_SOURCE =
