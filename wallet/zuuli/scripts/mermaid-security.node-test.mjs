@@ -95,4 +95,8 @@ test("creator-controlled Mermaid render stays off the free2z UI thread", async (
   assert.doesNotMatch(component, /import\(["']mermaid["']\)|mermaid\.render/);
   assert.match(component, /worker\.terminate\(\)/);
   assert.match(worker, /await mermaid\.render\(/);
+  // The prebuilt `linkedom/worker` file inlines domutils, so the htmlparser2
+  // override cannot patch it. The worker must import the package entry.
+  assert.doesNotMatch(worker, /from ["']linkedom\/worker["']/);
+  assert.match(worker, /from ["']linkedom["']/);
 });
