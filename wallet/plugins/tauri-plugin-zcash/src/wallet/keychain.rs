@@ -324,6 +324,29 @@ impl SeedStore {
         self.backend.get(wallet_id).map_err(Error::from)
     }
 
+    /// Read one historical encrypted seed using that directory's own salt.
+    ///
+    /// This never writes or deletes. The filename is the nonce identity and is
+    /// not required to already be a canonical UUID.
+    pub(crate) fn read_legacy_encrypted_seed(
+        data_dir: &std::path::Path,
+        wallet_id: &str,
+    ) -> std::result::Result<Zeroizing<String>, SecureStoreError> {
+        let safe = !wallet_id.is_empty()
+            && wallet_id.len() <= 128
+            && matches!(
+                std::path::Path::new(wallet_id)
+                    .components()
+                    .collect::<Vec<_>>()
+                    .as_slice(),
+                [std::path::Component::Normal(name)] if name.to_str() == Some(wallet_id)
+            );
+        if !safe {
+            return Err(SecureStoreError::Corrupt);
+        }
+        legacy_file::get(data_dir, wallet_id)
+    }
+
     /// Delete native and legacy records. Not-found is idempotent; every other
     /// backend or filesystem error is surfaced to the wallet transition.
     pub fn delete_seed_phrase(&self, wallet_id: &str) -> Result<()> {

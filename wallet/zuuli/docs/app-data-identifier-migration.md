@@ -116,6 +116,16 @@ does not read custody files, call `SeedStore`, create a manifest, write an impor
 journal, mutate either application-data tree, or publish wallets to runtime
 state. A pre-manifest single-wallet layout has no durable wallet ID, so custody
 presence is reported only when its directory has one encrypted entry plus its
-salt; the preview never guesses an identity. Import authorization, custody
-decryption/validation, crash-safe journaling, publication, and UI remain later
-slices of issue #272.
+salt; the preview never guesses an identity.
+
+`confirm_legacy_wallet_import` is the separate operator decision. It copies
+nothing until `confirm` is true and `walletSelector` is the exact legacy
+manifest wallet id (`wallet.sqlite` for the one pre-manifest database). A
+refusal leaves both trees unchanged. The import stages a new canonical
+database without replacing an existing file, precommits a generation-bound
+journal, publishes the canonical manifest, and only then stores native custody
+after the legacy directory's own salt decrypts a seed that matches every
+database UFVK. A crash before that journal is marked committed is rolled back
+on startup, so the half-written identity does not become the current wallet.
+The legacy tree is never deleted or rewritten. A duplicate wallet id or UFVK
+is left untouched unless the operator sets `keepSeparate`.

@@ -12,6 +12,7 @@ macro_rules! with_zcash_commands {
             recover_phone_wallet,
             show_phone_backup,
             preview_legacy_wallet_import,
+            confirm_legacy_wallet_import,
             retry_wallet_cleanup,
             get_seed_phrase,
             get_backup_seed_phrase,

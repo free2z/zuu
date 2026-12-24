@@ -150,6 +150,36 @@ pub struct LegacyWalletPreview {
     pub encrypted_custody_present: bool,
 }
 
+/// Operator decision for one exact preserved legacy wallet.
+///
+/// `confirm` must be true or the import writes nothing. `wallet_selector` is
+/// the legacy manifest wallet id, or `wallet.sqlite` for a pre-manifest
+/// single wallet. `keep_separate` is the only non-destructive duplicate
+/// resolution; without it a matching identity or viewing key is not copied.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfirmLegacyWalletImportArgs {
+    pub wallet_selector: String,
+    pub confirm: bool,
+    #[serde(default)]
+    pub keep_separate: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum LegacyWalletImportOutcome {
+    Refused,
+    Duplicate,
+    Imported,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyWalletImportResult {
+    pub outcome: LegacyWalletImportOutcome,
+    pub wallet_id: Option<String>,
+}
+
 impl From<crate::app_data_migration::MigrationOutcome> for LegacyAppDataStatus {
     fn from(outcome: crate::app_data_migration::MigrationOutcome) -> Self {
         if outcome == crate::app_data_migration::MigrationOutcome::LegacyImportPending {
