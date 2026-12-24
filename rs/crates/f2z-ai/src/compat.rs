@@ -3,7 +3,7 @@
 //! Compatibility input is deliberately converted to the unified request
 //! before admission reaches the metered backend. Unknown members are rejected
 //! here rather than forwarded to a provider.
-use f2z_ai_proto::chat::ChatRequest;
+use f2z_ai_proto::chat::{ChatRequest, ResponseFormat};
 use serde_json::{Map, Value};
 
 /// Decode the documented OpenAI Chat Completions request subset into the
@@ -435,7 +435,13 @@ pub fn decode_chat_completions(input: &[u8]) -> Result<ChatRequest, DecodeError>
         native.insert(key, value);
     }
     match serde_json::from_value(Value::Object(native.clone())) {
-        Ok(request) => Ok(request),
+        Ok(mut request) => {
+            // `Value` has already sorted object members. Re-read only the
+            // schema objects as `OrderedJson` and keep them when they are the
+            // same JSON the checks above accepted (zuu#1793).
+            restore_schema_member_order(input, &mut request)?;
+            Ok(request)
+        }
         Err(_) => {
             // Nested shapes were checked above. Diagnose any future native
             // scalar constraint at its submitted top-level field, without
@@ -458,6 +464,74 @@ pub fn decode_chat_completions(input: &[u8]) -> Result<ChatRequest, DecodeError>
             Err(DecodeError::new("/", "invalid_field"))
         }
     }
+}
+
+/// Members of the original bytes whose order must survive `serde_json::Value`.
+/// Every other member is ignored here; unknown members were already refused.
+#[derive(serde::Deserialize)]
+struct CallerSchemaOrder {
+    #[serde(default)]
+    tools: Vec<ToolSchemaOrder>,
+    #[serde(default)]
+    response_format: Option<ResponseSchemaOrder>,
+}
+
+#[derive(serde::Deserialize)]
+struct ToolSchemaOrder {
+    function: FunctionSchemaOrder,
+}
+
+#[derive(serde::Deserialize)]
+struct FunctionSchemaOrder {
+    parameters: f2z_ai_proto::OrderedJson,
+}
+
+#[derive(serde::Deserialize)]
+struct ResponseSchemaOrder {
+    #[serde(default)]
+    json_schema: Option<JsonSchemaSchemaOrder>,
+}
+
+#[derive(serde::Deserialize)]
+struct JsonSchemaSchemaOrder {
+    schema: f2z_ai_proto::OrderedJson,
+}
+
+fn restore_schema_member_order(input: &[u8], request: &mut ChatRequest) -> Result<(), DecodeError> {
+    let ordered: CallerSchemaOrder =
+        serde_json::from_slice(input).map_err(|_| DecodeError::new("/", "invalid_json"))?;
+    if ordered.tools.len() != request.tools.len() {
+        return Err(DecodeError::new("/tools", "invalid_field"));
+    }
+    for (index, (tool, ordered_tool)) in request.tools.iter_mut().zip(ordered.tools).enumerate() {
+        if ordered_tool.function.parameters.to_value() != tool.parameters.to_value() {
+            return Err(DecodeError::new(
+                &format!("/tools/{index}/function/parameters"),
+                "invalid_field",
+            ));
+        }
+        tool.parameters = ordered_tool.function.parameters;
+    }
+    if let Some(ResponseFormat::JsonSchema { json_schema }) = &mut request.response_format {
+        let Some(schema) = ordered
+            .response_format
+            .and_then(|format| format.json_schema)
+            .map(|schema| schema.schema)
+        else {
+            return Err(DecodeError::new(
+                "/response_format/json_schema/schema",
+                "required",
+            ));
+        };
+        if schema.to_value() != json_schema.schema.to_value() {
+            return Err(DecodeError::new(
+                "/response_format/json_schema/schema",
+                "invalid_field",
+            ));
+        }
+        json_schema.schema = schema;
+    }
+    Ok(())
 }
 
 fn checked_object<'a>(
@@ -1216,5 +1290,29 @@ mod tests {
             let error = decode_chat_completions(request.to_string().as_bytes()).unwrap_err();
             assert_eq!((error.param.as_str(), error.reason), (param, reason));
         }
+    }
+    #[test]
+    fn schema_member_order_is_the_callers() {
+        // Raw text, not `json!`: a `Value` would sort `type` after `properties`
+        // before this function ever saw the body (zuu#1793).
+        let parameters = r#"{"type":"object","properties":{"zeta":{"type":"string"},"alpha":{"type":"integer"}},"required":["zeta","alpha"]}"#;
+        let schema = r#"{"properties":{"reasoning":{"type":"string"},"answer":{"type":"number"}},"required":["reasoning","answer"],"type":"object"}"#;
+        let body = format!(
+            r#"{{"model":"m","messages":[{{"role":"user","content":"hi"}}],"tools":[{{"type":"function","function":{{"name":"lookup","description":"Look up","parameters":{parameters},"strict":false}}}}],"response_format":{{"type":"json_schema","json_schema":{{"name":"answer","strict":true,"schema":{schema}}}}}}}"#
+        );
+        let request = decode_chat_completions(body.as_bytes()).unwrap();
+        let decoded = request.tools[0].parameters.to_string();
+        let type_at = decoded.find("\"type\"").expect("type");
+        let properties_at = decoded.find("\"properties\"").expect("properties");
+        assert!(
+            type_at < properties_at,
+            "type was sorted after properties: {decoded}"
+        );
+        assert_eq!(decoded, parameters);
+        let ResponseFormat::JsonSchema { json_schema } = request.response_format.as_ref().unwrap()
+        else {
+            panic!("response_format was not json_schema");
+        };
+        assert_eq!(json_schema.schema.to_string(), schema);
     }
 }
