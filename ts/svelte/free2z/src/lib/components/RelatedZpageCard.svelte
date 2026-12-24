@@ -4,6 +4,7 @@
   import { ArrowRight } from "@lucide/svelte";
   import { markdownToPlainText } from "$lib/utils/plainText";
   import FeaturedImageFrame from "$lib/components/FeaturedImageFrame.svelte";
+  import { profilePath } from "$lib/profile-path";
   import { zpageCanonicalPath } from "$lib/zpage-path";
 
   export let story: any;
@@ -35,6 +36,7 @@
   }
 
   $: href = articleHref();
+  $: authorHref = profilePath(story?.creator?.username);
   // Server-chosen preview (#51); `featured_image` for an older backend.
   $: cardImage = story?.preview_image ?? story?.featured_image;
   $: imageUrl = buildAssetUrl(cardImage?.thumbnail || cardImage?.url);
@@ -98,8 +100,9 @@
     {/if}
 
     <div class="mt-auto flex items-center justify-between gap-3 pt-5">
-      <a
-        href="/{story?.creator?.username || ''}"
+      <svelte:element
+        this={authorHref ? "a" : "div"}
+        href={authorHref || undefined}
         class="flex min-h-11 min-w-0 items-center gap-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
       >
         <span
@@ -112,7 +115,7 @@
           {/if}
         </span>
         <span class="truncate">{authorName()}</span>
-      </a>
+      </svelte:element>
       <a
         {href}
         class="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-medium text-primary hover:underline"

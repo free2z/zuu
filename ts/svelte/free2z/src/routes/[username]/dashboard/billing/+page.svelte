@@ -29,6 +29,7 @@
     requestedPaymentTab,
     type PaymentTab,
   } from "$lib/billing-payment-tab";
+  import { profilePath } from "$lib/profile-path";
   import { cn } from "$lib/utils.js";
   import { formatTuzis, formatTuzisDeficit } from "$lib/utils/format-tuzis";
   import {
@@ -2098,12 +2099,16 @@
                                 @{subscription.star.username}
                               </span>
                             {:else}
-                              <a
+                              {@const starHref = profilePath(
+                                subscription.star.username,
+                              )}
+                              <svelte:element
+                                this={starHref ? "a" : "span"}
                                 class="block min-h-6 truncate text-sm font-bold transition-colors hover:text-primary"
-                                href={`/${subscription.star.username}`}
+                                href={starHref || undefined}
                               >
                                 @{subscription.star.username}
-                              </a>
+                              </svelte:element>
                             {/if}
                             <!-- Issue: never claim a renewal date the
                                  subscription cannot reach. When the ceiling

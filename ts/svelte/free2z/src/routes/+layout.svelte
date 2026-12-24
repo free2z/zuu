@@ -50,6 +50,7 @@
   import type { Event } from "$lib/api/f2z.schemas";
   import { getCurrentLocale, locale, setLocale, tStore as t } from "$lib/i18n";
   import { goto, invalidate, invalidateAll } from "$app/navigation";
+  import { profilePath } from "$lib/profile-path";
   import { ACCOUNT_BALANCE_DEPENDENCY } from "$lib/account-balance";
   import { isSdkFlow } from "$lib/sdk-flow";
   import { isLiveStreamPath } from "$lib/utils/stream-path";
@@ -228,9 +229,11 @@
             action: {
               label: $t("common.navigation.notifications", "Notifications"),
               onClick: () => {
-                goto(
-                  `/${encodeURIComponent($currentUser?.username || "")}/dashboard/notifications`,
+                const href = profilePath(
+                  $currentUser?.username,
+                  "dashboard/notifications",
                 );
+                if (href) goto(href);
               },
             },
           },
