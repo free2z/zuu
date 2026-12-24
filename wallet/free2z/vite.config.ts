@@ -79,7 +79,9 @@ export default defineConfig({
     // Pre-bundle the worker's cold dependencies before tests/dev navigation;
     // otherwise Vite discovers them on the first diagram and reloads the app
     // while the disposable worker is still rendering.
-    include: ["linkedom/worker", "mermaid"],
+    // `linkedom`, not `linkedom/worker`: the worker export is a prebuilt file
+    // that inlines domutils and ignores the htmlparser2 override.
+    include: ["linkedom", "mermaid"],
     exclude: ["@mlc-ai/web-llm"],
     esbuildOptions: {
       define: {
