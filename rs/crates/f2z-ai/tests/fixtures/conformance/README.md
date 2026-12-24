@@ -198,8 +198,8 @@ that directory is removed in the same follow-up.
 Every success fixture pins the entire non-streamed `response` and the ordered
 full `chunks` array. The compat run also holds the provider request to the
 fixture's `expect.provider_request`, so the decoder is held to the native
-request. Two differences are tolerated: member order inside a JSON Schema
-(zuu#1793, open), and `n: 1`, which the decoder accepts without forwarding.
+request. Schema member order is compared (zuu#1793). One difference is
+tolerated: `n: 1`, which the decoder accepts without forwarding.
 `anthropic_compat_tool_loop_round1` / `_round2` are the two rounds of an
 Anthropic tool loop with thinking. `a_compat_tool_loop_with_thinking_round_trips_the_signature`
 chains them: it builds round two's assistant turn only from round one's compat
