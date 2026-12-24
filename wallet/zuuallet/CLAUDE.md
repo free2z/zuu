@@ -22,7 +22,7 @@ npm run tauri build
 
 - React 18 + ReactDOM 18
 - TypeScript 5
-- TailwindCSS 3
+- TailwindCSS 4
 - Zustand 5 (state management)
 - Vite 6 (bundler)
 - qr-scanner 1.4 (camera QR code scanning)
@@ -53,7 +53,7 @@ npm run tauri build
    }
    ```
 2. Add matching request/response interfaces to `src/types/index.ts`.
-3. Ensure the Rust command is registered in the plugin (see `tauri-plugin-zcash/CLAUDE.md`).
+3. Ensure the Rust command is registered in the plugin (see `../plugins/tauri-plugin-zcash/CLAUDE.md`).
 
 ## Design rules
 
