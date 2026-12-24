@@ -1018,10 +1018,13 @@ KEEP_REINDEX_LIMIT = 500
 #a log-based metric counts it until the durable ``g12f.reindex_creator_pages``
 #producer replaces the bounded loop.
 KEEP_REINDEX_TRUNCATED_EVENT = "account_kept_reindex_truncated"
-#At most this many memberships (soonest expiry first) are re-armed INSIDE the
-#keep's transaction, so the keep's lock and its work stay bounded however
-#many members or memberships the account has. The post-commit re-check then
-#re-arms every one, in batches of ``KEEP_REARM_BATCH``.
+#Not-yet-due memberships re-armed inside the keep's transaction (soonest
+#expiry first). Memberships already inside the renewal window are not
+#subject to this cap: every one of them is re-armed before commit, in
+#batches of ``KEEP_REARM_BATCH``. A count cap there dropped every due
+#membership past it onto the post-commit continuation, and a crash between
+#commit and that continuation lost the renewal. The post-commit re-check
+#still walks every membership afterwards.
 KEEP_REARM_IN_TRANSACTION_LIMIT = 200
 KEEP_REARM_BATCH = 500
 #How long a keep token, minted by a successful sign-in, may be spent.
@@ -1437,10 +1440,9 @@ def keep_account(keep_token: str, *, browser_nonce: str | None = None):
         transaction.on_commit(lambda: _notify_cancelled(creator.pk))
         # In the transaction, not on commit: the renewal jobs commit with the
         # reactivation or not at all (a keep token cannot be spent twice, so
-        # a lost post-commit enqueue could never be retried).
-        # Bounded: the soonest-expiring memberships -- the ones a lost
-        # re-arm could cost before the daily backstop looks -- re-arm here;
-        # the post-commit re-check below covers every one.
+        # a lost post-commit enqueue could never be retried). Every membership
+        # already inside the renewal window is re-armed here, in batches. The
+        # cap applies only past that window, soonest first.
         _rearm_incoming_renewals(creator.pk, limit=KEEP_REARM_IN_TRANSACTION_LIMIT)
         #...and once more after commit: a pending job that a worker claimed
         # before this commit read the account still inactive and scheduled
@@ -1518,14 +1520,17 @@ def _rearm_incoming_renewals(creator_pk: int, *, limit: int | None = None) -> in
     connector joins it): a failure rolls the keep back, unspent, and the
     holder tries again.
 
-    ``limit`` bounds the work (the keep passes
-    ``KEEP_REARM_IN_TRANSACTION_LIMIT``): only that many memberships, the
-    soonest to expire first, since those are the ones whose window is open
-    or about to open. Without it every membership is re-armed, in
-    primary-key batches of ``KEEP_REARM_BATCH`` (the post-commit re-check).
-    A membership whose window opens later still has its own pending job, and
-    the daily ``renew_subs`` backstop sweeps the window either way. Returns
-    how many memberships were re-armed.
+    ``limit`` (the keep passes ``KEEP_REARM_IN_TRANSACTION_LIMIT``) caps only
+    memberships whose window has not opened (``expires > now + RENEWAL_LEAD``),
+    soonest first. Every membership already inside that window is re-armed
+    here, in primary-key batches of ``KEEP_REARM_BATCH``: the daily sweep
+    skips an inactive creator, so a due membership left to the post-commit
+    continuation can expire before the next sweep if that continuation is
+    lost. Without ``limit`` every membership is re-armed, in the same
+    primary-key batches (the post-commit re-check). A membership whose window
+    opens later still has its own pending job, and the daily ``renew_subs``
+    backstop sweeps the window either way. Returns how many memberships were
+    re-armed.
     """
     from .models import Subscription
     from .tasks import RENEWAL_LEAD, defer_renewal
@@ -1542,17 +1547,28 @@ def _rearm_incoming_renewals(creator_pk: int, *, limit: int | None = None) -> in
                           pull_forward=True)
         return len(batch)
 
-    if limit is not None:
-        return rearm(list(rows.order_by("expires", "pk")
-                          .values_list("pk", "expires")[:limit]))
-    done, after = 0, 0
-    while True:
-        batch = list(rows.filter(pk__gt=after).order_by("pk")
-                     .values_list("pk", "expires")[:KEEP_REARM_BATCH])
-        if not batch:
-            return done
-        done += rearm(batch)
-        after = batch[-1][0]
+    def rearm_in_pk_pages(qs) -> int:
+        # Same keyset as the post-commit walk: one bounded query per page,
+        # ``pk`` only moves forward, so a page boundary cannot skip a row.
+        done, after = 0, 0
+        while True:
+            batch = list(qs.filter(pk__gt=after).order_by("pk")
+                         .values_list("pk", "expires")[:KEEP_REARM_BATCH])
+            if not batch:
+                return done
+            done += rearm(batch)
+            after = batch[-1][0]
+
+    if limit is None:
+        return rearm_in_pk_pages(rows)
+    due_until = now + RENEWAL_LEAD
+    done = rearm_in_pk_pages(rows.filter(expires__lte=due_until))
+    if limit > 0:
+        done += rearm(list(
+            rows.filter(expires__gt=due_until).order_by("expires", "pk")
+            .values_list("pk", "expires")[:limit]
+        ))
+    return done
 
 
 def _rearm_incoming_renewals_robust(creator_pk: int) -> None:
