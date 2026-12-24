@@ -1,4 +1,7 @@
-import { parseHTML } from "linkedom/worker";
+// `linkedom/worker` is a prebuilt bundle that inlines its own domutils, so the
+// htmlparser2 override to domutils 4.1.2 never reaches it (GHSA-42h4-gpjh-8xhf,
+// GHSA-67qx-9g9r-35qr). The package entry resolves those dependencies.
+import { parseHTML } from "linkedom";
 import {
   MERMAID_MAX_EDGES,
   MERMAID_MAX_SOURCE_CHARS,
