@@ -103,3 +103,137 @@ export function deviceCanScreenShare(
 ): boolean {
   return Boolean(nav?.mediaDevices && "getDisplayMedia" in nav.mediaDevices);
 }
+
+const STAGE_HOLD = new Set(["OFF_STAGE", "REQUESTED_TO_JOIN_STAGE"]);
+
+/**
+ * Publish permission, matching RealtimeKit 2.2 `enableScreenShare`.
+ * `ALLOWED` may publish. `CAN_REQUEST` may publish only after the stage
+ * hold lifts. Anything else may not. Missing stage state stays held.
+ */
+export function canPublishScreenShare(input: {
+  permission?: string | null;
+  stageStatus?: string | null;
+  stageKnown: boolean;
+}): boolean {
+  if (input.permission === "ALLOWED") return true;
+  if (input.permission !== "CAN_REQUEST") return false;
+  if (!input.stageKnown || !input.stageStatus) return false;
+  return !STAGE_HOLD.has(input.stageStatus);
+}
+
+/** A test double with no room state is treated as already joined. */
+export function screenShareJoined(roomState: unknown): boolean {
+  if (typeof roomState !== "string") return true;
+  return roomState === "joined";
+}
+
+/**
+ * RealtimeKit 2.2 exposes one `{ audio, video }` pair per peer. An array
+ * would mean this SDK build can publish more than one share for one person.
+ */
+export function publishesOneScreenPerParticipant(tracks: unknown): boolean {
+  return !Array.isArray(tracks);
+}
+
+export type ScreenShareControl =
+  | { action: "start" }
+  | { action: "stop" }
+  | { action: "share-another" }
+  | {
+      action: "blocked";
+      reason:
+        | "unsupported"
+        | "notJoined"
+        | "notAllowed"
+        | "offStage"
+        | "roomLimit"
+        | "oneScreen";
+    };
+
+export function screenShareControl(input: {
+  intent: "start" | "stop";
+  joined: boolean;
+  permission?: string | null;
+  stageStatus?: string | null;
+  stageKnown: boolean;
+  deviceCanShare: boolean;
+  selfSharing: boolean;
+  activeShares: number;
+  /** Preset cap. Zero or negative means the provider set no cap. */
+  maxShares: number;
+  screenShareTracks: unknown;
+}): ScreenShareControl {
+  if (input.intent === "stop") {
+    return input.selfSharing
+      ? { action: "stop" }
+      : { action: "blocked", reason: "notAllowed" };
+  }
+  if (!input.deviceCanShare)
+    return { action: "blocked", reason: "unsupported" };
+  if (!input.joined) return { action: "blocked", reason: "notJoined" };
+  const publish = {
+    permission: input.permission,
+    stageStatus: input.stageStatus,
+    stageKnown: input.stageKnown,
+  };
+  if (input.permission === "CAN_REQUEST" && !canPublishScreenShare(publish))
+    return { action: "blocked", reason: "offStage" };
+  if (!canPublishScreenShare(publish))
+    return { action: "blocked", reason: "notAllowed" };
+  // The meeting UI hides sharing while the stage hold is on, including for
+  // a preset that would otherwise allow it. Do not publish past that hold.
+  if (
+    input.stageKnown &&
+    input.stageStatus &&
+    STAGE_HOLD.has(input.stageStatus)
+  )
+    return { action: "blocked", reason: "offStage" };
+  // A second call replaces the track and a failed publish can drop it.
+  if (
+    input.selfSharing &&
+    publishesOneScreenPerParticipant(input.screenShareTracks)
+  )
+    return { action: "blocked", reason: "oneScreen" };
+  if (input.maxShares > 0 && input.activeShares >= input.maxShares)
+    return { action: "blocked", reason: "roomLimit" };
+  if (input.selfSharing) return { action: "share-another" };
+  return { action: "start" };
+}
+
+function shareWasCancelled(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("name" in error)) return false;
+  const name = String((error as { name?: unknown }).name);
+  return name === "NotAllowedError" || name === "AbortError";
+}
+
+/**
+ * Start, add, or stop. A refusal never calls `disableScreenShare`, so a
+ * share that is already up is not taken down by this control.
+ */
+export async function performScreenShare(
+  decision: ScreenShareControl,
+  sdk: {
+    enableScreenShare: () => Promise<unknown>;
+    disableScreenShare: () => Promise<unknown>;
+  },
+  sharingNow: () => boolean,
+): Promise<"ok" | "rejected" | "cancelled" | "stopFailed" | "blocked"> {
+  if (decision.action === "blocked") return "blocked";
+  if (decision.action === "stop") {
+    try {
+      await sdk.disableScreenShare();
+    } catch {
+      return "stopFailed";
+    }
+    return sharingNow() ? "stopFailed" : "ok";
+  }
+  try {
+    await sdk.enableScreenShare();
+  } catch (error) {
+    if (shareWasCancelled(error)) return "cancelled";
+    return "rejected";
+  }
+  // RealtimeKit swallows a refused publish and resolves. Trust the flag.
+  return sharingNow() ? "ok" : "rejected";
+}

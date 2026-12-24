@@ -6,6 +6,7 @@ type FixtureProps = {
   canShare?: boolean;
   maxShares?: number;
   selfSharing?: boolean;
+  enableFails?: boolean;
 };
 
 /** Mount the fixture and return the list that collects browser errors. */
@@ -186,6 +187,83 @@ test("tells a permitted sharer when this browser cannot share a screen", async (
   ).toBeVisible();
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toHaveCount(0);
+  await page.evaluate(() => window.__shareFixture.dispose());
+  expect(browserErrors).toEqual([]);
+});
+
+test("a second participant shares beside the ones already up", async ({
+  page,
+}) => {
+  const browserErrors = await mountFixture(page, {
+    canShare: true,
+    maxShares: -1,
+    selfSharing: false,
+  });
+  await page.getByTestId("screen-share-start").click();
+  await expect
+    .poll(() => page.evaluate(() => window.__shareFixture.calls))
+    .toContain("enable");
+  const calls = await page.evaluate(() => window.__shareFixture.calls);
+  expect(calls).not.toContain("disable");
+  await expect(
+    page.getByTestId("screen-share-grid").getByText("Ada", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByTestId("screen-share-grid").getByText("You", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByTestId("screen-share-notice-oneScreen")).toBeVisible();
+  await page.evaluate(() => window.__shareFixture.dispose());
+  expect(browserErrors).toEqual([]);
+});
+
+test("stopping your share leaves everyone else's screen up", async ({
+  page,
+}) => {
+  const browserErrors = await mountFixture(page, {
+    canShare: true,
+    maxShares: -1,
+    selfSharing: true,
+  });
+  await expect(page.getByTestId("screen-share-notice-oneScreen")).toBeVisible();
+  await expect(page.getByTestId("screen-share-another")).toHaveCount(0);
+  await page.getByTestId("screen-share-stop").click();
+  await expect
+    .poll(() => page.evaluate(() => window.__shareFixture.calls))
+    .toContain("disable");
+  const calls = await page.evaluate(() => window.__shareFixture.calls);
+  expect(calls).not.toContain("enable");
+  await expect(
+    page.getByTestId("screen-share-grid").getByText("You", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByTestId("screen-share-grid").getByText("Ada", { exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() => window.__shareFixture.dispose());
+  expect(browserErrors).toEqual([]);
+});
+
+test("a refused share does not stop screens that are already up", async ({
+  page,
+}) => {
+  const browserErrors = await mountFixture(page, {
+    canShare: true,
+    maxShares: -1,
+    selfSharing: false,
+    enableFails: true,
+  });
+  await page.getByTestId("screen-share-start").click();
+  await expect(page.getByTestId("screen-share-notice-rejected")).toContainText(
+    "did not accept",
+  );
+  const calls = await page.evaluate(() => window.__shareFixture.calls);
+  expect(calls).toContain("enable");
+  expect(calls).not.toContain("disable");
+  await expect(
+    page.getByTestId("screen-share-grid").getByText("Ada", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByTestId("screen-share-grid").getByText("Bea", { exact: true }),
+  ).toBeVisible();
   await page.evaluate(() => window.__shareFixture.dispose());
   expect(browserErrors).toEqual([]);
 });

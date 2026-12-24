@@ -2401,6 +2401,12 @@
       "overflow": "Se muestran {visible} de {total} pantallas compartidas. Elige un nombre para cambiar de pantalla.",
       "unsupported": "Este navegador no puede compartir la pantalla. Aun así puedes ver aquí las pantallas compartidas.",
       "limitReached": "Esta sala permite {max} pantallas compartidas a la vez y todas están en uso. Podrás compartir cuando alguien deje de hacerlo.",
+      "start": "Compartir tu pantalla",
+      "stop": "Dejar de compartir",
+      "shareAnother": "Compartir otra pantalla",
+      "oneScreen": "Puedes compartir una pantalla a la vez. Esta sigue hasta que la detengas.",
+      "rejected": "La sala no aceptó esa pantalla compartida. Las que ya se comparten siguen.",
+      "stopError": "No se pudo dejar de compartir tu pantalla. Sigue activa.",
       "dismiss": "Cerrar"
     },
     "backToProfile": "Volver al perfil",
