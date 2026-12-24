@@ -1009,15 +1009,11 @@ def release_deleted_usernames(*, now=None, limit: int = 500) -> int:
 # (:func:`keep_account`), reactivates the account and then signs in.
 
 GRACE_PERIOD = timedelta(days=30)
-#At most this many published pages are re-queued for search when an
-#account is kept (most recently updated first), so the keep answers fast.
+# The old post-commit loop stopped after this many pages (most recently
+# updated first) and left the rest unindexed until the next save. The keep
+# no longer truncates: it defers ``g12f.reindex_creator_pages``, which walks
+# every published page. The regression still builds more than this many.
 KEEP_REINDEX_LIMIT = 500
-#``jsonPayload.event`` of the one-line WARNING a keep writes when it stops
-#at ``KEEP_REINDEX_LIMIT``. Written with ``jobs.logs.emit_json_line`` so it
-#is structured in the web process too (whose root handler is plain text):
-#a log-based metric counts it until the durable ``g12f.reindex_creator_pages``
-#producer replaces the bounded loop.
-KEEP_REINDEX_TRUNCATED_EVENT = "account_kept_reindex_truncated"
 #Not-yet-due memberships re-armed inside the keep's transaction (soonest
 #expiry first). Memberships already inside the renewal window are not
 #subject to this cap: every one of them is re-armed before commit, in
@@ -1430,13 +1426,22 @@ def keep_account(keep_token: str, *, browser_nonce: str | None = None):
         _bump_carrying_identities(creator, EVENT_ACCOUNT_DELETION_CANCELLED)
         _record_event(creator, "cancelled", requested_at=requested.isoformat(),
                       purge_after=purge_after.isoformat())
-        # After commit, NOT in the keep's transaction: the work grows with the
-        # account's published pages, and a keep must never roll back (and
-        # cost the holder their account at the purge date) because a large
-        # inventory outlasted the request. Missing search vectors only cost
-        # findability until a page is next saved.
-        kept_for_index = creator.pk
-        transaction.on_commit(lambda: _reindex_published_pages_robust(kept_for_index))
+        # One job, in this transaction: it commits with the keep or not at
+        # all. The old post-commit loop stopped at KEEP_REINDEX_LIMIT, and a
+        # crash there dropped every page it had not reached. The batch task
+        # walks every published page and commits its successor with each
+        # batch, so a crash between batches resumes from the stored cursor.
+        # The index jobs run later, on the worker; the inventory cannot time
+        # out the keep. The epoch is the one this keep just bumped, so a job
+        # from an earlier keep no-ops after another deletion or keep.
+        from dj.apps.g12f.tasks import reindex_creator_pages
+        from dj.apps.jobs.transactional import defer_in_transaction
+
+        defer_in_transaction(
+            reindex_creator_pages.configure(),
+            creator_id=creator.pk,
+            account_epoch=creator.kt_account_epoch,
+        )
         transaction.on_commit(lambda: _notify_cancelled(creator.pk))
         # In the transaction, not on commit: the renewal jobs commit with the
         # reactivation or not at all (a keep token cannot be spent twice, so
@@ -1454,54 +1459,6 @@ def keep_account(keep_token: str, *, browser_nonce: str | None = None):
         extra={"event": "account_deletion_cancelled", "user_id": creator.pk},
     )
     return creator, claims
-
-
-def _reindex_published_pages_robust(creator_pk: int) -> None:
-    """Deactivation dropped the account's search vectors; put them back.
-
-    Runs after the keep commits. Primary keys only, streamed: a large
-    account's page content is never loaded, and each page costs one small
-    read and one job insert. A failure is logged, loudly, and changes
-    nothing about the keep."""
-    from .models import zPage
-    from .signals import reindex_published_zpage
-
-    try:
-        pages = (zPage.objects.filter(creator_id=creator_pk, is_published=True)
-                 .order_by("-updated_at", "-pk").only("pk"))
-        done = 0
-        for page in pages.iterator(chunk_size=500):
-            if done >= KEEP_REINDEX_LIMIT:
-                # Bounded so the keep answers promptly whatever the
-                # inventory (it runs before the response is sent). The rest
-                # is indexed when next saved; a durable batched reindex task
-                # replaces this once registered (register first, ).
-                _note_reindex_truncated(creator_pk, done)
-                break
-            reindex_published_zpage(page)
-            done += 1
-    except Exception:
-        logger.exception("account kept: page reindex failed: user=%s", creator_pk)
-
-
-def _note_reindex_truncated(creator_pk: int, reindexed: int) -> None:
-    """The countable line for a keep that stopped at ``KEEP_REINDEX_LIMIT``.
-
-    Ids and counts only. Its own ``try``: a logging failure must not turn a
-    truncated reindex into a reported reindex failure."""
-    from dj.apps.jobs.logs import emit_json_line
-
-    try:
-        emit_json_line(
-            logger,
-            {"event": KEEP_REINDEX_TRUNCATED_EVENT, "user_id": creator_pk,
-             "reindexed": reindexed, "limit": KEEP_REINDEX_LIMIT},
-            "WARNING",
-            f"account kept: reindexed only the {reindexed} most recent "
-            f"pages: user={creator_pk}",
-        )
-    except Exception:
-        logger.exception("account kept: truncation line failed: user=%s", creator_pk)
 
 
 def _rearm_incoming_renewals(creator_pk: int, *, limit: int | None = None) -> int:

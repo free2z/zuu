@@ -1478,71 +1478,178 @@ def test_staff_still_see_a_pending_authors_ai_turns(creator_factory, admin_clien
     assert page.status_code == 200 and change in page.content.decode()
 
 
+def _pending_with_page(creator_factory, username):
+    """A pending account and one published page, without the HTTP stack."""
+    user = creator_factory(username=username, password=PASSWORD)
+    zPage.objects.create(
+        creator=user, free2zaddr=str(uuid.uuid4()), title="t",
+        description="d", content="c", is_published=True,
+        vanity=f"{username}-page")
+    account_deletion.schedule_deletion(
+        _fresh(user), confirm_username=username,
+        auth_epoch=_fresh(user).kt_account_epoch)
+    pending = _fresh(user)
+    token, nonce = account_deletion.mint_keep_token(
+        pending, methods=["password"], credential="session")
+    return pending, token, nonce
+
+
 def test_a_keep_never_waits_on_or_rolls_back_for_the_page_reindex(
-    holder, mocker, django_capture_on_commit_callbacks,
+    creator_factory, mocker, django_capture_on_commit_callbacks,
 ):
-    """The reindex grows with the account's pages: it runs after the keep
-    commits, and its failure is logged, never a lost keep."""
+    """The keep commits one batch-task job and does not index pages itself.
+    A later index failure cannot un-keep the account."""
+    from procrastinate.contrib.django.models import ProcrastinateJob
+
+    from dj.apps.g12f.tasks import reindex_creator_pages
+
+    holder, token, nonce = _pending_with_page(creator_factory, "reindex_later")
     calls = mocker.patch("dj.apps.g12f.signals.reindex_published_zpage",
                          side_effect=RuntimeError("index down"))
-    browser, token = _pending_login("leaving_soon")
     with django_capture_on_commit_callbacks(execute=False) as callbacks:
-        assert _keep(token, browser).status_code == 200
-    assert calls.call_count == 0                       # nothing inside the keep
-    assert _fresh(holder).is_active
+        creator, _ = account_deletion.keep_account(token, browser_nonce=nonce)
+    assert calls.call_count == 0
+    assert creator.is_active
+    job = ProcrastinateJob.objects.get(
+        task_name="g12f.reindex_creator_pages", args__creator_id=holder.pk)
     for callback in callbacks:
-        callback()                                     # raises nothing
+        callback()
+    assert calls.call_count == 0 and _fresh(holder).is_active
+    with pytest.raises(RuntimeError, match="index down"):
+        reindex_creator_pages(**job.args)
     assert calls.call_count == 1 and _fresh(holder).is_active
 
 
-def test_the_keep_reindex_is_bounded(holder, mocker, monkeypatch, caplog,
-                                     django_capture_on_commit_callbacks):
-    monkeypatch.setattr(account_deletion, "KEEP_REINDEX_LIMIT", 1)
-    zPage.objects.create(creator=_fresh(holder), free2zaddr=str(uuid.uuid4()), title="t2",
-                         description="d", content="c", is_published=True)
-    calls = mocker.patch("dj.apps.g12f.signals.reindex_published_zpage")
-    browser, token = _pending_login("leaving_soon")
-    # emit_json_line logs below WARNING; the severity is the JSON's own.
-    with caplog.at_level(logging.INFO, logger="dj.apps.g12f.account_deletion"):
-        with django_capture_on_commit_callbacks(execute=True):
-            assert _keep(token, browser).status_code == 200
-    assert calls.call_count == 1
-    lines = [json.loads(r.getMessage()) for r in caplog.records
-             if r.name == "dj.apps.g12f.account_deletion"
-             and account_deletion.KEEP_REINDEX_TRUNCATED_EVENT in r.getMessage()]
-    assert lines == [{
-        "severity": "WARNING",
-        "message": f"account kept: reindexed only the 1 most recent pages: user={holder.pk}",
-        "event": "account_kept_reindex_truncated",
-        "user_id": holder.pk, "reindexed": 1, "limit": 1,
-    }]
+def test_the_reindex_job_commits_with_the_keep_or_not_at_all(creator_factory, mocker):
+    """No post-commit window: if the batch task cannot be queued, the keep
+    rolls back with it and the token is still good."""
+    from procrastinate.contrib.django.models import ProcrastinateJob
+
+    from dj.apps.jobs import transactional
+
+    real = transactional.defer_in_transaction
+
+    def boom(deferrer, **kwargs):
+        if deferrer.job.task_name == "g12f.reindex_creator_pages":
+            raise RuntimeError("queue down")
+        return real(deferrer, **kwargs)
+
+    holder, token, nonce = _pending_with_page(creator_factory, "reindex_atomic")
+    mocker.patch("dj.apps.jobs.transactional.defer_in_transaction", side_effect=boom)
+    with pytest.raises(RuntimeError, match="queue down"):
+        account_deletion.keep_account(token, browser_nonce=nonce)
+    assert not _fresh(holder).is_active
+    assert not ProcrastinateJob.objects.filter(
+        task_name="g12f.reindex_creator_pages", args__creator_id=holder.pk,
+    ).exists()
+    mocker.stopall()
+    creator, _ = account_deletion.keep_account(token, browser_nonce=nonce)
+    assert creator.is_active
+    assert ProcrastinateJob.objects.filter(
+        task_name="g12f.reindex_creator_pages",
+        args__creator_id=creator.pk,
+        args__account_epoch=creator.kt_account_epoch,
+    ).count() == 1
 
 
-def test_the_reindex_truncation_line_is_structured_in_every_process(
-    holder, mocker, monkeypatch, caplog, django_capture_on_commit_callbacks,
+def test_a_keep_reindexes_every_published_page_past_the_old_cap(
+    creator_factory, django_capture_on_commit_callbacks,
 ):
-    """A log-based metric counts ``jsonPayload.event``. The keep runs in the
-    web process, whose root handler has NO JSON formatter, so the line must
-    be JSON in its own message: the plain formatter and the worker's
-    pass-through formatter both leave it one line with a top-level event."""
-    from dj.free2z.log_json import WorkerRootJSONFormatter
+    """More published pages than ``KEEP_REINDEX_LIMIT``, including ones older
+    than the page the old recency cap would have kept.
 
-    monkeypatch.setattr(account_deletion, "KEEP_REINDEX_LIMIT", 1)
-    zPage.objects.create(creator=_fresh(holder), free2zaddr=str(uuid.uuid4()), title="t2",
-                         description="d", content="c", is_published=True)
-    mocker.patch("dj.apps.g12f.signals.reindex_published_zpage")
-    browser, token = _pending_login("leaving_soon")
-    with caplog.at_level(logging.INFO, logger="dj.apps.g12f.account_deletion"):
-        with django_capture_on_commit_callbacks(execute=True):
-            assert _keep(token, browser).status_code == 200
-    record = next(r for r in caplog.records
-                  if account_deletion.KEEP_REINDEX_TRUNCATED_EVENT in r.getMessage())
-    for formatter in (logging.Formatter(), WorkerRootJSONFormatter()):
-        rendered = formatter.format(record)
-        assert "\n" not in rendered
-        line = json.loads(rendered)
-        assert line["event"] == account_deletion.KEEP_REINDEX_TRUNCATED_EVENT
-        assert line["severity"] == "WARNING" and line["user_id"] == holder.pk
+    The keep only queues the batch task, inside its transaction. Running the
+    first batch then stopping — a crash between batches — leaves a successor
+    job that committed with that batch. Resuming from that row, and from each
+    row it commits, queues an index job for every published page and not the
+    draft.
+    """
+    from procrastinate.contrib.django.models import ProcrastinateJob
+
+    from dj.apps.g12f.tasks import (
+        CREATOR_PAGE_REINDEX_BATCH_SIZE, reindex_creator_pages,
+    )
+
+    holder, token, nonce = _pending_with_page(creator_factory, "reindex_all")
+    creator = _fresh(holder)
+    older = timezone.now() - timezone.timedelta(days=400)
+    existing = set(zPage.objects.filter(
+        creator=creator, is_published=True).values_list("pk", flat=True))
+    assert existing
+    rows = zPage.objects.bulk_create([
+        zPage(
+            creator=creator,
+            free2zaddr=str(uuid.uuid4()),
+            vanity=f"kept-{i}-{uuid.uuid4().hex[:8]}",
+            title="t",
+            content="c",
+            is_published=True,
+            published_at=older,
+            created_at=older,
+            updated_at=older,
+        )
+        for i in range(account_deletion.KEEP_REINDEX_LIMIT)
+    ])
+    draft = zPage.objects.bulk_create([
+        zPage(
+            creator=creator,
+            free2zaddr=str(uuid.uuid4()),
+            vanity=f"draft-{uuid.uuid4().hex[:8]}",
+            title="t",
+            content="c",
+            is_published=False,
+            created_at=older,
+            updated_at=timezone.now(),
+        )
+    ])[0]
+    published_ids = existing | {row.pk for row in rows}
+    assert len(published_ids) > account_deletion.KEEP_REINDEX_LIMIT
+    # auto_now stamps bulk rows with "now"; pin them older than the page the
+    # account already had, which is what the recency cap used to keep.
+    zPage.objects.filter(pk__in=[row.pk for row in rows]).update(
+        updated_at=older, published_at=older)
+    ProcrastinateJob.objects.filter(task_name__in=(
+        "search.index_zpage", "search.index_multilingual_zpage",
+        "g12f.reindex_creator_pages",
+    )).delete()
+    with django_capture_on_commit_callbacks(execute=False):
+        account_deletion.keep_account(token, browser_nonce=nonce)
+    assert _fresh(holder).is_active
+    root = ProcrastinateJob.objects.get(task_name="g12f.reindex_creator_pages")
+    assert root.args["creator_id"] == holder.pk
+    assert root.args["account_epoch"] == _fresh(holder).kt_account_epoch
+    assert int(root.args.get("after_pk", 0)) == 0
+    assert not ProcrastinateJob.objects.filter(task_name="search.index_zpage").exists()
+
+    reindex_creator_pages(**root.args)
+    first_indexed = {
+        job.args["zpage_id"]
+        for job in ProcrastinateJob.objects.filter(task_name="search.index_zpage")
+    }
+    assert len(first_indexed) == CREATOR_PAGE_REINDEX_BATCH_SIZE
+    assert first_indexed < published_ids
+    successor = ProcrastinateJob.objects.exclude(pk=root.pk).get(
+        task_name="g12f.reindex_creator_pages")
+    assert successor.args["after_pk"] == max(first_indexed)
+    assert successor.args["account_epoch"] == root.args["account_epoch"]
+
+    # The crashed worker is gone. The only cursor is the successor row.
+    seen = {root.pk}
+    while True:
+        job = (ProcrastinateJob.objects.filter(task_name="g12f.reindex_creator_pages")
+               .exclude(pk__in=seen).order_by("id").first())
+        if job is None:
+            break
+        seen.add(job.pk)
+        reindex_creator_pages(**job.args)
+
+    indexed = {
+        job.args["zpage_id"]
+        for job in ProcrastinateJob.objects.filter(task_name="search.index_zpage")
+    }
+    assert indexed == published_ids
+    assert draft.pk not in indexed
+    assert len(seen) > 2
 
 
 def test_end_grace_now_is_stage_only_and_feeds_the_ordinary_purge(holder, monkeypatch):
