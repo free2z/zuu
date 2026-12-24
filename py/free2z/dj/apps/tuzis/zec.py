@@ -72,6 +72,15 @@ CREDIT_UNBACKED_SIGNAL = "CREDIT UNBACKED"
 # Imported above as EVENT_AMOUNT_MAX = dj.apps.events.models.AMOUNT_MAX.
 
 
+def output_index_is_reliable(tx: dict) -> bool:
+    """False only when the adapter marked the index as a fallback.
+
+    Callers that pass a real index omit the flag. Only the SQLite schema
+    fallback sets ``output_index_reliable`` to false and substitutes 0.
+    """
+    return tx.get("output_index_reliable") is not False
+
+
 def note_output_index(tx: dict) -> int:
     """The index of this note within its transaction, or 0 if unreported.
 
@@ -211,6 +220,14 @@ class AmbiguousRefundedNote(ValueError):
     The note cannot be matched to (or distinguished from) the refunded one, so
     it is neither issued nor silently skipped: callers page, and a human
     decides.
+    """
+
+
+class UnreliableOutputIndex(ValueError):
+    """A pool was reported, but the output index is not an identity.
+
+    The SQLite fallback substitutes 0. A non-empty pool does not make that
+    zero exact, so issuance must not run. Nothing is written.
     """
 
 
@@ -804,7 +821,7 @@ def notify_pending_note(*, creator, txid: str, output_index: int,
 
 
 def watch_instant_credits(*, confirmed_keys, pending_keys, now=None,
-                          pending_visible: bool = True):
+                          pending_visible: bool = True, ambiguous_txids=()):
     """Reconcile instant credits against what the wallet still holds.
 
     ``confirmed_keys`` / ``pending_keys`` are sets of ``(txid, pool,
@@ -875,8 +892,12 @@ def watch_instant_credits(*, confirmed_keys, pending_keys, now=None,
         if not watched:
             return [], [], []
 
+        # A fallback index is not evidence the watched output is still here,
+        # and it is not evidence it left. Leave those receipts on the watch
+        # list until the wallet reports the index exactly.
+        ambiguous = set(ambiguous_txids)
         settled, unverifiable = [], []
-        if not confirmed_keys and not pending_keys:
+        if not confirmed_keys and not pending_keys and not ambiguous:
             return [], [], watched
 
         if not pending_visible:
@@ -890,6 +911,8 @@ def watch_instant_credits(*, confirmed_keys, pending_keys, now=None,
                     receipt.settled_at = now
                     receipt.save(update_fields=["settled_at"])
                     settled.append(receipt)
+                elif receipt.txid in ambiguous:
+                    continue
                 else:
                     unverifiable.append(receipt)
             return settled, [], unverifiable
@@ -901,7 +924,7 @@ def watch_instant_credits(*, confirmed_keys, pending_keys, now=None,
                 receipt.settled_at = now
                 receipt.save(update_fields=["settled_at"])
                 settled.append(receipt)
-            elif key in pending_keys:
+            elif key in pending_keys or receipt.txid in ambiguous:
                 continue
             else:
                 receipt.vanished_at = now
@@ -992,12 +1015,14 @@ def credit_zec_purchase(
     action: str = "buy_2z",
     confirmations: int | None = None,
     instant: bool = False,
+    output_index_reliable: bool = True,
 ) -> ZecCreditReceipt:
     """Issue 2Z for one received ZEC note, exactly once, atomically.
 
     Raises:class:`AlreadyCredited` if a receipt for ``(txid, output_index)``
-    already exists, and:class:`RefundedZecNote` if an operator recorded this
-    exact note as refunded — nothing is written in either case.
+    already exists, :class:`RefundedZecNote` if an operator recorded this
+    exact note as refunded, and :class:`UnreliableOutputIndex` if the caller
+    flags the index as a fallback. Nothing is written in any of those cases.
 
     Everything else happens inside a single ``transaction.atomic()``:
 
@@ -1016,6 +1041,12 @@ def credit_zec_purchase(
     # paymentd-producer-guard-v1: includes the policy-1 capture boundary.
     from zcashrpc.paymentd_mode import require_legacy_producer
     require_legacy_producer()
+    # Before any receipt, legacy claim, or refund lookup. A non-empty pool
+    # plus the fallback index 0 is not the note that was refunded at its
+    # real index, and it is not safe to issue against either.
+    if output_index_reliable is False:
+        raise UnreliableOutputIndex(
+            "wallet output index is unreliable; refusing an ambiguous note")
     # Import here: dj.apps.g12f imports from dj.apps.tuzis.
     from dj.apps.events.dispatch import create_durable_event
     from dj.apps.g12f.models.transaction import Transaction
