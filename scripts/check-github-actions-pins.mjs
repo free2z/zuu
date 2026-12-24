@@ -978,6 +978,12 @@ const REQUIRED_STEP_ENVIRONMENTS = new Map([
       ["REQUIRED_JOBS_JSON", "${{ toJSON(needs) }}"],
     ]),
   ],
+  [
+    // The Kotlin jar cache is a second rust-cache in this job. Its Cargo home
+    // must stay off the plugin registry that the earlier step restores.
+    "rust_android_32\0Restore pinned Kotlin compiler jars",
+    new Map([["CARGO_HOME", "${{ runner.temp }}/kotlin-jvm-cargo-home"]]),
+  ],
 ]);
 const REQUIRED_STEP_WORKING_DIRECTORIES = new Map([
   ["rust_clippy\0Verify pinned Linux build image", "/"],
