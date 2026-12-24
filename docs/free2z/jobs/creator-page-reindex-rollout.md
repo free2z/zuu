@@ -2,26 +2,28 @@
 
 ## Release 1: register only
 
-This release registers `g12f.reindex_creator_pages` and its reclaim policy.
-The task processes stable primary-key batches and carries the creator account
-epoch in every continuation. Each batch locks the creator row while validating
-the epoch and deletion state. It does not have a producer yet; `keep_account`
-continues using its existing bounded post-commit reindex behavior.
+`g12f.reindex_creator_pages` and its reclaim policy shipped in #1515. The task
+processes stable primary-key batches and carries the creator account epoch in
+every continuation. Each batch locks the creator row while validating the
+epoch and deletion state.
 
 The task is classified `NEVER` for automatic reclaim. Its downstream search
-jobs can make paid OpenAI calls, so replaying a batch can repeat charges. The
-database and queue operations also have no enforced whole-task deadline. This
-release does not claim exactly-once indexing, deduplicated paid calls, or
-bounded retry cost. A later release needs durable batch progress and a reviewed
-paid-work retry budget before enabling automatic recovery or the keep producer.
+jobs can make paid OpenAI calls, so replaying a batch that already committed
+can repeat charges. The database and queue operations also have no enforced
+whole-task deadline. This does not claim exactly-once indexing, deduplicated
+paid calls, or bounded retry cost.
 
-## Release 2: enable the producer
+## Release 2: the keep producer
 
-In a separate release, change `keep_account` to transactionally defer the new
-task with the creator ID and current `kt_account_epoch`, and remove the legacy
-`KEEP_REINDEX_LIMIT` producer path. Verify every published page is reached
-across continuation jobs, and retain the account visibility and epoch checks.
-That producer release must also decide how partial batch failures recover
-without unbounded repeat charges. Until the producer and recovery work ship,
-this is only the register phase of #1305; the truncation metric and bounded
-renewal rearm remain unresolved.
+`keep_account` transactionally defers that task with the creator id and the
+`kt_account_epoch` the keep just bumped, and no longer stops after
+`KEEP_REINDEX_LIMIT` pages. Each batch commits its successor job in the same
+transaction as that batch's index jobs. A crash after a committed batch
+leaves the successor queued, so the rest of the pages are not dropped.
+Visibility and epoch checks are unchanged. A failure before that commit rolls
+the batch back; automatic reclaim stays off so a replay cannot repeat paid
+index calls.
+
+Renewal re-arm is unchanged (#1837). Renewal metrics and deployment ordering
+on #1305 stay open. The truncation log is gone because the keep no longer
+truncates.
