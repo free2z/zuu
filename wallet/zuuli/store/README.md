@@ -77,9 +77,14 @@ negative controls reject tester identities, lookalikes and suffixed domains.
 
 The editorial fixture remains solely for Free2Z's own captures. Free2Z and
 E2E2Z listing media landed in #1662 and this change does not replace those
-bytes. Their catalogs bind these shared capture scripts, so the contract digest
-fails closed until a later recapture; historical evidence is not relabelled
-current.
+bytes. Their catalogs bind the shared capture scripts together with
+`zuuli/package.json` and `zuuli/package-lock.json`. Every validation recomputes
+`contractDigest` from those inputs and requires the capture record and catalog
+policy to carry that hash, including when source enforcement is off. A change
+to one of those inputs, including a zuuli lockfile-only change, is recorded by
+writing the new hash; it is not a recapture, and `sourceSha` and the screenshot
+bytes stay the historical capture. A change to what those scenes render still
+fails closed until a later recapture.
 
 The rendering environment is immutable:
 `ghcr.io/free2z/zuuli-store-capture@sha256:13c508c86e0a458c180059dbb6fa6e45406fcd01e24f5416de7c78acf8b57be9`
