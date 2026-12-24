@@ -910,24 +910,87 @@ def _members_due(holder, creator_factory, count):
     return subs
 
 
-def test_the_in_transaction_re_arm_is_bounded_and_soonest_first(
+def test_the_in_transaction_re_arm_covers_every_due_membership(
     holder, creator_factory, monkeypatch, django_capture_on_commit_callbacks,
 ):
-    """However many memberships the account has, the keep's transaction
-    re-arms at most KEEP_REARM_IN_TRANSACTION_LIMIT of them -- the ones that
-    expire first -- and the post-commit re-check re-arms every one."""
-    from dj.apps.g12f.test_renew_subscription import _renew_jobs
+    """Every membership inside the renewal window is re-armed in the keep
+    transaction. Past that window the transaction still takes only
+    KEEP_REARM_IN_TRANSACTION_LIMIT, soonest first, and the post-commit
+    re-check re-arms those too."""
+    from procrastinate.contrib.django.models import ProcrastinateJob
 
-    monkeypatch.setattr(account_deletion, "KEEP_REARM_IN_TRANSACTION_LIMIT", 2)
-    subs = _members_due(holder, creator_factory, 4)
+    from dj.apps.g12f.tasks import RENEWAL_LEAD
+    from dj.apps.g12f.test_renew_subscription import _make_sub, _renew_jobs
+
+    monkeypatch.setattr(account_deletion, "KEEP_REARM_IN_TRANSACTION_LIMIT", 1)
+    due = _members_due(holder, creator_factory, 3)
+    later = [
+        _make_sub(
+            creator_factory(username=f"later_fan_{i}", tuzis=Decimal("50")),
+            _fresh(holder), max_price=Decimal("5"),
+            # Past the window, created soonest-last so expiry order is not
+            # primary-key order.
+            expires=timezone.now() + RENEWAL_LEAD + timezone.timedelta(days=3 - i),
+        )
+        for i in range(2)
+    ]
+    ProcrastinateJob.objects.all().delete()
     browser, token = _pending_login("leaving_soon")
     with django_capture_on_commit_callbacks(execute=False) as callbacks:
         assert _keep(token, browser).status_code == 200
-    armed = [s for s in subs if _renew_jobs(s).filter(status="todo").exists()]
-    assert armed == subs[-2:]                  # the two soonest to expire
+    assert [s for s in due if _renew_jobs(s).filter(status="todo").exists()] == due
+    armed_later = [s for s in later if _renew_jobs(s).filter(status="todo").exists()]
+    assert armed_later == later[-1:]           # the one soonest past the window
     for callback in callbacks:
         callback()
-    assert all(_renew_jobs(s).filter(status="todo").count() == 1 for s in subs)
+    assert all(
+        _renew_jobs(s).filter(status="todo").count() == 1 for s in (*due, *later)
+    )
+
+
+def test_a_keep_re_arms_every_due_membership_past_the_old_cap(
+    holder, monkeypatch, django_capture_on_commit_callbacks,
+):
+    """More due memberships than KEEP_REARM_IN_TRANSACTION_LIMIT, and the
+    post-commit continuation never runs: every one is still re-armed.
+
+    The old cap kept only the soonest page inside the transaction and left
+    the rest to that continuation. A crash between commit and the
+    continuation dropped them, and the daily sweep does not look again
+    before they can expire."""
+    from collections import Counter
+
+    from procrastinate.contrib.django.models import ProcrastinateJob
+
+    from dj.apps.g12f.models import Subscription
+
+    count = account_deletion.KEEP_REARM_IN_TRANSACTION_LIMIT + 1
+    monkeypatch.setattr(account_deletion, "KEEP_REARM_BATCH", 80)
+    Creator.objects.filter(pk=holder.pk).update(member_price=Decimal("5"))
+    fans = Creator.objects.bulk_create([
+        Creator(username=f"due_fan_{i}") for i in range(count)
+    ])
+    now = timezone.now()
+    star = _fresh(holder)
+    subs = Subscription.objects.bulk_create([
+        Subscription(
+            fan=fan, star=star, max_price=Decimal("5"),
+            # All inside the 24h window. Later rows expire later, which is
+            # what the old soonest-first cap dropped.
+            expires=now + timezone.timedelta(minutes=30 + i),
+        )
+        for i, fan in enumerate(fans)
+    ])
+    ProcrastinateJob.objects.all().delete()
+    browser, token = _pending_login("leaving_soon")
+    with django_capture_on_commit_callbacks(execute=False):
+        assert _keep(token, browser).status_code == 200
+    jobs = ProcrastinateJob.objects.filter(
+        task_name="g12f.renew_subscription", status="todo",
+    )
+    assert Counter(job.args["subscription_id"] for job in jobs) == {
+        sub.pk: 1 for sub in subs
+    }
 
 
 def test_the_post_commit_re_check_re_arms_every_membership_in_batches(
