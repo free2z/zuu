@@ -19,6 +19,7 @@
   } from "@lucide/svelte";
   import GitHubBrandIcon from "$lib/components/GitHubBrandIcon.svelte";
   import { tStore as t } from "$lib/i18n";
+  import { profilePath } from "$lib/profile-path";
   import { currentUser, isAuthenticated } from "$lib/stores/auth";
   import LanguageSelector from "$lib/components/layout/LanguageSelector.svelte";
   import ModeToggle from "$lib/components/layout/ModeToggle.svelte";
@@ -108,28 +109,23 @@
       class="flex min-h-0 flex-1 [scrollbar-width:none] flex-col gap-4 overflow-y-auto px-5 py-4 [&::-webkit-scrollbar]:hidden"
       data-testid="mobile-menu-scroll"
     >
-      {#if $isAuthenticated && $currentUser?.username}
-        <a
-          href="/{$currentUser.username}/dashboard/notifications"
-          onclick={() => (open = false)}
-          class={navLinkClass(
-            `/${$currentUser.username}/dashboard/notifications`,
-          )}
-          aria-current={isActivePath(
-            `/${$currentUser.username}/dashboard/notifications`,
-          )
-            ? "page"
-            : undefined}
-          data-testid="mobile-menu-notifications"
-        >
-          <Bell
-            class={navIconClass(
-              `/${$currentUser.username}/dashboard/notifications`,
-            )}
-            aria-hidden="true"
-          />
-          {$t("common.navigation.notifications", "Notifications")}
-        </a>
+      {#if $isAuthenticated}
+        {@const notificationsHref = profilePath(
+          $currentUser?.username,
+          "dashboard/notifications",
+        )}
+        {#if notificationsHref}
+          <a
+            href={notificationsHref}
+            onclick={() => (open = false)}
+            class={navLinkClass(notificationsHref)}
+            aria-current={isActivePath(notificationsHref) ? "page" : undefined}
+            data-testid="mobile-menu-notifications"
+          >
+            <Bell class={navIconClass(notificationsHref)} aria-hidden="true" />
+            {$t("common.navigation.notifications", "Notifications")}
+          </a>
+        {/if}
       {/if}
 
       {#if $isAuthenticated && $currentUser?.username}

@@ -6,6 +6,7 @@
   import { Button } from "$lib/components/ui/button";
   import { ArrowUp, Loader2, Search } from "@lucide/svelte";
   import { tStore as t } from "$lib/i18n";
+  import { profilePath } from "$lib/profile-path";
   import {
     createAbortDeadline,
     asRelativeZpagePageUrl,
@@ -457,8 +458,10 @@
         )}
       >
         {#each creators as creator (creator.username)}
-          <a
-            href={`/${creator.username}`}
+          {@const href = profilePath(creator?.username)}
+          <svelte:element
+            this={href ? "a" : "div"}
+            href={href || undefined}
             class="group relative flex size-40 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-(--f2z-border-primary) bg-(--f2z-bg-secondary)/90 text-center no-underline transition-colors hover:border-(--f2z-accent-primary)/45 focus-visible:ring-2 focus-visible:ring-(--f2z-accent-primary)/30 focus-visible:outline-none"
             aria-label={$t(
               "homepage.viewCreatorProfile",
@@ -507,7 +510,7 @@
             >
               @{creator.username}
             </span>
-          </a>
+          </svelte:element>
         {/each}
       </div>
     </section>
