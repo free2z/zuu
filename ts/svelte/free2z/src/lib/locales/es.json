@@ -1760,7 +1760,7 @@
         "toggle": "Vista previa y fondo de la cámara",
         "title": "Vista previa y fondo de la cámara",
         "previewStarting": "Esperando tu cámara…",
-        "cameraOff": "Tu cámara está apagada. Actívala para ver lo que ven los espectadores.",
+        "cameraOff": "Tu cámara está apagada. Actívala para comprobar la vista previa.",
         "previewCaption": "Vista previa del video que envías",
         "legend": "Fondo",
         "off": "Sin efecto",
@@ -1771,13 +1771,16 @@
         "image": "Tu imagen",
         "upload": "Usa tu propia imagen (PNG, JPEG o WebP, hasta 15 MB). Se queda en este dispositivo.",
         "imageError": "No se pudo usar esa imagen. Elige un archivo PNG, JPEG o WebP de menos de 15 MB.",
-        "loading": "Cargando los efectos de fondo. La primera vez se descargan unos 11 MB.",
-        "active": "El efecto de fondo está activo en el video que envías.",
-        "inactive": "Sin efecto de fondo. Los espectadores ven tu cámara tal como es.",
+        "loading": "Cambiando el fondo. Es posible que se envíe el video de tu cámara sin efecto.",
+        "active": "El efecto de fondo está activo en la vista previa de tu cámara.",
+        "inactive": "Sin efecto de fondo. Cuando la cámara está encendida, los espectadores pueden ver tu entorno.",
         "unsupportedLowPower": "Los efectos de fondo no están disponibles en este dispositivo porque puede que no tenga suficiente capacidad de procesamiento. La vista previa sigue funcionando.",
         "unsupportedBrowser": "Los efectos de fondo no están disponibles en este navegador. Prueba una versión reciente de Chrome, Edge o Firefox para escritorio. La vista previa sigue funcionando.",
-        "failedClosed": "El efecto de fondo dejó de funcionar. Para mantener tu fondo oculto, toda la imagen está desenfocada. Elige Sin efecto para enviar tu cámara tal como es.",
-        "failedOpen": "No se pudo iniciar el efecto de fondo. Tu cámara se está enviando sin efecto."
+        "failedClosed": "El efecto dejó de funcionar. Toda la imagen está desenfocada u oculta. Elige Sin efecto para enviar el video sin modificar.",
+        "failedOpen": "No se pudo confirmar el efecto de fondo. Es posible que se envíe el video de tu cámara sin efecto. Comprueba la vista previa antes de continuar.",
+        "waiting": "Efecto seleccionado. Comprueba la vista previa cuando enciendas la cámara.",
+        "removeFailed": "No se pudo confirmar que se haya quitado el efecto. Es posible que se envíe el video de tu cámara sin efecto. Elige Sin efecto para volver a intentarlo.",
+        "stopped": "La cámara se apagó porque falló el efecto de fondo. Elige Sin efecto para quitarlo. Vuelve a encender la cámara cuando quieras."
       }
     },
     "kyc": {

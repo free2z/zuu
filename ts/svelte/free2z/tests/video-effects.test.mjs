@@ -75,13 +75,20 @@ function harness({ attachResult = { success: true }, loadFails = false } = {}) {
       closed: false,
       middleware: async () => async () => {},
       setEffect: (effect) => processor.effects.push(effect),
-      onFailure: (listener) => (failure = listener),
+      onFailure: (listener) => (processor.fail = failure = listener),
       close: () => (processor.closed = true),
     };
     return processor;
   };
   const processors = [];
   const host = {
+    videoEnabled: true,
+    rawVideoTrack: { id: "camera", readyState: "live" },
+    videoTrack: { id: "canvas", readyState: "live" },
+    disableVideo: async () => {
+      calls.push(["disable"]);
+      host.videoEnabled = false;
+    },
     addVideoMiddleware: async (mw) => {
       calls.push(["add", processors.findIndex((p) => p.middleware === mw)]);
       return attachResult;
@@ -105,6 +112,7 @@ function harness({ attachResult = { success: true }, loadFails = false } = {}) {
   });
   return {
     controller,
+    host,
     calls,
     statuses,
     processors,
@@ -201,6 +209,245 @@ test("a newer choice wins over a slower earlier one", async () => {
   await Promise.all([first, second]);
   assert.deepEqual(h.controller.status, { state: "off" });
   assert.deepEqual(h.calls, [], "the superseded blur never attached");
+});
+
+// Drive the SDK completion order without relying on timers or a fixed number
+// of microtask turns. The real SDK changes its track before resolving.
+function hold(h, method) {
+  const started = Promise.withResolvers();
+  const done = Promise.withResolvers();
+  const original = h.host[method];
+  h.host[method] = async (middleware) => {
+    h.host[method] = original;
+    started.resolve();
+    const result = await done.promise;
+    return result ?? original(middleware);
+  };
+  return { started: started.promise, ...done };
+}
+
+test("switches during attach never advertise an unconfirmed effect", async () => {
+  const h = harness({ attachResult: { success: false } });
+  const attach = hold(h, "addVideoMiddleware");
+  const first = h.controller.setEffect({ kind: "blur" });
+  await attach.started;
+  const last = h.controller.setEffect({ kind: "preset", id: "dusk" });
+  attach.reject(new Error("camera unavailable"));
+  await Promise.all([first, last]);
+  assert.equal(h.controller.status.stage, "attach");
+  assert.equal(
+    h.statuses.some((s) => s.state === "active"),
+    false,
+  );
+});
+
+test("coalesces rapid selections while attaching and honors the final choice", async () => {
+  const h = harness();
+  const attach = hold(h, "addVideoMiddleware");
+  const first = h.controller.setEffect({ kind: "blur" });
+  await attach.started;
+  const middle = h.controller.setEffect({ kind: "preset", id: "studio" });
+  const last = h.controller.setEffect({ kind: "preset", id: "forest" });
+  assert.equal(h.controller.status.state, "loading");
+  attach.resolve();
+  await Promise.all([first, middle, last]);
+  assert.deepEqual(h.calls, [["add", 0]]);
+  assert.deepEqual(
+    h.processors[0].effects.map((e) => e.id),
+    [undefined, "forest"],
+  );
+  assert.deepEqual(
+    h.statuses.filter((s) => s.state === "active"),
+    [{ state: "active", effect: { kind: "preset", id: "forest" } }],
+  );
+});
+
+test("turning effects off clears active immediately and reattachment waits for removal", async () => {
+  const h = harness();
+  await h.controller.setEffect({ kind: "blur" });
+  const remove = hold(h, "removeVideoMiddleware");
+  const off = h.controller.setEffect({ kind: "none" });
+  assert.notEqual(h.controller.status.state, "active");
+  await remove.started;
+  const on = h.controller.setEffect({ kind: "blur" });
+  remove.resolve();
+  await Promise.all([off, on]);
+  assert.deepEqual(
+    h.calls.map(([op]) => op),
+    ["add", "remove", "add"],
+  );
+  assert.equal(h.controller.status.state, "active");
+});
+
+test("a processor failure before attachment completes cannot be overwritten by success", async () => {
+  const h = harness();
+  const attach = hold(h, "addVideoMiddleware");
+  const first = h.controller.setEffect({ kind: "blur" });
+  await attach.started;
+  h.fail();
+  assert.notEqual(h.controller.status.failClosed, true);
+  attach.resolve();
+  await first;
+  assert.deepEqual(h.controller.status, {
+    state: "failed",
+    stage: "process",
+    failClosed: true,
+  });
+  assert.equal(
+    h.statuses.some((s) => s.state === "active"),
+    false,
+  );
+  await h.controller.setEffect({ kind: "none" });
+  await h.controller.setEffect({ kind: "blur" });
+  h.processors[0].fail(new Error("late failure"));
+  assert.equal(h.controller.status.state, "active");
+});
+
+test("a refused or throwing removal leaves an explicit warning until a confirmed retry", async () => {
+  for (const reject of [false, true]) {
+    const h = harness();
+    await h.controller.setEffect({ kind: "blur" });
+    const remove = hold(h, "removeVideoMiddleware");
+    const off = h.controller.setEffect({ kind: "none" });
+    await remove.started;
+    if (reject) remove.reject(new Error("lost camera"));
+    else remove.resolve({ success: false });
+    await off;
+    assert.deepEqual(h.controller.status, {
+      state: "failed",
+      stage: "remove",
+      failClosed: false,
+    });
+    await h.controller.setEffect({ kind: "none" });
+    assert.equal(h.controller.status.state, "off");
+  }
+});
+
+test("camera activation and silent fallback revoke unverified privacy claims", async () => {
+  const h = harness();
+  h.host.videoEnabled = false;
+  await h.controller.setEffect({ kind: "blur" });
+  assert.equal(h.controller.status.state, "waiting");
+  h.host.videoEnabled = true;
+  h.controller.refresh();
+  assert.equal(h.controller.status.state, "active");
+  h.host.videoTrack = h.host.rawVideoTrack;
+  h.controller.refresh();
+  assert.deepEqual(h.controller.status, {
+    state: "failed",
+    stage: "track",
+    failClosed: false,
+  });
+  h.fail();
+  assert.equal(h.controller.status.failClosed, false);
+  h.host.videoTrack = { id: "canvas", readyState: "ended" };
+  h.controller.refresh();
+  assert.equal(h.controller.status.failClosed, false);
+});
+
+test("a raw fallback stops once and a protected restart clears the stop reason", async () => {
+  const h = harness();
+  const stop = hold(h, "disableVideo");
+  const canvas = h.host.videoTrack;
+  h.host.videoTrack = h.host.rawVideoTrack;
+  await h.controller.setEffect({ kind: "blur" });
+  await stop.started;
+  h.controller.refresh();
+  h.controller.refresh();
+  stop.resolve();
+  // The next intent is queued behind the stop. No timer or polling required.
+  await h.controller.setEffect({ kind: "blur" });
+  assert.equal(h.controller.status.state, "stopped");
+  h.host.videoEnabled = true;
+  h.host.videoTrack = canvas;
+  h.controller.refresh();
+  assert.equal(h.controller.status.state, "active");
+  h.host.videoEnabled = false;
+  h.controller.refresh();
+  assert.equal(h.controller.status.state, "waiting");
+  assert.deepEqual(h.calls, [["add", 0], ["disable"]]);
+});
+
+test("a rejected or unconfirmed stop keeps the warning without retrying on each refresh", async () => {
+  for (const reject of [false, true]) {
+    const h = harness();
+    h.host.videoTrack = h.host.rawVideoTrack;
+    let stops = 0;
+    h.host.disableVideo = async () => {
+      stops++;
+      if (reject) throw new Error("cannot stop");
+    };
+    await h.controller.setEffect({ kind: "blur" });
+    await new Promise(setImmediate);
+    h.controller.refresh();
+    h.controller.refresh();
+    await new Promise(setImmediate);
+    assert.equal(stops, 1);
+    assert.deepEqual(h.controller.status, {
+      state: "failed",
+      stage: "track",
+      failClosed: false,
+    });
+  }
+});
+
+test("queued stops ignore explicit off, replaced cameras and invalid output tracks", async () => {
+  const h = harness();
+  await h.controller.setEffect({ kind: "blur" });
+  const raw = h.host.rawVideoTrack;
+  h.host.videoTrack = raw;
+  h.controller.refresh();
+  h.host.videoTrack = { id: "replacement", readyState: "live" };
+  h.controller.refresh();
+  await new Promise(setImmediate);
+  assert.equal(h.controller.status.state, "active");
+  for (const track of [
+    undefined,
+    { readyState: "live" },
+    { id: "camera", readyState: "ended" },
+  ]) {
+    h.host.videoTrack = h.host.rawVideoTrack = track;
+    h.controller.refresh();
+    await new Promise(setImmediate);
+    assert.equal(h.controller.status.stage, "track");
+  }
+  h.host.videoTrack = h.host.rawVideoTrack = raw;
+  h.controller.refresh();
+  await h.controller.setEffect({ kind: "none" });
+  assert.deepEqual(h.calls, [
+    ["add", 0],
+    ["remove", 0],
+  ]);
+  assert.equal(h.controller.status.state, "off");
+});
+
+test("dispose silences callbacks immediately and cleans up an in-flight add exactly once", async () => {
+  const h = harness();
+  const attach = hold(h, "addVideoMiddleware");
+  const first = h.controller.setEffect({ kind: "blur" });
+  await attach.started;
+  const count = h.statuses.length;
+  const close = h.controller.dispose();
+  h.fail();
+  attach.resolve();
+  await Promise.all([first, close, h.controller.dispose()]);
+  assert.equal(h.statuses.length, count);
+  assert.deepEqual(
+    h.calls.map(([op]) => op),
+    ["add", "disable", "remove"],
+  );
+  assert.equal(h.processors[0].closed, true);
+});
+
+test("teardown never detaches protection from a camera that failed to stop", async () => {
+  const h = harness();
+  h.host.disableVideo = async () => {
+    throw new Error("still on");
+  };
+  await h.controller.setEffect({ kind: "blur" });
+  await h.controller.dispose();
+  assert.deepEqual(h.calls, [["add", 0]]);
+  assert.equal(h.processors[0].closed, true);
 });
 
 test("unsupported environments never load or attach", async () => {

@@ -2,9 +2,9 @@
  * Outgoing-camera background effects (#1416).
  *
  * The effect runs as a RealtimeKit *video middleware* (`meeting.self
- * .addVideoMiddleware`, pinned SDK 2.1.0): RealtimeKit draws each raw camera
+ * .addVideoMiddleware`, pinned SDK 2.2.0): RealtimeKit draws each raw camera
  * frame onto a canvas, calls the middleware, and publishes the canvas. So the
- * preview, the local tile and every viewer all see the same processed track.
+ * preview can show the local output track. Remote delivery may lag behind.
  *
  * Cloudflare's own `@cloudflare/realtimekit-virtual-background` was rejected:
  * it fetches its WebAssembly and model from a hard-coded Cloudflare CDN with no
@@ -151,6 +151,10 @@ export interface VideoEffectsProcessor {
 
 /** The subset of `meeting.self` this feature touches. */
 export interface MiddlewareHost {
+  readonly videoEnabled?: boolean;
+  readonly videoTrack?: MediaStreamTrack;
+  readonly rawVideoTrack?: MediaStreamTrack;
+  disableVideo?(): Promise<void>;
   addVideoMiddleware(
     middleware: FrameMiddleware,
   ): Promise<{ success: boolean; message?: string } | void>;
@@ -162,6 +166,8 @@ export interface MiddlewareHost {
 export type VideoEffectsStatus =
   | { state: "off" }
   | { state: "loading"; effect: VideoEffect }
+  | { state: "waiting"; effect: VideoEffect }
+  | { state: "stopped" }
   | { state: "active"; effect: VideoEffect }
   | { state: "unsupported"; reason: UnsupportedReason }
   /**
@@ -171,15 +177,20 @@ export type VideoEffectsStatus =
    */
   | {
       state: "failed";
-      stage: "load" | "attach" | "process";
+      stage: "load" | "attach" | "remove" | "process" | "track";
       failClosed: boolean;
     };
 
 export interface VideoEffectsController {
   readonly status: VideoEffectsStatus;
   setEffect(effect: VideoEffect): Promise<void>;
+  refresh(): void;
   dispose(): Promise<void>;
 }
+
+// RealtimeKit mutates its middleware list before awaiting track replacement.
+// A second mutation cannot safely overtake the first, even across a remount.
+const operations = new WeakMap<MiddlewareHost, Promise<void>>();
 
 export function createVideoEffectsController(options: {
   host: MiddlewareHost;
@@ -192,48 +203,110 @@ export function createVideoEffectsController(options: {
     ? { state: "off" }
     : { state: "unsupported", reason: support.reason };
   let processor: VideoEffectsProcessor | null = null;
-  let loading: Promise<VideoEffectsProcessor> | null = null;
-  let attached = false;
+  let registration: "absent" | "confirmed" | "uncertain" = "absent";
+  let applied: VideoEffect | null = null;
   let processorFailed = false;
+  let stopAttempt: MediaStreamTrack | undefined;
   let generation = 0;
-  let disposed = false;
+  let closing: Promise<void> | undefined;
 
-  const set = (next: VideoEffectsStatus) => {
-    status = next;
-    if (!disposed) onStatus(next);
+  const enqueue = (work: () => Promise<void>) => {
+    const previous = operations.get(host) ?? Promise.resolve();
+    const next = previous.then(work, work);
+    operations.set(host, next);
+    return next;
   };
 
-  const getProcessor = () => {
-    if (processor) return Promise.resolve(processor);
-    loading ??= loadProcessor().then(
-      (loaded) => {
-        if (disposed) {
-          loaded.close();
-          throw new Error("disposed");
-        }
-        processor = loaded;
-        loaded.onFailure(() => {
-          processorFailed = true;
-          if (disposed || !attached) return;
-          set({ state: "failed", stage: "process", failClosed: true });
-        });
-        return loaded;
-      },
-      (error) => {
-        loading = null;
-        throw error;
-      },
-    );
-    return loading;
+  const set = (next: VideoEffectsStatus) => {
+    if (closing) return;
+    status = next;
+    onStatus(next);
+  };
+
+  const live = (track?: MediaStreamTrack): track is MediaStreamTrack =>
+    track?.readyState === "live" &&
+    typeof track.id === "string" &&
+    track.id.length > 0;
+
+  const rawOutput = () => {
+    const track = host.videoTrack;
+    return host.videoEnabled && live(track) && track === host.rawVideoTrack
+      ? track
+      : undefined;
+  };
+
+  // Stop only a positively identified live raw camera. A queued stop must
+  // not affect a different device or override an explicit "No effect".
+  const stopRawCamera = () => {
+    const track = rawOutput();
+    if (!track || !host.disableVideo || stopAttempt === track) return;
+    const mine = generation;
+    void enqueue(async () => {
+      if (mine !== generation || rawOutput() !== track || stopAttempt === track)
+        return;
+      stopAttempt = track;
+      try {
+        await host.disableVideo?.();
+      } catch {
+        // The current camera state determines the warning, even on failure.
+      }
+      if (mine === generation) refresh();
+    });
+  };
+
+  // An acknowledged registration can be dormant with the camera off. SDK
+  // 2.2 also catches some transformation errors and returns the raw track.
+  const refresh = () => {
+    if (closing || !applied) return;
+    const { videoEnabled, videoTrack, rawVideoTrack } = host;
+    if (videoEnabled === false) {
+      if (stopAttempt) {
+        if (status.state !== "stopped") set({ state: "stopped" });
+      } else if (status.state !== "waiting") {
+        set({ state: "waiting", effect: applied });
+      }
+      return;
+    }
+    if (
+      !videoEnabled ||
+      !live(videoTrack) ||
+      !live(rawVideoTrack) ||
+      videoTrack.id === rawVideoTrack.id
+    ) {
+      if (status.state !== "failed" || status.stage !== "track")
+        set({ state: "failed", stage: "track", failClosed: false });
+      stopRawCamera();
+      return;
+    }
+    stopAttempt = undefined;
+    if (processorFailed) {
+      if (status.state !== "failed" || status.stage !== "process")
+        set({ state: "failed", stage: "process", failClosed: true });
+    } else if (status.state !== "active") {
+      set({ state: "active", effect: applied });
+    }
+  };
+
+  const closeProcessor = () => {
+    const previous = processor;
+    processor = null;
+    processorFailed = false;
+    stopAttempt = undefined;
+    previous?.close();
   };
 
   const detach = async () => {
-    if (!attached || !processor) return;
-    attached = false;
+    if (registration === "absent" || !processor) return true;
+    // A failed removal can leave the registration and the track out of sync.
+    // Don't assume either success or an intact effect until a retry confirms.
+    registration = "uncertain";
     try {
-      await host.removeVideoMiddleware(processor.middleware);
+      const result = await host.removeVideoMiddleware(processor.middleware);
+      if (result?.success !== true) return false;
+      registration = "absent";
+      return true;
     } catch {
-      /* The track is being rebuilt or torn down; nothing else to undo. */
+      return false;
     }
   };
 
@@ -241,64 +314,86 @@ export function createVideoEffectsController(options: {
     get status() {
       return status;
     },
-    async setEffect(effect) {
-      if (disposed || status.state === "unsupported") return;
+    refresh,
+    setEffect(effect) {
+      if (closing || !support.supported) return Promise.resolve();
       const mine = ++generation;
-      if (effect.kind === "none") {
-        await detach();
-        if (processorFailed && !attached) {
-          // A failed segmenter stays fail-closed for good; the next effect
-          // starts from a fresh one.
-          processor?.close();
-          processor = null;
-          loading = null;
-          processorFailed = false;
-        }
-        if (mine === generation) set({ state: "off" });
-        return;
-      }
-      if (processorFailed && attached) {
-        // Still sending the fail-closed blur. Changing the effect cannot
-        // revive it; only "off" (raw camera) or a fresh start can.
-        set({ state: "failed", stage: "process", failClosed: true });
-        return;
-      }
+      applied = null;
       set({ state: "loading", effect });
-      let loaded: VideoEffectsProcessor;
-      try {
-        loaded = await getProcessor();
-      } catch {
-        if (mine === generation && !disposed)
-          set({ state: "failed", stage: "load", failClosed: false });
-        return;
-      }
-      if (mine !== generation || disposed) return;
-      loaded.setEffect(effect);
-      if (!attached) {
-        attached = true;
-        let result: { success: boolean; message?: string } | void;
-        try {
-          result = await host.addVideoMiddleware(loaded.middleware);
-        } catch {
-          result = { success: false };
+      return enqueue(async () => {
+        if (mine !== generation) return;
+        if (effect.kind === "none" || registration === "uncertain") {
+          if (!(await detach())) {
+            if (mine === generation)
+              set({ state: "failed", stage: "remove", failClosed: false });
+            return;
+          }
+          closeProcessor();
+          if (mine !== generation) return;
+          if (effect.kind === "none") {
+            set({ state: "off" });
+            return;
+          }
         }
-        if (result && result.success === false) {
-          attached = false;
-          if (mine === generation && !disposed)
-            set({ state: "failed", stage: "attach", failClosed: false });
-          return;
+        if (!processor) {
+          try {
+            const loaded = await loadProcessor();
+            processor = loaded;
+            loaded.onFailure(() => {
+              if (processor !== loaded || closing) return;
+              processorFailed = true;
+              refresh();
+            });
+          } catch {
+            if (mine === generation)
+              set({ state: "failed", stage: "load", failClosed: false });
+            return;
+          }
+          if (mine !== generation) return;
         }
-        if (mine !== generation || disposed) return;
-      }
-      set({ state: "active", effect });
+        if (!processorFailed) processor.setEffect(effect);
+        if (registration !== "confirmed") {
+          registration = "uncertain";
+          try {
+            const result = await host.addVideoMiddleware(processor.middleware);
+            if (result?.success === true) registration = "confirmed";
+            else if (result?.success === false) registration = "absent";
+          } catch {
+            // The provider may have registered the middleware before throwing.
+          }
+          if (registration !== "confirmed") {
+            if (registration === "absent") closeProcessor();
+            if (mine === generation)
+              set({ state: "failed", stage: "attach", failClosed: false });
+            return;
+          }
+        }
+        if (mine !== generation) return;
+        applied = effect;
+        refresh();
+      });
     },
-    async dispose() {
-      if (disposed) return;
+    dispose() {
+      if (closing) return closing;
       generation++;
-      await detach();
-      disposed = true;
-      processor?.close();
-      processor = null;
+      applied = null;
+      closing = enqueue(async () => {
+        // Unmount can precede meeting.leave(). Only an explicit "No effect"
+        // should switch a live, protected camera back to an unfiltered track.
+        try {
+          if (registration !== "absent" && host.videoEnabled) {
+            await host.disableVideo?.();
+            if (host.videoEnabled) return;
+          }
+          await detach();
+        } catch {
+          // Leave protection registered if the camera did not stop.
+        } finally {
+          // A closed processor obscures any further frames it receives.
+          closeProcessor();
+        }
+      });
+      return closing;
     },
   };
 }

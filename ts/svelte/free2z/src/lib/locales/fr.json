@@ -1760,8 +1760,8 @@
         "toggle": "Aperçu de la caméra et arrière-plan",
         "title": "Aperçu de la caméra et arrière-plan",
         "previewStarting": "En attente de votre caméra…",
-        "cameraOff": "Votre caméra est éteinte. Activez-la pour voir ce que voient les spectateurs.",
-        "previewCaption": "Aperçu de la vidéo que vous envoyez",
+        "cameraOff": "Votre caméra est éteinte. Activez-la pour vérifier l’aperçu.",
+        "previewCaption": "Aperçu de la vidéo envoyée",
         "legend": "Arrière-plan",
         "off": "Aucun effet",
         "blur": "Flouter l’arrière-plan",
@@ -1771,13 +1771,16 @@
         "image": "Votre image",
         "upload": "Utilisez votre propre image (PNG, JPEG ou WebP, 15 Mo maximum). Elle reste sur cet appareil.",
         "imageError": "Cette image ne peut pas être utilisée. Choisissez un fichier PNG, JPEG ou WebP de moins de 15 Mo.",
-        "loading": "Chargement des effets d’arrière-plan. La première fois, environ 11 Mo sont téléchargés.",
-        "active": "L’effet d’arrière-plan est appliqué à la vidéo que vous envoyez.",
-        "inactive": "Aucun effet d’arrière-plan. Les spectateurs voient votre caméra telle quelle.",
+        "loading": "Modification de l’arrière-plan. Votre vidéo pourrait être envoyée sans effet.",
+        "active": "L’effet d’arrière-plan est activé dans l’aperçu de votre caméra.",
+        "inactive": "Aucun effet d’arrière-plan. Lorsque la caméra est activée, les spectateurs peuvent voir votre environnement.",
         "unsupportedLowPower": "Les effets d’arrière-plan ne sont pas disponibles sur cet appareil, car sa puissance de calcul risque d’être insuffisante. L’aperçu fonctionne toujours.",
         "unsupportedBrowser": "Les effets d’arrière-plan ne sont pas disponibles dans ce navigateur. Essayez une version récente de Chrome, Edge ou Firefox sur ordinateur. L’aperçu fonctionne toujours.",
-        "failedClosed": "L’effet d’arrière-plan a cessé de fonctionner. Pour que votre arrière-plan reste masqué, toute l’image est floutée. Choisissez Aucun effet pour envoyer votre caméra telle quelle.",
-        "failedOpen": "L’effet d’arrière-plan n’a pas pu démarrer. Votre caméra est envoyée sans effet."
+        "failedClosed": "L’effet s’est arrêté. L’image entière est floutée ou masquée. Choisissez Aucun effet pour envoyer la vidéo sans modification.",
+        "failedOpen": "Impossible de confirmer l’effet d’arrière-plan. Votre vidéo pourrait être envoyée sans effet. Vérifiez l’aperçu avant de continuer.",
+        "waiting": "Effet sélectionné. Vérifiez l’aperçu lorsque vous activez votre caméra.",
+        "removeFailed": "Impossible de confirmer la suppression de l’effet. Votre vidéo pourrait être envoyée sans effet. Choisissez Aucun effet pour réessayer.",
+        "stopped": "La caméra s’est éteinte car l’effet d’arrière-plan a échoué. Choisissez Aucun effet pour le retirer. Réactivez votre caméra uniquement lorsque vous le souhaitez."
       }
     },
     "kyc": {
