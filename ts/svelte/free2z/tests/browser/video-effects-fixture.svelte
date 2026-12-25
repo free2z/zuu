@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import VideoEffectsPanel from "$lib/components/stream/VideoEffectsPanel.svelte";
+  import type { FrameMiddleware } from "$lib/utils/video-effects";
   import {
     createProcessorWith,
     loadVideoEffectsProcessor,
@@ -29,32 +30,87 @@
   const camera = document.createElement("canvas");
   camera.width = W;
   camera.height = H;
-  const cameraTrack = camera.captureStream(5).getVideoTracks()[0];
+  const processed = camera.cloneNode() as HTMLCanvasElement;
+  const processedTrack = processed.captureStream(5).getVideoTracks()[0];
   const listeners = new Set<(...args: any[]) => void>();
-  let middlewareFrame:
-    | ((
-        canvas: HTMLCanvasElement,
-        ctx: CanvasRenderingContext2D,
-      ) => Promise<void>)
-    | null = null;
+  let middleware: FrameMiddleware | null = null;
+  let middlewareFrame: Awaited<ReturnType<FrameMiddleware>> | null = null;
+  let failTransform = false;
+  let failStop = false;
+  let removal: ReturnType<typeof delay> | null = null;
+  let rejectedAdd: ReturnType<typeof delay> | null = null;
+  let decoded: ImageBitmap | null = null;
+  const decode = delay();
+
+  function delay() {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => (release = resolve));
+    return { pending, release };
+  }
+
+  async function rebuildTrack() {
+    middlewareFrame =
+      self.videoEnabled && middleware ? await middleware() : null;
+    // RealtimeKit can acknowledge registration but publish the raw track
+    // when the video transformer fails to start, including on camera restart.
+    if (failTransform) middlewareFrame = null;
+    self.videoTrack = middlewareFrame ? processedTrack : self.rawVideoTrack;
+    const { videoEnabled, videoTrack } = self;
+    listeners.forEach((fn) => fn({ videoEnabled, videoTrack }));
+  }
+
+  function cameraOn() {
+    self.videoEnabled = true;
+    self.rawVideoTrack = camera.captureStream(5).getVideoTracks()[0];
+    return rebuildTrack();
+  }
+
+  function cameraOff() {
+    self.videoEnabled = false;
+    self.rawVideoTrack?.stop();
+    self.rawVideoTrack = undefined;
+    return rebuildTrack();
+  }
 
   const self = {
     videoEnabled: false,
     videoTrack: undefined as MediaStreamTrack | undefined,
+    rawVideoTrack: undefined as MediaStreamTrack | undefined,
     on: (event: string, fn: (...args: any[]) => void) => {
       if (event === "videoUpdate") listeners.add(fn);
     },
     off: (event: string, fn: (...args: any[]) => void) => {
       if (event === "videoUpdate") listeners.delete(fn);
     },
-    async addVideoMiddleware(middleware: any) {
+    async disableVideo() {
+      calls.push("disableVideo");
+      if (failStop) throw new Error("camera did not stop");
+      await cameraOff();
+    },
+    async enableVideo() {
+      calls.push("enableVideo");
+      await cameraOn();
+    },
+    async addVideoMiddleware(next: FrameMiddleware) {
       calls.push("add");
-      middlewareFrame = await middleware();
+      if (rejectedAdd) {
+        await rejectedAdd.pending;
+        rejectedAdd = null;
+        return { success: false, message: "registration rejected" };
+      }
+      middleware = next;
+      await rebuildTrack();
       return { success: true, message: "ok" };
     },
     async removeVideoMiddleware() {
       calls.push("remove");
-      middlewareFrame = null;
+      if (removal) {
+        await removal.pending;
+        removal = null;
+        calls.push("remove:released");
+      }
+      middleware = null;
+      await rebuildTrack();
       return { success: true, message: "ok" };
     },
   };
@@ -80,14 +136,16 @@
 
   /** Do what RealtimeKit does per tick: raw frame in, middleware, read back. */
   async function runFrame() {
-    const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
+    if (!self.videoTrack) throw new Error("no outgoing track");
+    const canvas = self.videoTrack === processedTrack ? processed : camera;
     const ctx = canvas.getContext("2d")!;
     ctx.fillStyle = "rgb(255,0,0)"; // person
     ctx.fillRect(0, 0, W / 2, H);
     ctx.fillStyle = "rgb(0,255,0)"; // background
     ctx.fillRect(W / 2, 0, W / 2, H);
+    // A stripe next to the green sample makes a blur distinguishable from raw.
+    ctx.fillStyle = "#000";
+    ctx.fillRect(W - 7, 0, 2, H);
     if (middlewareFrame) await middlewareFrame(canvas, ctx);
     const px = (x: number, y: number) =>
       Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3));
@@ -101,13 +159,36 @@
   onMount(() => {
     (window as any).__effectsFixture = {
       calls,
-      cameraOn() {
-        self.videoEnabled = true;
-        self.videoTrack = cameraTrack;
-        listeners.forEach((fn) =>
-          fn({ videoEnabled: true, videoTrack: cameraTrack }),
-        );
+      cameraOn,
+      cameraOff,
+      fallbackToRaw({ stopFails = false } = {}) {
+        // A running transformer can also be lost without a videoUpdate.
+        failTransform = true;
+        failStop = stopFails;
+        middlewareFrame = null;
+        self.videoTrack = self.rawVideoTrack;
       },
+      holdRemoval() {
+        removal = delay();
+      },
+      releaseRemoval: () => removal!.release(),
+      holdAdd() {
+        rejectedAdd = delay();
+      },
+      rejectAdd: () => rejectedAdd!.release(),
+      holdImageDecode() {
+        // Decode a real PNG but delay delivery of its bitmap to the panel.
+        const original = window.createImageBitmap;
+        window.createImageBitmap = async (source: ImageBitmapSource) => {
+          window.createImageBitmap = original;
+          decoded = await window.createImageBitmap(source);
+          await decode.pending;
+          return decoded;
+        };
+        return camera.toDataURL("image/png").split(",")[1];
+      },
+      releaseImage: decode.release,
+      bitmapWidth: () => decoded?.width,
       previewTrackId() {
         const video = document.querySelector(
           "[data-testid=supported] [data-testid=video-effects-preview]",
@@ -117,7 +198,10 @@
           ? (stream.getVideoTracks()[0]?.id ?? null)
           : null;
       },
-      cameraTrackId: cameraTrack.id,
+      get cameraTrackId() {
+        return self.rawVideoTrack?.id;
+      },
+      processedTrackId: processedTrack.id,
       runFrame,
       breakSegmenter: () => (broken = true),
       async realSegmenterFrame() {

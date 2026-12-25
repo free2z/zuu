@@ -1760,8 +1760,8 @@
         "toggle": "Camera preview & background",
         "title": "Camera preview and background",
         "previewStarting": "Waiting for your camera…",
-        "cameraOff": "Your camera is off. Turn it on to preview what viewers see.",
-        "previewCaption": "Preview of the video you are sending",
+        "cameraOff": "Your camera is off. Turn it on to check your preview.",
+        "previewCaption": "Outgoing camera preview",
         "legend": "Background",
         "off": "No effect",
         "blur": "Blur background",
@@ -1771,13 +1771,16 @@
         "image": "Your image",
         "upload": "Use your own image (PNG, JPEG or WebP, up to 15 MB). It stays on this device.",
         "imageError": "That image could not be used. Choose a PNG, JPEG or WebP file under 15 MB.",
-        "loading": "Loading background effects. The first time downloads about 11 MB.",
-        "active": "Background effect is on for the video you send.",
-        "inactive": "No background effect. Viewers see your camera as it is.",
+        "loading": "Changing background. Your camera may be sent without an effect.",
+        "active": "Background effect is on in your camera preview.",
+        "inactive": "No background effect. When the camera is on, viewers can see your surroundings.",
         "unsupportedLowPower": "Background effects are not available on this device because it may not have enough processing power. Your preview still works.",
         "unsupportedBrowser": "Background effects are not available in this browser. Try a recent desktop Chrome, Edge or Firefox. Your preview still works.",
-        "failedClosed": "The background effect stopped working. To keep your background hidden, your whole picture is blurred. Choose No effect to send your camera as it is.",
-        "failedOpen": "The background effect could not start. Your camera is being sent without an effect."
+        "failedClosed": "The effect stopped. Your whole picture is blurred or hidden. Choose No effect to send your camera as it is.",
+        "failedOpen": "Could not confirm the background effect. Your camera may be sent without an effect. Check the preview before continuing.",
+        "waiting": "Effect selected. Check the preview when you turn on your camera.",
+        "removeFailed": "Could not confirm removal. Your camera may be sent without an effect. Choose No effect to retry.",
+        "stopped": "Camera turned off because the background effect failed. Choose No effect to clear it. Turn your camera on again only when ready."
       }
     },
     "kyc": {

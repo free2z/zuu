@@ -1760,8 +1760,8 @@
         "toggle": "Prévia da câmera e fundo",
         "title": "Prévia da câmera e fundo",
         "previewStarting": "Aguardando sua câmera…",
-        "cameraOff": "Sua câmera está desligada. Ligue-a para ver o que os espectadores veem.",
-        "previewCaption": "Prévia do vídeo que você está enviando",
+        "cameraOff": "Sua câmera está desligada. Ligue-a para conferir a prévia.",
+        "previewCaption": "Prévia do vídeo enviado",
         "legend": "Fundo",
         "off": "Sem efeito",
         "blur": "Desfocar fundo",
@@ -1771,13 +1771,16 @@
         "image": "Sua imagem",
         "upload": "Use sua própria imagem (PNG, JPEG ou WebP, até 15 MB). Ela fica neste dispositivo.",
         "imageError": "Não foi possível usar essa imagem. Escolha um arquivo PNG, JPEG ou WebP com menos de 15 MB.",
-        "loading": "Carregando os efeitos de fundo. Na primeira vez, são baixados cerca de 11 MB.",
-        "active": "O efeito de fundo está ativo no vídeo que você envia.",
-        "inactive": "Sem efeito de fundo. Os espectadores veem sua câmera como ela é.",
+        "loading": "Alterando o fundo. O vídeo da sua câmera pode ser enviado sem efeito.",
+        "active": "O efeito de fundo está ativo na prévia da sua câmera.",
+        "inactive": "Sem efeito de fundo. Com a câmera ligada, os espectadores podem ver o ambiente ao seu redor.",
         "unsupportedLowPower": "Os efeitos de fundo não estão disponíveis neste dispositivo porque ele pode não ter capacidade de processamento suficiente. A prévia continua funcionando.",
         "unsupportedBrowser": "Os efeitos de fundo não estão disponíveis neste navegador. Experimente uma versão recente do Chrome, Edge ou Firefox para computador. A prévia continua funcionando.",
-        "failedClosed": "O efeito de fundo parou de funcionar. Para manter seu fundo oculto, toda a imagem está desfocada. Escolha Sem efeito para enviar sua câmera como ela é.",
-        "failedOpen": "Não foi possível iniciar o efeito de fundo. Sua câmera está sendo enviada sem efeito."
+        "failedClosed": "O efeito parou de funcionar. A imagem inteira está desfocada ou oculta. Escolha Sem efeito para enviar o vídeo sem alterações.",
+        "failedOpen": "Não foi possível confirmar o efeito de fundo. O vídeo da sua câmera pode ser enviado sem efeito. Confira a prévia antes de continuar.",
+        "waiting": "Efeito selecionado. Confira a prévia ao ligar a câmera.",
+        "removeFailed": "Não foi possível confirmar a remoção. O vídeo da sua câmera pode ser enviado sem efeito. Escolha Sem efeito para tentar novamente.",
+        "stopped": "A câmera foi desligada porque o efeito de fundo falhou. Escolha Sem efeito para removê-lo. Ligue a câmera novamente quando quiser."
       }
     },
     "kyc": {

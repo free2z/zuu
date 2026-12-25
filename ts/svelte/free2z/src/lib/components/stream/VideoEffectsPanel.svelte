@@ -2,9 +2,9 @@
   /**
    * Background effects + outgoing-video preview for the local participant
    * (#1416). Effects are off until the user picks one; the preview always
-   * shows `meeting.self.videoTrack`, the exact track RealtimeKit publishes
-   * (middleware output included), not the raw camera.
+   * follows RealtimeKit's local output track, including raw fallback.
    */
+  import { untrack } from "svelte";
   import { tStore as t } from "$lib/i18n";
   import { Button } from "$lib/components/ui/button";
   import {
@@ -22,8 +22,6 @@
   } from "$lib/utils/video-effects";
 
   type SelfLike = MiddlewareHost & {
-    videoEnabled?: boolean;
-    videoTrack?: MediaStreamTrack;
     on?(event: string, listener: (...args: any[]) => void): unknown;
     off?(event: string, listener: (...args: any[]) => void): unknown;
   };
@@ -47,11 +45,10 @@
 
   let open = $state(false);
   let status = $state<VideoEffectsStatus>({ state: "off" });
-  let choice = $state<Choice>("none");
+  let choice = $state<Choice | null>("none");
   let imageError = $state(false);
-  let imageEffect = $state<Extract<VideoEffect, { kind: "image" }> | null>(
-    null,
-  );
+  let bitmap = $state.raw<ImageBitmap | null>(null);
+  let imageRequest = 0;
   let videoEnabled = $state(false);
   let track = $state<MediaStreamTrack | null>(null);
   let video = $state<HTMLVideoElement | null>(null);
@@ -63,61 +60,92 @@
     const support = detectVideoEffectsSupport(
       environment ?? readVideoEffectsEnvironment(self),
     );
+    const syncPreview = () => {
+      videoEnabled = Boolean(self.videoEnabled);
+      const outgoing = self.videoTrack;
+      track =
+        self.videoEnabled && outgoing?.readyState === "live" ? outgoing : null;
+    };
     const handle = createVideoEffectsController({
       host: self,
       support,
       loadProcessor,
       onStatus: (next) => {
         status = next;
-        // Nothing was applied: don't leave an effect looking selected.
-        if (next.state === "failed" && !next.failClosed) choice = "none";
+        syncPreview();
+        if (next.state === "failed") {
+          if (next.stage === "load" || next.stage === "attach") choice = "none";
+          // A failed removal leaves the provider's state uncertain. Allow
+          // either radio (including No effect) to request a retry.
+          if (next.stage === "remove") choice = null;
+        }
       },
     });
     controller = handle;
     status = handle.status;
     choice = "none";
+    imageError = false;
     const sync = () => {
-      videoEnabled = Boolean(self.videoEnabled);
-      track = self.videoEnabled ? (self.videoTrack ?? null) : null;
+      if (controller !== handle) return;
+      syncPreview();
+      handle.refresh();
     };
-    sync();
+    untrack(sync);
     self.on?.("videoUpdate", sync);
+    // SDK 2.2 can fall back to raw video without a videoUpdate (e.g. a
+    // failed constraints update). Check even when the panel is collapsed.
+    const timer = setInterval(sync, 500);
     return () => {
+      clearInterval(timer);
       self.off?.("videoUpdate", sync);
       controller = null;
-      void handle.dispose();
+      imageRequest++;
+      const previous = bitmap;
+      bitmap = null;
+      void handle.dispose().finally(() => previous?.close());
     };
   });
 
   $effect(() => {
-    if (!video) return;
-    const current = track;
-    video.srcObject = current ? new MediaStream([current]) : null;
+    const preview = video;
+    if (!preview) return;
+    preview.srcObject = track ? new MediaStream([track]) : null;
     return () => {
-      if (video) video.srcObject = null;
+      preview.srcObject = null;
     };
   });
 
   function effectFor(next: Choice): VideoEffect | null {
     if (next === "none") return { kind: "none" };
     if (next === "blur") return { kind: "blur" };
-    if (next === "image") return imageEffect;
+    if (next === "image")
+      return bitmap
+        ? {
+            kind: "image",
+            image: bitmap,
+            width: bitmap.width,
+            height: bitmap.height,
+          }
+        : null;
     return { kind: "preset", id: next };
   }
 
   function pick(next: Choice) {
     const effect = effectFor(next);
     if (!effect) return;
+    imageRequest++;
+    imageError = false;
     choice = next;
-    void controller?.setEffect(effect);
+    return controller?.setEffect(effect);
   }
 
   async function onImage(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
-    imageError = false;
     if (!file) return;
+    const request = ++imageRequest;
+    imageError = false;
     if (
       !/^image\/(png|jpeg|webp)$/.test(file.type) ||
       file.size > MAX_IMAGE_BYTES
@@ -125,23 +153,24 @@
       imageError = true;
       return;
     }
+    let decoded: ImageBitmap;
     try {
-      // Decoded locally; the file is never uploaded.
-      const bitmap = await createImageBitmap(file);
-      imageEffect = {
-        kind: "image",
-        image: bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-      };
-      pick("image");
+      decoded = await createImageBitmap(file);
     } catch {
-      imageError = true;
+      if (request === imageRequest) imageError = true;
+      return;
     }
+    if (request !== imageRequest) {
+      decoded.close();
+      return;
+    }
+    const previous = bitmap;
+    bitmap = decoded;
+    await pick("image");
+    previous?.close();
   }
 
   let unsupported = $derived(status.state === "unsupported");
-  let busy = $derived(status.state === "loading");
   let presetLabels = $derived<Record<BackgroundPresetId, string>>({
     studio: $t("dashboard.stream.videoEffects.presetStudio", "Studio"),
     dusk: $t("dashboard.stream.videoEffects.presetDusk", "Dusk"),
@@ -177,8 +206,7 @@
         <div
           class="relative aspect-video w-full overflow-hidden rounded-md bg-zinc-900"
         >
-          <!-- Muted: this is the outgoing picture only. Not mirrored, so it
-               matches what viewers see. -->
+          <!-- Show the local output muted and without mirroring. -->
           <video
             bind:this={video}
             data-testid="video-effects-preview"
@@ -200,7 +228,7 @@
                   )
                 : $t(
                     "dashboard.stream.videoEffects.cameraOff",
-                    "Your camera is off. Turn it on to preview what viewers see.",
+                    "Your camera is off. Turn it on to check your preview.",
                   )}
             </p>
           {/if}
@@ -208,7 +236,7 @@
         <figcaption class="mt-1 text-xs text-zinc-300">
           {$t(
             "dashboard.stream.videoEffects.previewCaption",
-            "Preview of the video you are sending",
+            "Outgoing camera preview",
           )}
         </figcaption>
       </figure>
@@ -223,7 +251,7 @@
               type="radio"
               name={`${panelId}-effect`}
               checked={choice === "none"}
-              onchange={() => pick("none")}
+              onclick={() => pick("none")}
             />
             {$t("dashboard.stream.videoEffects.off", "No effect")}
           </label>
@@ -232,8 +260,7 @@
               type="radio"
               name={`${panelId}-effect`}
               checked={choice === "blur"}
-              disabled={busy}
-              onchange={() => pick("blur")}
+              onclick={() => pick("blur")}
             />
             {$t("dashboard.stream.videoEffects.blur", "Blur background")}
           </label>
@@ -243,20 +270,18 @@
                 type="radio"
                 name={`${panelId}-effect`}
                 checked={choice === preset}
-                disabled={busy}
-                onchange={() => pick(preset)}
+                onclick={() => pick(preset)}
               />
               {presetLabels[preset]}
             </label>
           {/each}
-          {#if imageEffect}
+          {#if bitmap}
             <label class="effect-option">
               <input
                 type="radio"
                 name={`${panelId}-effect`}
                 checked={choice === "image"}
-                disabled={busy}
-                onchange={() => pick("image")}
+                onclick={() => pick("image")}
               />
               {$t("dashboard.stream.videoEffects.image", "Your image")}
             </label>
@@ -271,7 +296,6 @@
             type="file"
             accept="image/png,image/jpeg,image/webp"
             class="mt-1 block w-full text-xs"
-            disabled={busy}
             data-testid="video-effects-upload"
             onchange={onImage}
           />
@@ -291,17 +315,22 @@
       {#if status.state === "loading"}
         {$t(
           "dashboard.stream.videoEffects.loading",
-          "Loading background effects. The first time downloads about 11 MB.",
+          "Changing background. Your camera may be sent without an effect.",
+        )}
+      {:else if status.state === "waiting"}
+        {$t(
+          "dashboard.stream.videoEffects.waiting",
+          "Effect selected. Check the preview when you turn on your camera.",
         )}
       {:else if status.state === "active"}
         {$t(
           "dashboard.stream.videoEffects.active",
-          "Background effect is on for the video you send.",
+          "Background effect is on in your camera preview.",
         )}
       {:else if status.state === "off"}
         {$t(
           "dashboard.stream.videoEffects.inactive",
-          "No background effect. Viewers see your camera as it is.",
+          "No background effect. When the camera is on, viewers can see your surroundings.",
         )}
       {/if}
     </p>
@@ -324,26 +353,48 @@
           )}
         {/if}
       </p>
-    {:else if status.state === "failed"}
-      <div
-        role="alert"
-        class="mt-1 text-red-300"
-        data-testid="video-effects-error"
-      >
-        {#if status.failClosed}
-          {$t(
-            "dashboard.stream.videoEffects.failedClosed",
-            "The background effect stopped working. To keep your background hidden, your whole picture is blurred. Choose No effect to send your camera as it is.",
-          )}
-        {:else}
-          {$t(
-            "dashboard.stream.videoEffects.failedOpen",
-            "The background effect could not start. Your camera is being sent without an effect.",
-          )}
-        {/if}
-      </div>
     {/if}
   </section>
+
+  {#if status.state === "failed" || status.state === "stopped"}
+    <div
+      role="alert"
+      class="w-full basis-full rounded-md bg-black/80 p-2 text-sm text-red-200"
+      data-testid="video-effects-error"
+    >
+      {#if status.state === "stopped"}
+        {$t(
+          "dashboard.stream.videoEffects.stopped",
+          "Camera turned off because the background effect failed. Choose No effect to clear it. Turn your camera on again only when ready.",
+        )}
+      {:else if status.failClosed}
+        {$t(
+          "dashboard.stream.videoEffects.failedClosed",
+          "The effect stopped. Your whole picture is blurred or hidden. Choose No effect to send your camera as it is.",
+        )}
+      {:else if status.stage === "remove"}
+        {$t(
+          "dashboard.stream.videoEffects.removeFailed",
+          "Could not confirm removal. Your camera may be sent without an effect. Choose No effect to retry.",
+        )}
+      {:else}
+        {$t(
+          "dashboard.stream.videoEffects.failedOpen",
+          "Could not confirm the background effect. Your camera may be sent without an effect. Check the preview before continuing.",
+        )}
+      {/if}
+    </div>
+  {:else if !open && videoEnabled && status.state === "loading"}
+    <p
+      role="status"
+      class="m-0 w-full basis-full rounded-md bg-black/80 p-2 text-sm text-white"
+    >
+      {$t(
+        "dashboard.stream.videoEffects.loading",
+        "Changing background. Your camera may be sent without an effect.",
+      )}
+    </p>
+  {/if}
 </div>
 
 <style>
