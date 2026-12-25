@@ -1695,6 +1695,95 @@ function requireExactCommandStep(
   }
 }
 
+function stepIndex(block, stepName) {
+  return block.indexOf(`\n      - name: ${stepName}\n`);
+}
+
+function stepBody(block, stepName) {
+  const marker = `\n      - name: ${stepName}\n`;
+  const count = block.split(marker).length - 1;
+  if (count !== 1) return { count, body: "" };
+  const rest = block.slice(block.indexOf(marker) + marker.length);
+  const next = rest.search(/^      - /m);
+  return { count, body: next === -1 ? rest : rest.slice(0, next) };
+}
+
+function executableRunLines(step) {
+  const multiline = step.match(/^[ \t]*run: \|\r?\n([\s\S]*)$/m);
+  if (multiline) {
+    return multiline[1]
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"));
+  }
+  const single = step.match(/^[ \t]*run:[ \t]+(.+)$/m);
+  return single ? [single[1].trim()] : null;
+}
+
+// The wrapper injects `cargo auditable` for shipped Rust. It is not Mach-O
+// `.dep-v0` verification, Android runtime evidence, or bundle-graph reconciliation.
+function requireAuditableCargoBuild(block, spec, failures) {
+  const installName = "Install pinned Cargo audit instrumentation";
+  const installAt = stepIndex(block, installName);
+  const buildAt = stepIndex(block, spec.step);
+  if (installAt < 0) {
+    failures.push(`${spec.label}: missing pinned Cargo audit install`);
+  }
+  if (buildAt < 0) {
+    failures.push(`${spec.label}: missing ${spec.step}`);
+    return;
+  }
+  if (installAt > buildAt) {
+    failures.push(
+      `${spec.label}: Cargo audit install must run before ${spec.step}`,
+    );
+  }
+  const install = stepBody(block, installName);
+  if (install.count !== 1) {
+    failures.push(
+      `${spec.label}: expected one named ${installName} step, found ${install.count}`,
+    );
+  } else {
+    const installLines = executableRunLines(install.body);
+    if (
+      JSON.stringify(installLines) !==
+      JSON.stringify(["scripts/install-cargo-auditable.sh"])
+    ) {
+      failures.push(
+        `${spec.label}: ${installName} executable lines changed`,
+      );
+    }
+  }
+  const build = stepBody(block, spec.step);
+  if (build.count !== 1) {
+    failures.push(
+      `${spec.label}: expected one named ${spec.step} step, found ${build.count}`,
+    );
+    return;
+  }
+  const lines = executableRunLines(build.body);
+  if (!lines) {
+    failures.push(`${spec.label}: ${spec.step} has no run command`);
+    return;
+  }
+  for (const command of spec.commands) {
+    const count = lines.filter((line) => line === command).length;
+    if (count !== 1) {
+      failures.push(
+        `${spec.label}: expected one cargo-auditable build, found ${count}: ${command}`,
+      );
+    }
+  }
+  for (const line of lines) {
+    if (
+      line.includes("./node_modules/.bin/tauri") &&
+      !line.startsWith("scripts/run-with-cargo-auditable.sh ")
+    ) {
+      failures.push(`${spec.label}: Rust package build dropped cargo auditable: ${line}`);
+    }
+  }
+}
+
 function requireExactActionStep(
   label,
   block,
@@ -2022,7 +2111,6 @@ export function artifactSbomWorkflowFailures(packaging, release, configs = {}) {
     "Install pinned Cargo audit instrumentation",
     cargoAuditInstallLines,
     failures,
-    "runner.os == 'Linux'",
   );
   requireExactRunStep(
     "release linux artifacts",
@@ -2037,7 +2125,7 @@ export function artifactSbomWorkflowFailures(packaging, release, configs = {}) {
     "Build packages",
     [
       'if [[ "${{ runner.os }}" == macOS ]]; then',
-      "./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
       "else",
       "export NO_STRIP=true",
       "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol",
@@ -2054,6 +2142,70 @@ export function artifactSbomWorkflowFailures(packaging, release, configs = {}) {
     ],
     failures,
   );
+  for (const spec of [
+    {
+      label: "packaging android",
+      workflow: "packaging",
+      job: "android",
+      step: "Build unsigned release bundle",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab --target aarch64 -- --locked",
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab -- --locked",
+      ],
+    },
+    {
+      label: "packaging ios",
+      workflow: "packaging",
+      job: "ios",
+      step: "Build without signing",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      ],
+    },
+    {
+      label: "packaging desktop",
+      workflow: "packaging",
+      job: "desktop",
+      step: "Build packages",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol",
+      ],
+    },
+    {
+      label: "release android",
+      workflow: "release",
+      job: "android-build",
+      step: "Build source-bound unsigned universal AAB",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab -- --locked",
+      ],
+    },
+    {
+      label: "release ios",
+      workflow: "release",
+      job: "ios-build",
+      step: "Build source-bound unsigned archive",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --archive-only --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      ],
+    },
+    {
+      label: "release macos",
+      workflow: "release",
+      job: "macos-build",
+      step: "Build source-bound unsigned universal packages",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles app,dmg --no-sign -- --locked",
+      ],
+    },
+  ]) {
+    requireAuditableCargoBuild(
+      jobBlock(spec.workflow === "packaging" ? packaging : release, spec.job),
+      spec,
+      failures,
+    );
+  }
   requireExactRunStep(
     "packaging linux",
     packagingLinux,

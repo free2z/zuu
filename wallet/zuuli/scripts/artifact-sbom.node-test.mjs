@@ -966,9 +966,17 @@ test("real cargo-auditable executable evidence installer is exact and fail-close
         '  writeFileSync(output, "mock crate archive\\n");',
         '  writeFileSync(resolve(state, "curl"), "ok\\n");',
         '} else if (command === "sha256sum") {',
+        '  if (process.env.ZUULI_INSTALLER_FAILURE === "darwin-sha256sum") {',
+        '    process.stderr.write("usage: sha256sum [-bctwz] [files ...]\\n");',
+        "    process.exit(1);",
+        "  }",
         '  requireState("curl");',
         '  writeFileSync(resolve(state, "checksum-input"), readFileSync(0));',
         '  if (process.env.ZUULI_INSTALLER_FAILURE === "checksum") fail("checksum", 1);',
+        '  writeFileSync(resolve(state, "checksum"), "ok\\n");',
+        '} else if (command === "shasum") {',
+        '  requireState("curl");',
+        '  writeFileSync(resolve(state, "checksum-input"), readFileSync(0));',
         '  writeFileSync(resolve(state, "checksum"), "ok\\n");',
         '} else if (command === "tar") {',
         '  requireState("checksum");',
@@ -1002,7 +1010,7 @@ test("real cargo-auditable executable evidence installer is exact and fail-close
       ].join("\n"),
     );
     chmodSync(mock, 0o755);
-    for (const command of ["cargo", "curl", "patch", "sha256sum", "tar"])
+    for (const command of ["cargo", "curl", "patch", "sha256sum", "shasum", "tar"])
       symlinkSync("mock-command.mjs", resolve(fakeBin, command));
 
     const invoke = (name, failure) => {
@@ -1089,6 +1097,18 @@ test("real cargo-auditable executable evidence installer is exact and fail-close
       resolve(sourceRoot, "cargo-auditable-0.7.5"),
     ]);
     assert.deepEqual(installed, ["cargo", "install", "--list"]);
+    const darwin = invoke("darwin-sha256sum", "darwin-sha256sum");
+    assert.equal(darwin.error, undefined, darwin.stderr);
+    assert.deepEqual(
+      darwin.commands.map((command) => command[0]),
+      ["curl", "sha256sum", "shasum", "tar", "patch", "cargo", "cargo"],
+    );
+    assert.deepEqual(darwin.commands[1], ["sha256sum", "--check"]);
+    assert.deepEqual(darwin.commands[2], ["shasum", "-a", "256", "-c"]);
+    assert.equal(
+      readFileSync(resolve(darwin.state, "checksum-input"), "utf8"),
+      `cd121127b91d68074770a620544182345d7db56d03dcbd85316ab11e54a5b1bc  ${darwin.commands[0].at(-1)}\n`,
+    );
     const expectedCommandsFor = (archivePath) => {
       const extractedRoot = dirname(archivePath);
       return [
@@ -3468,6 +3488,90 @@ test("workflow contract catches removal or weakening of artifact scans", () => {
       ),
     ),
     "a macOS app ZIP scan cannot use the excluded source tree",
+  );
+  const bareBuilds = [
+    [
+      packaging,
+      release,
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
+      "./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
+      "packaging desktop: Rust package build dropped cargo auditable",
+      "the macOS package build must keep cargo auditable",
+    ],
+    [
+      packaging,
+      release,
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab --target aarch64 -- --locked",
+      "./node_modules/.bin/tauri android build --ci --aab --target aarch64 -- --locked",
+      "packaging android: Rust package build dropped cargo auditable",
+      "the Android package build must keep cargo auditable",
+    ],
+    [
+      packaging,
+      release,
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      "./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      "packaging ios: Rust package build dropped cargo auditable",
+      "the iOS package build must keep cargo auditable",
+    ],
+    [
+      release,
+      packaging,
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab -- --locked",
+      "./node_modules/.bin/tauri android build --ci --aab -- --locked",
+      "release android: Rust package build dropped cargo auditable",
+      "the Android release build must keep cargo auditable",
+    ],
+    [
+      release,
+      packaging,
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --archive-only --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      "./node_modules/.bin/tauri ios build --ci --no-sign --archive-only --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      "release ios: Rust package build dropped cargo auditable",
+      "the iOS release build must keep cargo auditable",
+    ],
+    [
+      release,
+      packaging,
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles app,dmg --no-sign -- --locked",
+      "./node_modules/.bin/tauri build --target universal-apple-darwin --bundles app,dmg --no-sign -- --locked",
+      "release macos: Rust package build dropped cargo auditable",
+      "the macOS release build must keep cargo auditable",
+    ],
+  ];
+  for (const [source, other, wrapped, bare, failure, message] of bareBuilds) {
+    const mutated = source.replace(wrapped, bare);
+    assert.notEqual(mutated, source, message);
+    const failures =
+      source === packaging
+        ? artifactSbomWorkflowFailures(mutated, other)
+        : artifactSbomWorkflowFailures(other, mutated);
+    assert.ok(
+      failures.some((item) => item.includes(failure)),
+      message,
+    );
+  }
+  const missingAndroidInstall = packaging.replace(
+    "      - name: Install pinned Cargo audit instrumentation\n        run: |\n          scripts/install-cargo-auditable.sh\n      - name: Build unsigned release bundle",
+    "      - name: Build unsigned release bundle",
+  );
+  assert.notEqual(missingAndroidInstall, packaging);
+  assert.ok(
+    artifactSbomWorkflowFailures(missingAndroidInstall, release).some((failure) =>
+      failure.includes("packaging android: missing pinned Cargo audit install"),
+    ),
+    "the Android package build cannot drop the pinned cargo-auditable install",
+  );
+  const commentedIosBuild = packaging.replace(
+    "        run: scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+    "        # scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked\n        run: ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+  );
+  assert.notEqual(commentedIosBuild, packaging);
+  assert.ok(
+    artifactSbomWorkflowFailures(commentedIosBuild, release).some((failure) =>
+      failure.includes("packaging ios: Rust package build dropped cargo auditable"),
+    ),
+    "a comment cannot keep cargo auditable on the iOS package build",
   );
 });
 
