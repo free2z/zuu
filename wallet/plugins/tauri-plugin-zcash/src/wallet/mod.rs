@@ -154,6 +154,17 @@ impl WalletState {
                 true,
             ),
         };
+        match crate::legacy_import::recover_uncommitted(&data_dir) {
+            Ok(true) => match manifest::WalletManifest::load(&data_dir) {
+                Ok(reloaded) => {
+                    manifest = reloaded;
+                    startup_blocked = false;
+                }
+                Err(_) => startup_blocked = true,
+            },
+            Ok(false) => {}
+            Err(_) => startup_blocked = true,
+        }
         if !startup_blocked && manifest.migrate_legacy(&data_dir).is_err() {
             startup_blocked = true;
         }

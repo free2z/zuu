@@ -9,6 +9,7 @@ permissions = [
     "allow-recover-phone-wallet",
     "allow-show-phone-backup",
     "allow-preview-legacy-wallet-import",
+    "allow-confirm-legacy-wallet-import",
     "allow-retry-wallet-cleanup",
     "allow-get-seed-phrase",
     "allow-get-backup-seed-phrase",

@@ -21,6 +21,7 @@ mod mobile;
 
 mod commands;
 pub mod error;
+mod legacy_import;
 mod legacy_import_preview;
 pub mod models;
 pub mod wallet;
@@ -128,7 +129,7 @@ mod command_registry_tests {
     #[test]
     fn sensitive_entry_is_in_the_runtime_and_permission_registry() {
         let commands: &[&str] = with_zcash_commands!(command_names);
-        assert_eq!(commands.len(), 43, "command registry population changed");
+        assert_eq!(commands.len(), 44, "command registry population changed");
         assert_eq!(
             commands
                 .iter()

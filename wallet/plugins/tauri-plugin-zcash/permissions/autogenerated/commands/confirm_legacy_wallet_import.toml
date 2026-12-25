@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-confirm-legacy-wallet-import"
+description = "Enables the confirm_legacy_wallet_import command without any pre-configured scope."
+commands.allow = ["confirm_legacy_wallet_import"]
+
+[[permission]]
+identifier = "deny-confirm-legacy-wallet-import"
+description = "Denies the confirm_legacy_wallet_import command without any pre-configured scope."
+commands.deny = ["confirm_legacy_wallet_import"]

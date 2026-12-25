@@ -12,6 +12,7 @@ Default permissions for the Zcash wallet plugin
 - `allow-recover-phone-wallet`
 - `allow-show-phone-backup`
 - `allow-preview-legacy-wallet-import`
+- `allow-confirm-legacy-wallet-import`
 - `allow-retry-wallet-cleanup`
 - `allow-get-seed-phrase`
 - `allow-get-backup-seed-phrase`
@@ -105,6 +106,32 @@ Enables the begin_sensitive_entry command without any pre-configured scope.
 <td>
 
 Denies the begin_sensitive_entry command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`zcash:allow-confirm-legacy-wallet-import`
+
+</td>
+<td>
+
+Enables the confirm_legacy_wallet_import command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`zcash:deny-confirm-legacy-wallet-import`
+
+</td>
+<td>
+
+Denies the confirm_legacy_wallet_import command without any pre-configured scope.
 
 </td>
 </tr>

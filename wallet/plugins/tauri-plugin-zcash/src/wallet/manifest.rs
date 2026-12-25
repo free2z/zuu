@@ -282,6 +282,26 @@ impl WalletManifest {
         }
     }
 
+    /// Replace the manifest with the exact pre-import snapshot.
+    ///
+    /// Persistence failure restores the in-memory value. `false` means the
+    /// replacement is visible but directory durability could not be confirmed.
+    pub(crate) fn restore_previous(
+        &mut self,
+        data_dir: &Path,
+        previous: &Self,
+    ) -> std::io::Result<bool> {
+        let current = self.clone();
+        *self = previous.clone();
+        match self.save_atomic(data_dir) {
+            Ok(durable) => Ok(durable),
+            Err(error) => {
+                *self = current;
+                Err(error)
+            }
+        }
+    }
+
     /// Durably set the active wallet by ID.
     ///
     /// Persistence failure restores the previous in-memory selection so the

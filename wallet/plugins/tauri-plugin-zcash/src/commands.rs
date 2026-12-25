@@ -1346,6 +1346,127 @@ pub(crate) async fn preview_legacy_wallet_import<R: Runtime>(
     .map_err(|error| Error::Other(format!("legacy preview task failed: {error}")))
 }
 
+/// Copy one preserved legacy wallet only after the operator confirms its exact id.
+///
+/// Refusal and unrecognized selectors write nothing. A duplicate identity or
+/// viewing key is left untouched unless `keep_separate` is set. The legacy
+/// tree is never deleted or rewritten.
+#[command]
+pub(crate) async fn confirm_legacy_wallet_import<R: Runtime>(
+    app: AppHandle<R>,
+    args: ConfirmLegacyWalletImportArgs,
+) -> Result<LegacyWalletImportResult> {
+    let zcash = app.zcash();
+    if zcash.state.startup_blocked {
+        return Err(Error::Other(
+            "wallet data unavailable; preserved wallets were not changed".into(),
+        ));
+    }
+    if !crate::app_data_migration::is_zuuli_identifier(&app.config().identifier) {
+        return Err(Error::Other(
+            "legacy import is available only to ZUULI".into(),
+        ));
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = args;
+        return Err(Error::Other(
+            "Android package sandboxes do not expose the legacy application data".into(),
+        ));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _transition = Arc::clone(&zcash.state.wallet_transition)
+            .lock_owned()
+            .await;
+        let _send = Arc::clone(&zcash.state.send_operation).lock_owned().await;
+        let decision = if args.confirm {
+            crate::legacy_import::Decision::Confirm {
+                selector: args.wallet_selector,
+                keep_separate: args.keep_separate,
+            }
+        } else {
+            crate::legacy_import::Decision::Refuse
+        };
+        let data_dir = zcash.state.data_dir.clone();
+        let seed_store = zcash.state.seed_store.clone();
+        let mut sync_recovery = if args.confirm {
+            Some(StoppedSyncRecovery::stop(app.clone()).await)
+        } else {
+            None
+        };
+        let outcome = tokio::task::spawn_blocking(move || {
+            crate::legacy_import::import(&data_dir, decision, &seed_store, |_| Ok(()))
+        })
+        .await
+        .map_err(|_| Error::Other("legacy import task failed".into()))?;
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                if let Some(recovery) = sync_recovery.as_mut() {
+                    recovery.restore_now().await;
+                }
+                return Err(Error::Other(
+                    "legacy import could not be completed; both wallet trees were preserved".into(),
+                ));
+            }
+        };
+        if let crate::legacy_import::ImportOutcome::Imported { wallet_id } = &outcome {
+            let loaded = crate::wallet::manifest::WalletManifest::load(&zcash.state.data_dir)
+                .map_err(|_| {
+                    Error::Other("imported wallet manifest could not be reloaded".into())
+                })?;
+            let entry = loaded
+                .wallets
+                .iter()
+                .find(|wallet| wallet.id == *wallet_id)
+                .cloned();
+            let opened = entry.as_ref().and_then(|entry| {
+                open_wallet_context(&zcash.state.data_dir, entry, zcash.state.network).ok()
+            });
+            let mut db_guard = zcash.state.db.lock().await;
+            let mut read_db_guard = zcash.state.read_db.lock().await;
+            let mut seed_guard = zcash.state.seed.lock().await;
+            let mut pending_proposal_guard = zcash.state.pending_proposal.lock().await;
+            let mut pending_broadcast_guard = zcash.state.pending_broadcast.lock().await;
+            *zcash.state.manifest.lock().await = loaded;
+            if let Some((db, read_db)) = opened {
+                *db_guard = Some(db);
+                *read_db_guard = Some(read_db);
+                *seed_guard = None;
+                *pending_proposal_guard = None;
+                *pending_broadcast_guard =
+                    send::load_pending_broadcast(&zcash.state.data_dir, wallet_id);
+                zcash
+                    .state
+                    .last_known_chain_tip
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
+                if let Some(recovery) = sync_recovery.as_mut() {
+                    recovery.commit();
+                }
+            }
+        } else if let Some(recovery) = sync_recovery.as_mut() {
+            recovery.restore_now().await;
+        }
+        Ok(match outcome {
+            crate::legacy_import::ImportOutcome::Refused => LegacyWalletImportResult {
+                outcome: LegacyWalletImportOutcome::Refused,
+                wallet_id: None,
+            },
+            crate::legacy_import::ImportOutcome::Duplicate => LegacyWalletImportResult {
+                outcome: LegacyWalletImportOutcome::Duplicate,
+                wallet_id: None,
+            },
+            crate::legacy_import::ImportOutcome::Imported { wallet_id } => {
+                LegacyWalletImportResult {
+                    outcome: LegacyWalletImportOutcome::Imported,
+                    wallet_id: Some(wallet_id),
+                }
+            }
+        })
+    }
+}
+
 /// Explicitly retry every authorized orphan cleanup operation. Stage failures
 /// are returned as diagnostics rather than command errors so callers never
 /// confuse a cleanup backend failure with an ambiguous wallet transition.
