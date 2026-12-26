@@ -331,6 +331,9 @@ jobs:
         run: rustc --version | grep -F "rustc $ZUULI_RUST_VERSION "
       - name: Reverify exact release source
         run: node scripts/release-identity.mjs "--source-sha=$ZUULI_RELEASE_SOURCE_SHA" --require-main
+      - name: Install pinned Cargo audit instrumentation
+        run: |
+          scripts/install-cargo-auditable.sh
       - name: Build source-bound unsigned universal AAB
         id: unsigned
         env:
@@ -339,7 +342,7 @@ jobs:
         run: |
           set -euo pipefail
           scripts/assert-no-android-credentials.sh
-          ./node_modules/.bin/tauri android build --ci --aab -- --locked
+          scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab -- --locked
           node scripts/normalize-generated-android-manifest.mjs
           git diff --exit-code
           candidates=(src-tauri/gen/android/app/build/outputs/bundle/universalRelease/*.aab)
@@ -977,6 +980,9 @@ jobs:
         run: rustc --version | grep -F "rustc $ZUULI_RUST_VERSION "
       - name: Reverify exact release source
         run: node scripts/release-identity.mjs "--source-sha=$ZUULI_RELEASE_SOURCE_SHA" --require-main
+      - name: Install pinned Cargo audit instrumentation
+        run: |
+          scripts/install-cargo-auditable.sh
       - name: Build source-bound unsigned archive
         id: unsigned
         env:
@@ -986,7 +992,7 @@ jobs:
           set -euo pipefail
           npm run build
           node scripts/normalize-generated-ios-project.mjs --prepare-manual-signing
-          ./node_modules/.bin/tauri ios build --ci --no-sign --archive-only --config '{"build":{"beforeBuildCommand":null}}' -- --locked
+          scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --archive-only --config '{"build":{"beforeBuildCommand":null}}' -- --locked
           node scripts/normalize-generated-ios-project.mjs
           git diff --exit-code
           # `test`, not `[[ ]]`: macOS runners execute this step with bash 3.2,
@@ -1815,6 +1821,9 @@ jobs:
         run: node scripts/release-identity.mjs "--source-sha=$ZUULI_RELEASE_SOURCE_SHA" --require-main
       - name: Verify Rust compiler
         run: rustc --version | grep -F "rustc $ZUULI_RUST_VERSION "
+      - name: Install pinned Cargo audit instrumentation
+        run: |
+          scripts/install-cargo-auditable.sh
       - name: Build source-bound unsigned universal packages
         id: unsigned
         env:
@@ -1823,7 +1832,7 @@ jobs:
         run: |
           set -euo pipefail
           unset APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH
-          ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles app,dmg --no-sign -- --locked
+          scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles app,dmg --no-sign -- --locked
           git diff --exit-code
           apps=(src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app)
           dmgs=(src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)

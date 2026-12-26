@@ -111,7 +111,7 @@ const CREDENTIAL_JOB_SHA256 = new Map([
 // compile happen in separate steps, so an unreviewed command between them
 // could otherwise build stale bytes while attesting the requested source SHA.
 const ANDROID_BUILD_JOB_SHA256 =
-  "f7337157e1c080871ecb975f6148408503b533a91040b050c1d8385c19ab043e";
+  "b6b4e7c4802e77a0adac385fed47e0af6dc455766d825cfd768c13735da06e90";
 const ANDROID_FINALIZER_JOB_SHA256 =
   "5606b7b25f04f6c77172a8aefd74b785d66625c299ccd945754230d944dcaba8";
 const RELEASE_INDEX_JOB_SHA256 =

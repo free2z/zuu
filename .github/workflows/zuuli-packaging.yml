@@ -244,14 +244,17 @@ jobs:
       - run: npm run release:verify
       - name: Verify Rust compiler
         run: rustc --version | grep -F "rustc $ZUULI_RUST_VERSION "
+      - name: Install pinned Cargo audit instrumentation
+        run: |
+          scripts/install-cargo-auditable.sh
       - name: Build unsigned release bundle
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            ./node_modules/.bin/tauri android build --ci --aab --target aarch64 -- --locked
+            scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab --target aarch64 -- --locked
           else
             # Main and manual/scheduled canaries compile every ABI shipped to
             # Play so the protected release can restore a complete cache.
-            ./node_modules/.bin/tauri android build --ci --aab -- --locked
+            scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab -- --locked
           fi
       - name: Verify generated Android project remains clean
         # scripts/mobile-release.sh runs exactly this pair after its build, so a
@@ -476,12 +479,15 @@ jobs:
         run: rustc --version | grep -F "rustc $ZUULI_RUST_VERSION "
       - name: Build source-bound frontend from the clean checkout
         run: npm run build
+      - name: Install pinned Cargo audit instrumentation
+        run: |
+          scripts/install-cargo-auditable.sh
       - name: Build without signing
         # A device archive has the same Rust target as TestFlight. It remains
         # unsigned and this job receives no Apple credentials. Tauri updates
         # generated Xcode files before its normal frontend hook, so the hook is
         # disabled only after the clean source-bound dist has been built.
-        run: ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{"build":{"beforeBuildCommand":null}}' -- --locked
+        run: scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{"build":{"beforeBuildCommand":null}}' -- --locked
       - name: Verify the release archive collection path
         # The protected release resolves the .xcarchive it ships with this exact
         # script. Exercising it on every pull request is what keeps a
@@ -631,7 +637,6 @@ jobs:
           shared-key: zuuli-release-macos-universal-v2-rust-${{ env.ZUULI_RUST_VERSION }}-xcode-${{ env.ZUULI_XCODE_VERSION }}-macos-arm64-x86_64
           save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Install pinned Cargo audit instrumentation
-        if: runner.os == 'Linux'
         run: |
           scripts/install-cargo-auditable.sh
       - run: npm ci
@@ -647,7 +652,7 @@ jobs:
       - name: Build packages
         run: |
           if [[ "${{ runner.os }}" == macOS ]]; then
-            ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked
+            scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked
           else
             # linuxdeploy bundles an old strip that rejects Ubuntu 24.04 RELR (.relr.dyn) libraries.
             export NO_STRIP=true

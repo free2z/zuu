@@ -1695,6 +1695,95 @@ function requireExactCommandStep(
   }
 }
 
+function stepIndex(block, stepName) {
+  return block.indexOf(`\n      - name: ${stepName}\n`);
+}
+
+function stepBody(block, stepName) {
+  const marker = `\n      - name: ${stepName}\n`;
+  const count = block.split(marker).length - 1;
+  if (count !== 1) return { count, body: "" };
+  const rest = block.slice(block.indexOf(marker) + marker.length);
+  const next = rest.search(/^      - /m);
+  return { count, body: next === -1 ? rest : rest.slice(0, next) };
+}
+
+function executableRunLines(step) {
+  const multiline = step.match(/^[ \t]*run: \|\r?\n([\s\S]*)$/m);
+  if (multiline) {
+    return multiline[1]
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"));
+  }
+  const single = step.match(/^[ \t]*run:[ \t]+(.+)$/m);
+  return single ? [single[1].trim()] : null;
+}
+
+// The wrapper injects `cargo auditable` for shipped Rust. It is not Mach-O
+// `.dep-v0` verification, Android runtime evidence, or bundle-graph reconciliation.
+function requireAuditableCargoBuild(block, spec, failures) {
+  const installName = "Install pinned Cargo audit instrumentation";
+  const installAt = stepIndex(block, installName);
+  const buildAt = stepIndex(block, spec.step);
+  if (installAt < 0) {
+    failures.push(`${spec.label}: missing pinned Cargo audit install`);
+  }
+  if (buildAt < 0) {
+    failures.push(`${spec.label}: missing ${spec.step}`);
+    return;
+  }
+  if (installAt > buildAt) {
+    failures.push(
+      `${spec.label}: Cargo audit install must run before ${spec.step}`,
+    );
+  }
+  const install = stepBody(block, installName);
+  if (install.count !== 1) {
+    failures.push(
+      `${spec.label}: expected one named ${installName} step, found ${install.count}`,
+    );
+  } else {
+    const installLines = executableRunLines(install.body);
+    if (
+      JSON.stringify(installLines) !==
+      JSON.stringify(["scripts/install-cargo-auditable.sh"])
+    ) {
+      failures.push(
+        `${spec.label}: ${installName} executable lines changed`,
+      );
+    }
+  }
+  const build = stepBody(block, spec.step);
+  if (build.count !== 1) {
+    failures.push(
+      `${spec.label}: expected one named ${spec.step} step, found ${build.count}`,
+    );
+    return;
+  }
+  const lines = executableRunLines(build.body);
+  if (!lines) {
+    failures.push(`${spec.label}: ${spec.step} has no run command`);
+    return;
+  }
+  for (const command of spec.commands) {
+    const count = lines.filter((line) => line === command).length;
+    if (count !== 1) {
+      failures.push(
+        `${spec.label}: expected one cargo-auditable build, found ${count}: ${command}`,
+      );
+    }
+  }
+  for (const line of lines) {
+    if (
+      line.includes("./node_modules/.bin/tauri") &&
+      !line.startsWith("scripts/run-with-cargo-auditable.sh ")
+    ) {
+      failures.push(`${spec.label}: Rust package build dropped cargo auditable: ${line}`);
+    }
+  }
+}
+
 function requireExactActionStep(
   label,
   block,
@@ -1722,6 +1811,235 @@ function requireExactActionStep(
   }
 }
 
+// Windows is not built by zuuli-packaging.yml or zuuli-release.yml. Do not
+// invent a source-tree scan to stand in for that missing artifact.
+const SHIPPED_SBOM_ROOTS = [
+  "android",
+  "ios",
+  "linux-appimage",
+  "linux-deb",
+  "linux-rpm",
+  "macos-dmg",
+  "macos-zip",
+];
+const PINNED_SYFT_ACTION =
+  "anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56";
+const SOURCE_SBOM_EXCLUDES = [
+  "**/node_modules/**",
+  "**/target/**",
+  "**/dist/**",
+  "**/release-artifacts/**",
+];
+
+function yamlScalar(value) {
+  const trimmed = value.trim().replace(/,$/, "");
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function sbomActionSteps(workflow) {
+  const steps = [];
+  const needle = "uses: anchore/sbom-action@";
+  let from = 0;
+  while (from < workflow.length) {
+    const at = workflow.indexOf(needle, from);
+    if (at < 0) break;
+    const start = workflow.lastIndexOf("\n      - ", at);
+    const next = workflow.indexOf("\n      - ", at + needle.length);
+    if (start < 0) {
+      steps.push({ error: "Syft action is not a workflow step" });
+      from = at + needle.length;
+      continue;
+    }
+    const body = workflow.slice(start + 1, next < 0 ? workflow.length : next);
+    const uses = body.match(/uses:\s*(\S+)/);
+    const fields = {};
+    let duplicate = false;
+    for (const line of body.split("\n")) {
+      const match = line.match(/^\s{8,}([a-z-]+):\s*(.*)$/);
+      if (!match) continue;
+      const value = match[2].trim();
+      // `with:` and flow braces carry no scalar. `\s` must not cross lines,
+      // or the next key is swallowed as this key's value.
+      if (value === "" || value === "{" || value === "}") continue;
+      if (fields[match[1]] !== undefined) duplicate = true;
+      fields[match[1]] = yamlScalar(value);
+    }
+    steps.push({
+      uses: uses?.[1],
+      fields,
+      duplicate,
+      ifs: [...body.matchAll(/^\s*if:\s*(.+)$/gm)].map((match) =>
+        yamlScalar(match[1]),
+      ),
+      soft: /continue-on-error:\s*true/.test(body),
+    });
+    from = at + needle.length;
+  }
+  return steps;
+}
+
+function allowedShippedScanIf(workflowLabel, root) {
+  if (workflowLabel !== "packaging") return [];
+  if (root.startsWith("linux-")) return ["runner.os == 'Linux'"];
+  if (root.startsWith("macos-")) return ["runner.os == 'macOS'"];
+  return [];
+}
+
+function sameMultiset(actual, expected) {
+  return (
+    JSON.stringify([...actual].sort()) === JSON.stringify([...expected].sort())
+  );
+}
+
+// Artifact scans must read the unpacked payload with syft-artifact.yaml.
+// wallet/zuuli plus syft.yaml is the excluded source tree and is legal only
+// for an explicitly labeled *.source.raw.sbom.cdx.json inventory.
+export function shippedSbomScanInputFailures(workflow, workflowLabel) {
+  const failures = [];
+  const artifactRoots = [];
+  const sourceOutputs = [];
+  for (const step of sbomActionSteps(workflow)) {
+    if (step.error) {
+      failures.push(`${workflowLabel}: ${step.error}`);
+      continue;
+    }
+    if (step.uses !== PINNED_SYFT_ACTION) {
+      failures.push(
+        `${workflowLabel}: unpinned Syft action cannot scan a shipped payload`,
+      );
+      continue;
+    }
+    if (step.soft || step.duplicate) {
+      failures.push(
+        `${workflowLabel}: Syft scan cannot soft-fail or repeat an input`,
+      );
+    }
+    const path = step.fields.path;
+    const config = step.fields.config;
+    const output = step.fields["output-file"];
+    const format = step.fields.format;
+    const upload = step.fields["upload-artifact"];
+    const version = step.fields["syft-version"];
+    if (
+      [path, config, output, format, upload, version].some(
+        (value) => value === undefined,
+      )
+    ) {
+      failures.push(`${workflowLabel}: Syft scan is missing a required input`);
+      continue;
+    }
+    if (format !== "cyclonedx-json" || upload !== "false" || version !== "v1.50.0") {
+      failures.push(
+        `${workflowLabel}: Syft scan format, version, or upload changed`,
+      );
+    }
+    const sourceName = output.match(
+      /^wallet\/zuuli\/artifact-sbom-work\/(ZUULI-(?:desktop|linux|macos)\.source\.raw\.sbom\.cdx\.json)$/,
+    )?.[1];
+    const artifactRoot = output.match(
+      /^wallet\/zuuli\/artifact-sbom-work\/([a-z0-9-]+)\/syft\.raw\.sbom\.cdx\.json$/,
+    )?.[1];
+    const excludedSourceTree =
+      path === "wallet/zuuli" || config === "wallet/zuuli/syft.yaml";
+    if (sourceName) {
+      if (path !== "wallet/zuuli" || config !== "wallet/zuuli/syft.yaml") {
+        failures.push(
+          `${workflowLabel}: labeled source inventory must stay on the excluded source tree`,
+        );
+      }
+      if (step.ifs.length !== 0) {
+        failures.push(
+          `${workflowLabel}: labeled source inventory scan cannot be skipped`,
+        );
+      }
+      sourceOutputs.push(sourceName);
+      continue;
+    }
+    if (!artifactRoot || !SHIPPED_SBOM_ROOTS.includes(artifactRoot)) {
+      failures.push(
+        `${workflowLabel}: Syft output ${output} is not an unpacked shipped payload`,
+      );
+      continue;
+    }
+    if (
+      excludedSourceTree ||
+      path !== `wallet/zuuli/artifact-sbom-work/${artifactRoot}/root` ||
+      config !== "wallet/zuuli/syft-artifact.yaml"
+    ) {
+      failures.push(
+        excludedSourceTree
+          ? `${workflowLabel} ${artifactRoot}: SBOM input is the excluded source tree, not the unpacked shipped payload`
+          : `${workflowLabel} ${artifactRoot}: shipped SBOM scan input is not the unpacked payload`,
+      );
+    }
+    if (
+      JSON.stringify(step.ifs) !==
+      JSON.stringify(allowedShippedScanIf(workflowLabel, artifactRoot))
+    ) {
+      failures.push(
+        `${workflowLabel} ${artifactRoot}: shipped SBOM scan condition changed`,
+      );
+    }
+    artifactRoots.push(artifactRoot);
+  }
+  if (!sameMultiset(artifactRoots, SHIPPED_SBOM_ROOTS)) {
+    failures.push(
+      `${workflowLabel}: shipped SBOM scans must cover exactly ${SHIPPED_SBOM_ROOTS.join(", ")}`,
+    );
+  }
+  const expectedSource =
+    workflowLabel === "packaging"
+      ? ["ZUULI-desktop.source.raw.sbom.cdx.json"]
+      : [
+          "ZUULI-linux.source.raw.sbom.cdx.json",
+          "ZUULI-macos.source.raw.sbom.cdx.json",
+        ];
+  if (!sameMultiset(sourceOutputs, expectedSource)) {
+    failures.push(
+      `${workflowLabel}: labeled source inventory scans changed`,
+    );
+  }
+  return failures;
+}
+
+export function syftInventoryConfigFailures(sourceYaml, artifactYaml) {
+  const failures = [];
+  if (typeof sourceYaml !== "string" || typeof artifactYaml !== "string") {
+    return ["Syft inventory config text is missing"];
+  }
+  for (const glob of SOURCE_SBOM_EXCLUDES) {
+    if (!sourceYaml.includes(`- "${glob}"`)) {
+      failures.push(`source SBOM config no longer excludes ${glob}`);
+    }
+    if (artifactYaml.includes(glob)) {
+      failures.push(
+        `artifact SBOM config excludes shipped payload path ${glob}`,
+      );
+    }
+  }
+  if (!/selection:\s*"none"/.test(sourceYaml)) {
+    failures.push(
+      "source SBOM config must keep file metadata selection none",
+    );
+  }
+  if (
+    !/selection:\s*"all"/.test(artifactYaml) ||
+    /selection:\s*"none"/.test(artifactYaml) ||
+    artifactYaml.includes("exclude:")
+  ) {
+    failures.push(
+      "artifact SBOM config must select all file metadata and must not exclude payload paths",
+    );
+  }
+  return failures;
+}
+
 function requireOrdered(label, block, markers, failures) {
   let previous = -1;
   for (const marker of markers) {
@@ -1735,8 +2053,18 @@ function requireOrdered(label, block, markers, failures) {
   }
 }
 
-export function artifactSbomWorkflowFailures(packaging, release) {
+export function artifactSbomWorkflowFailures(packaging, release, configs = {}) {
   const failures = [];
+  const zuuliRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  failures.push(
+    ...shippedSbomScanInputFailures(packaging, "packaging"),
+    ...shippedSbomScanInputFailures(release, "release"),
+    ...syftInventoryConfigFailures(
+      configs.sourceYaml ?? readFileSync(resolve(zuuliRoot, "syft.yaml"), "utf8"),
+      configs.artifactYaml ??
+        readFileSync(resolve(zuuliRoot, "syft-artifact.yaml"), "utf8"),
+    ),
+  );
   const packagingLinux = jobBlock(packaging, "desktop");
   const releaseLinux = jobBlock(release, "linux");
   const linuxCargoOptions =
@@ -1783,7 +2111,6 @@ export function artifactSbomWorkflowFailures(packaging, release) {
     "Install pinned Cargo audit instrumentation",
     cargoAuditInstallLines,
     failures,
-    "runner.os == 'Linux'",
   );
   requireExactRunStep(
     "release linux artifacts",
@@ -1798,7 +2125,7 @@ export function artifactSbomWorkflowFailures(packaging, release) {
     "Build packages",
     [
       'if [[ "${{ runner.os }}" == macOS ]]; then',
-      "./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
+      "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
       "else",
       "export NO_STRIP=true",
       "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol",
@@ -1815,6 +2142,70 @@ export function artifactSbomWorkflowFailures(packaging, release) {
     ],
     failures,
   );
+  for (const spec of [
+    {
+      label: "packaging android",
+      workflow: "packaging",
+      job: "android",
+      step: "Build unsigned release bundle",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab --target aarch64 -- --locked",
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab -- --locked",
+      ],
+    },
+    {
+      label: "packaging ios",
+      workflow: "packaging",
+      job: "ios",
+      step: "Build without signing",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --target aarch64 --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      ],
+    },
+    {
+      label: "packaging desktop",
+      workflow: "packaging",
+      job: "desktop",
+      step: "Build packages",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles '${{ matrix.bundles }}' -- --locked",
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --bundles '${{ matrix.bundles }}' -- --locked --features custom-protocol",
+      ],
+    },
+    {
+      label: "release android",
+      workflow: "release",
+      job: "android-build",
+      step: "Build source-bound unsigned universal AAB",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri android build --ci --aab -- --locked",
+      ],
+    },
+    {
+      label: "release ios",
+      workflow: "release",
+      job: "ios-build",
+      step: "Build source-bound unsigned archive",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri ios build --ci --no-sign --archive-only --config '{\"build\":{\"beforeBuildCommand\":null}}' -- --locked",
+      ],
+    },
+    {
+      label: "release macos",
+      workflow: "release",
+      job: "macos-build",
+      step: "Build source-bound unsigned universal packages",
+      commands: [
+        "scripts/run-with-cargo-auditable.sh ./node_modules/.bin/tauri build --target universal-apple-darwin --bundles app,dmg --no-sign -- --locked",
+      ],
+    },
+  ]) {
+    requireAuditableCargoBuild(
+      jobBlock(spec.workflow === "packaging" ? packaging : release, spec.job),
+      spec,
+      failures,
+    );
+  }
   requireExactRunStep(
     "packaging linux",
     packagingLinux,
