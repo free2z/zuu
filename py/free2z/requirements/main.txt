@@ -622,8 +622,9 @@ daphne==4.2.3 \
     --hash=sha256:1c458f81926b37301cadc8ec1b6316d9a5db53fba061fc4826610395fe5d5c81 \
     --hash=sha256:34442c539a98111f4d8cac98a7204aeeb53811229bd96063e6fbe740e97078c9
     # via -r main.in
-dj-rest-auth==7.2.0 \
-    --hash=sha256:f77af37da5cf6ee28f03f283a378a2f5761860e72d1d6f2fa3d50e6286000482
+dj-rest-auth==7.3.0 \
+    --hash=sha256:5050f84e5289bf0f13501e4276cb43dbe94e214bc774b8a2dab9c11c6ff593af \
+    --hash=sha256:89ee774f3664f28c3c714ac4c28e338595e840eaad34e4a8f42c3860cefb0b48
     # via -r main.in
 django==5.2.20 \
     --hash=sha256:37a2895b4039ad388ffc8fb62603aba497b0c2fe884eb40ead3e8ad7a3ccad57 \
