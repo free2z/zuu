@@ -28,7 +28,7 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 from dj.apps.dyte.models import CreatorMeeting, PpvCreditAdmission, PpvCreditDelivery, PpvCreditObservation, WebhookDelivery
 from dj.apps.dyte.participant_binding import bind_participant
-from dj.apps.dyte.ppv_credits import prepare_credit_admission, settle_credit_delivery
+from dj.apps.dyte.ppv_credits import bind_credit_participant, prepare_credit_admission, settle_credit_delivery
 from dj.apps.dyte.test_ppv_host_lifecycle import go_live, viewer_join
 from dj.apps.dyte.test_webhook_idempotency import _post, keypair as keypair, webhook_boundaries as webhook_boundaries
 from dj.apps.economy.models import EconomicPolicy
@@ -61,20 +61,28 @@ def credit_fixture(factory, *, balance=100, price='1.23'):
     host, viewer = factory(tuzis=0), factory(tuzis=balance)
     with transaction.atomic():
         activate_for_test()
+    meeting = live_ppv_meeting(host, price)
+    admission, binding = paid_viewer(host, viewer, meeting)
+    return host, viewer, meeting, admission, binding
+
+
+def live_ppv_meeting(host, price):
     started = timezone.now() - timedelta(hours=1)
     session = uuid.uuid4()
-    meeting = CreatorMeeting.objects.create(creator=host, meeting_id=str(uuid.uuid4()),
+    return CreatorMeeting.objects.create(creator=host, meeting_id=str(uuid.uuid4()),
         meeting_type='ppv', is_public=True, live_now=True, lifecycle_state='live',
         provider_session_id=session, provider_session_started_at=started,
         host_session_id=uuid.uuid4(), host_session_seen_at=timezone.now(),
         host_peer_id=uuid.uuid4(), host_joined_at=started, host_participant_id='synthetic-host',
         host_presence_participant_id='synthetic-host', host_presence_session_id=session,
         host_presence_session_started_at=started, price_per_minute=price)
+
+
+def paid_viewer(host, viewer, meeting):
     admission = new_admission(host, viewer, meeting)
-    elapsed_admission(admission, started)
-    binding = bind_participant(meeting_id=meeting.meeting_id, participant_id=str(uuid.uuid4()),
-        creator_id=host.pk, actor_id=viewer.pk, role='viewer', custom_id='pc_'+admission.pk.hex)
-    return host, viewer, meeting, admission, binding
+    binding = bind_credit_participant(admission, str(uuid.uuid4()))
+    elapsed_admission(admission, timezone.now() - timedelta(minutes=5))
+    return admission, binding
 
 
 def evidence_for(admission, binding, *, seconds=61, joined=None):
@@ -113,19 +121,11 @@ def test_actual_credit_settlement_preserves_rounding_and_conservation(creator_fa
     assert PpvCreditDelivery.objects.count() == 1
 
 
-@pytest.mark.parametrize('condition,platform,creator', [('partial',1000,1500),('held',1000,500),('frozen',0,0),('debt',0,0)])
-def test_actual_credit_settlement_clamps_collectible_balance(creator_factory, condition, platform, creator):
-    host, viewer, _, admission, binding = credit_fixture(creator_factory, balance=Decimal('2.5'))
-    if condition == 'held':
-        sql("UPDATE ledger_account SET held=1000 WHERE owner_id=%s AND kind='user'", [viewer.pk])
-    elif condition == 'frozen':
-        sql("UPDATE ledger_account SET frozen=true WHERE owner_id=%s AND kind='user'", [viewer.pk])
-    elif condition == 'debt':
-        in_debt(viewer, 1000)
-    delivery, _ = settle(admission, binding)
-    assert delivery.platform_collected_m2z == platform
-    assert delivery.creator_collected_m2z == creator
-    host.refresh_from_db(); assert host.tuzis == Decimal(creator)/1000
+def test_partial_coverage_refuses_admission_before_any_delivery(creator_factory):
+    from dj.apps.tuzis.ledger import InsufficientFunds
+    with pytest.raises(InsufficientFunds):
+        credit_fixture(creator_factory, balance=Decimal('51.999'))
+    assert not PpvCreditAdmission.objects.exists()
     assert not PayableJournal.objects.exists()
 
 
@@ -326,11 +326,11 @@ def test_concurrent_deliveries_collect_overlap_once(creator_factory, request, se
     from django.db import close_old_connections, connection
     # Same reset used by the existing real-PG transactional economy suite.
     request.getfixturevalue('reset_isolated_policy')
-    host, viewer, meeting, first, binding = credit_fixture(creator_factory)
+    host, viewer, meeting, first, binding = credit_fixture(creator_factory, balance=120)
     second = (new_admission(host,viewer,meeting) if second_kind=='credit'
         else historical_cash(host,viewer,meeting))
-    second_binding = bind_participant(meeting_id=meeting.meeting_id,participant_id=str(uuid.uuid4()),
-        creator_id=host.pk,actor_id=viewer.pk,role='viewer',custom_id='pc_'+second.pk.hex)
+    second_binding = (bind_credit_participant(second, str(uuid.uuid4()))
+        if second_kind == 'credit' else binding)
     joined = second.admitted_at
     first_key, first_evidence = evidence_for(first,binding,joined=joined)
     second_key, second_evidence = evidence_for(first,binding,joined=joined)
@@ -359,7 +359,7 @@ def test_concurrent_deliveries_collect_overlap_once(creator_factory, request, se
         results = list(pool.map(collect,work))
     assert sum(result is not None for result in results) == 1
     host.refresh_from_db(); viewer.refresh_from_db()
-    assert viewer.tuzis == 98
+    assert viewer.tuzis == 118
     assert host.tuzis == 2 * PpvCreditDelivery.objects.count()
     assert PpvCreditDelivery.objects.count() + PayableJournal.objects.count() == 1
 

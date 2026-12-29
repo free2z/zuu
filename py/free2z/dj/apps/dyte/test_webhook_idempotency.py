@@ -65,17 +65,24 @@ def _meeting(meeting_id):
 
 
 def _participant_left_payload(
-    cm, participant, identity_key='customParticipantId',
+    cm, participant, identity_key='customParticipantId', *, seconds=61,
 ):
+    from datetime import timedelta
+    paid = getattr(cm, 'test_admission', None)
+    meeting = _meeting(cm.meeting_id)
+    if paid:
+        meeting.update(sessionId=str(paid.provider_session_id),
+            startedAt=paid.provider_session_started_at.isoformat())
+    left = timezone.now()
     return json.dumps({
         'event': 'meeting.participantLeft',
-        'meeting': _meeting(cm.meeting_id),
+        'meeting': meeting,
         'participant': {
             'peerId': str(uuid.uuid4()),
             'userDisplayName': participant.username,
-            identity_key: participant.username,
-            'joinedAt': '2026-07-21T00:00:00Z',
-            'leftAt': '2026-07-21T00:01:01Z',
+            identity_key: 'pc_'+paid.pk.hex if paid else participant.username,
+            'joinedAt': (left - timedelta(seconds=seconds)).isoformat(),
+            'leftAt': left.isoformat(),
         },
     }).encode()
 
@@ -161,11 +168,21 @@ def _ppv_meeting(creator_factory):
     return cm, creator, participant
 
 
+def _paid_ppv_meeting(creator_factory):
+    from django.db import transaction
+    from dj.apps.dyte.test_ppv_credits import live_ppv_meeting, paid_viewer
+    host, viewer = creator_factory(tuzis=100), creator_factory(tuzis=105)
+    with transaction.atomic():
+        cm = live_ppv_meeting(host, Decimal('3'))
+        cm.test_admission, _ = paid_viewer(host, viewer, cm)
+    return cm, host, viewer
+
+
 def _assert_one_ppv_settlement(creator, participant):
     creator.refresh_from_db()
     participant.refresh_from_db()
     assert creator.tuzis == Decimal('106')
-    assert participant.tuzis == Decimal('93')
+    assert participant.tuzis == Decimal('98')
     assert Event.objects.filter(type='PLATFORM_FEE').count() == 1
     assert Event.objects.filter(type='PAY_PER_VIEW_REVENUE').count() == 1
     assert Event.objects.filter(type='PAY_PER_VIEW_SPEND').count() == 1
@@ -179,7 +196,7 @@ def test_duplicate_ppv_delivery_moves_money_and_writes_ledger_once(
     api_client, creator_factory, keypair, identity_key,
 ):
     private_key, _ = keypair
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     body = _participant_left_payload(cm, participant, identity_key)
     event_id = uuid.uuid4()
 
@@ -195,7 +212,7 @@ def test_same_signed_payload_with_different_provider_uuids_settles_once(
     api_client, creator_factory, keypair,
 ):
     private_key, _ = keypair
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     body = _participant_left_payload(cm, participant)
 
     assert _post(api_client, private_key, body, uuid.uuid4()).status_code == 200
@@ -210,7 +227,7 @@ def test_semantically_same_alias_and_json_order_settles_once(
     api_client, creator_factory, keypair,
 ):
     private_key, _ = keypair
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     first = _participant_left_payload(cm, participant)
     legacy_data = json.loads(first)
     identity = legacy_data['participant'].pop('customParticipantId')
@@ -380,6 +397,9 @@ def test_non_recording_event_logs_never_serialize_optional_recording(
         f'?X-Amz-Signature={audio_secret}'
     )
     if event_type.startswith('meeting.participant'):
+        from dj.apps.dyte.participant_binding import bind_participant
+        bind_participant(meeting_id=cm.meeting_id, participant_id=uuid.uuid4(),
+            creator_id=creator.pk, actor_id=creator.pk, role='viewer', custom_id=creator.username)
         payload['participant'] = {
             'peerId': str(uuid.uuid4()),
             'userDisplayName': creator.username,
@@ -724,7 +744,7 @@ def test_invalid_signature_cannot_poison_a_provider_uuid(
 ):
     private_key, _ = keypair
     attacker = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     body = _participant_left_payload(cm, participant)
     event_id = uuid.uuid4()
 
@@ -741,7 +761,7 @@ def test_invalid_payload_cannot_poison_a_provider_uuid(
     api_client, creator_factory, keypair,
 ):
     private_key, _ = keypair
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     invalid_body = json.dumps({
         'event': 'meeting.participantLeft',
         'meeting': _meeting(cm.meeting_id),
@@ -764,25 +784,27 @@ def test_invalid_payload_cannot_poison_a_provider_uuid(
 
 
 @pytest.mark.django_db
-def test_failed_billing_rolls_back_claim_and_retry_succeeds(
+def test_failed_billing_retains_observation_and_retry_succeeds(
     api_client, creator_factory, keypair,
 ):
     private_key, _ = keypair
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     body = _participant_left_payload(cm, participant)
     event_id = uuid.uuid4()
 
     with patch(
-        'dj.apps.dyte.views.Event.objects.create',
+        'dj.apps.dyte.credit_recovery.create_durable_event',
         side_effect=RuntimeError('ledger unavailable'),
     ), pytest.raises(RuntimeError, match='ledger unavailable'):
         _post(api_client, private_key, body, event_id)
 
+    from dj.apps.dyte.models import PpvCreditObservation
     assert not WebhookDelivery.objects.filter(pk=event_id).exists()
+    assert PpvCreditObservation.objects.filter(completed_at=None).update(next_retry_at=timezone.now()) == 1
     creator.refresh_from_db()
     participant.refresh_from_db()
     assert creator.tuzis == Decimal('100')
-    assert participant.tuzis == Decimal('100')
+    assert participant.tuzis == Decimal('105')
     assert Event.objects.count() == 0
 
     assert _post(api_client, private_key, body, event_id).status_code == 200
@@ -971,7 +993,7 @@ def test_signed_delivery_without_usable_uuid_is_rejected_before_effects(
     api_client, creator_factory, keypair, event_id,
 ):
     private_key, _ = keypair
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     body = _participant_left_payload(cm, participant)
     headers = {'HTTP_DYTE_SIGNATURE': _sign(private_key, body)}
     if event_id is not None:
@@ -985,7 +1007,7 @@ def test_signed_delivery_without_usable_uuid_is_rejected_before_effects(
     creator.refresh_from_db()
     participant.refresh_from_db()
     assert creator.tuzis == Decimal('100')
-    assert participant.tuzis == Decimal('100')
+    assert participant.tuzis == Decimal('105')
     assert Event.objects.count() == 0
     assert WebhookDelivery.objects.count() == 0
 
@@ -995,20 +1017,19 @@ def test_concurrent_duplicate_ppv_deliveries_settle_once(
     creator_factory, keypair, mocker,
 ):
     private_key, _ = keypair
-    cm, creator, participant = _ppv_meeting(creator_factory)
+    cm, creator, participant = _paid_ppv_meeting(creator_factory)
     body = _participant_left_payload(cm, participant)
     event_id = uuid.uuid4()
     barrier = threading.Barrier(2)
 
-    from dj.apps.dyte import views as dyte_views
-    original_claim = dyte_views.claim_webhook_delivery
+    from dj.apps.dyte.credit_recovery import capture_observation as original_claim
 
     def simultaneous_claim(**kwargs):
         barrier.wait(timeout=10)
         return original_claim(**kwargs)
 
     mocker.patch(
-        'dj.apps.dyte.views.claim_webhook_delivery',
+        'dj.apps.dyte.credit_recovery.capture_observation',
         side_effect=simultaneous_claim,
     )
 

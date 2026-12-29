@@ -169,13 +169,13 @@ VIEWER_ROLE = 'viewer'
 class MeetingJoinRequestSerializer(serializers.Serializer):
     """Body of a start/join POST to a public meeting."""
 
-    expected_actor_id = ActorIDField(required=False, help_text='Original viewer account ID; required for a first-party paid PPV join under the active economic policy.')
+    expected_actor_id = ActorIDField(required=False, help_text='The original viewer account ID is required for every paid PPV join.')
     title = serializers.CharField(required=False, max_length=255, allow_blank=False, trim_whitespace=True)
     price_per_minute = serializers.DecimalField(max_digits=6, decimal_places=2, required=False, min_value=0)
     admission_idempotency_key = serializers.UUIDField(
         required=False,
         help_text=(
-            'Stable UUID for one paid PPV join attempt. Reuse it when retrying '
+            'A stable UUID is required for each paid PPV join. Reuse it when retrying '
             'an ambiguous provider response; generate a new one for a new join.'
         ),
     )
@@ -219,8 +219,8 @@ class MeetingJoinRequestSchemaSerializer(MeetingJoinRequestSerializer):
     price_per_minute = serializers.DecimalField(
         max_digits=6, decimal_places=2, required=False,
         help_text=(
-            "Host only, PPV only. Ignored when resuming or taking over a live "
-            "session: a live stream's price never changes mid-session."
+            "PPV rate per minute. Hosts set it when starting a session. "
+            "Viewers may send the approved rate to refuse a changed offer."
         ),
     )
 

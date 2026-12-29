@@ -1,24 +1,8 @@
-"""The PPV "unlock" payment must never take 2Z without admitting.
+"""Paid entry uses a refundable hold and the provider's delivery evidence.
 
-`PayPerViewPrompt` used to transfer the per-minute price to the creator
-(`POST /api/tuzis/donate-idempotent/<creator>` with `intent: "ppv"`) and then
-retry the join. But admission is, and stays, a pure reserve check --
-`balance >= ceil(price * 30) + 15` -- and nothing recorded the payment. The
-unlock was only ever offered AFTER a join had been refused for being under
-that reserve, so the money it took pushed the viewer further under it: pay,
-402, pay, 402, until the account was empty and nothing had been watched.
-
-There is no entitlement to sell. PPV is billed per minute at settlement
-(`participantLeft`), which is what the creator-facing copy has always
-described; the reserve is the only admission requirement. So the server now
-refuses a NEW `ppv` purchase outright (nothing moves, no receipt is kept) and
-keeps replaying receipts of unlocks that already happened, so an old bundle
-retrying an ambiguous response is told the truth rather than "failed".
-
-These tests exercise the donate -> join SEQUENCE, which nothing covered: the
-existing suites validate the donation and the admission gate independently.
-They run against real Postgres and the real ledger functions; only the video
-provider boundary is stubbed.
+An unlock donation cannot buy entry. New unlock requests must leave the
+balance untouched. Historical donation receipts retain their replay behavior.
+The join and donation tests use PostgreSQL and an isolated provider fixture.
 """
 import hashlib
 import uuid
@@ -27,7 +11,7 @@ from decimal import Decimal
 import pytest
 from rest_framework.test import APIClient
 
-from dj.apps.dyte.models import PAY_PER_VIEW, CreatorMeeting
+from dj.apps.dyte.models import PAY_PER_VIEW
 from dj.apps.dyte.views import ppv_join_threshold
 from dj.apps.events.models import Event
 from dj.apps.g12f.models import Creator
@@ -70,14 +54,8 @@ def dyte_client(mocker):
 @pytest.fixture
 def ppv_stream(creator_factory):
     star = creator_factory(tuzis=Decimal("1000"))
-    CreatorMeeting.objects.create(
-        creator=star,
-        meeting_id="live-ppv-1601",
-        meeting_type=PAY_PER_VIEW,
-        is_public=True,
-        live_now=True,
-        price_per_minute=PRICE,
-    )
+    from dj.apps.dyte.test_ppv_credits import live_ppv_meeting
+    live_ppv_meeting(star, PRICE)
     return star
 
 
@@ -105,7 +83,7 @@ def _join(viewer, star):
     """Exactly what the prompt's onSuccess -> joinStream() sent."""
     return _client(viewer).post(
         f"/api/dyte/{star.username}/{PAY_PER_VIEW}",
-        {"role": "viewer"},
+        {"role": "viewer", "expected_actor_id": viewer.pk, "admission_idempotency_key": str(uuid.uuid4())},
         format="json",
     )
 

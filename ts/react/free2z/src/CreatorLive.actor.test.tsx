@@ -46,6 +46,7 @@ jest.mock("./state/global", () => ({
 const mocked = axios as jest.Mocked<typeof axios>;
 beforeEach(() => {
   jest.clearAllMocks();
+  window.confirm = jest.fn(() => true);
   mockSelf.on.mockImplementation((event: string, listener: () => void) => {
     if (event === "roomJoined") roomJoinedListeners.add(listener);
   });
@@ -67,7 +68,7 @@ test("paid viewer assertion uses the original displayed actor after fresh authen
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -80,6 +81,7 @@ test("paid viewer assertion uses the original displayed actor after fresh authen
   expect(mocked.post.mock.calls[0][1]).toEqual({
     role: "viewer",
     expected_actor_id: 100,
+    price_per_minute: "2.00",
     admission_idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/),
   });
   expect(
@@ -96,7 +98,7 @@ test("a cookie-switched paid viewer never creates a meeting for another actor", 
         url === "/api/auth/user/"
           ? { id: 101, username: "viewer-b" }
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -120,7 +122,7 @@ test("a late auth result and actor change to the stream owner cannot reinterpret
         }) as any)
       : Promise.resolve({
           data: url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
         }),
   );
@@ -157,7 +159,7 @@ test("an actor change while live status is pending stores no retry key and sends
   mockViewer = { id: 101, username: "viewer-b", can_stream: true };
   view.rerender(<CreatorLive />);
   await act(async () =>
-    releaseLiveStatus({ data: { ppv: { session_id: "provider-session-1" } } }),
+    releaseLiveStatus({ data: { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } } }),
   );
 
   expect(setItem).not.toHaveBeenCalledWith(
@@ -190,7 +192,7 @@ test("unmounting while live status is pending stores no retry key and sends no p
 
   view.unmount();
   await act(async () =>
-    releaseLiveStatus({ data: { ppv: { session_id: "provider-session-1" } } }),
+    releaseLiveStatus({ data: { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } } }),
   );
 
   expect(setItem).not.toHaveBeenCalledWith(
@@ -213,7 +215,7 @@ test("backend actor_changed after the fresh identity check explains the refusal 
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -235,6 +237,7 @@ test("backend actor_changed after the fresh identity check explains the refusal 
   expect(mocked.post.mock.calls[0][1]).toEqual({
     role: "viewer",
     expected_actor_id: 100,
+    price_per_minute: "2.00",
     admission_idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/),
   });
 });
@@ -247,7 +250,7 @@ test("paid admission retry identity remains until roomJoined on its SDK client",
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -285,7 +288,7 @@ test("roomJoined clears the paid key so an intentional same-session join gets a 
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -329,7 +332,7 @@ test("a stale roomJoined callback cannot clear the key for a later join", async 
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -366,7 +369,7 @@ test("failed key cleanup blocks an intentional same-session paid rejoin", async 
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -423,7 +426,7 @@ test("a cancelled paid admission unregisters its roomJoined listener", async () 
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -450,7 +453,7 @@ test("a failed SDK join retains the same key across a reload retry", async () =>
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -493,7 +496,7 @@ test("blocked retry storage fails closed, including after a reload", async () =>
         url === "/api/auth/user/"
           ? mockViewer
           : url.endsWith("/live-status")
-            ? { ppv: { session_id: "provider-session-1" } }
+            ? { ppv: { price_per_minute: "2.00", session_id: "provider-session-1" } }
             : { username: "stream-owner" },
     }),
   );
@@ -537,6 +540,7 @@ test("the same meeting uses a separate retry key for a different provider sessio
             ? {
                 ppv: {
                   meeting_id: "same-meeting",
+                  price_per_minute: "2.00",
                   session_id: providerSessionId,
                 },
               }
@@ -564,4 +568,16 @@ test("the same meeting uses a separate retry key for a different provider sessio
   expect(
     sessionStorage.getItem("f2z:ppv-join:stream-owner:100:provider-session-2"),
   ).toBe(secondKey);
+});
+
+test("declining the paid stream reserve makes no join request", async () => {
+  window.confirm = jest.fn(() => false);
+  mocked.get.mockImplementation((url: any) => Promise.resolve({
+    data: url === "/api/auth/user/" ? mockViewer : url.endsWith("/live-status")
+      ? { ppv: { price_per_minute: "1.23", session_id: "provider-session-1" } }
+      : { username: "stream-owner" },
+  }));
+  render(<CreatorLive />);
+  await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("52 2Z for 30 minutes")));
+  expect(mocked.post).not.toHaveBeenCalled();
 });

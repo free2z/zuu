@@ -5,7 +5,10 @@ from .models import (
     ProviderRoomCleanup,
     RecordingDelivery,
     WebhookDelivery,
+    LivestreamChargeReview,
+    PpvCreditDelivery,
     PpvCreditObservation,
+    PpvParticipantRetirement,
 )
 
 
@@ -50,6 +53,33 @@ class PpvCreditObservationAdmin(WebhookDeliveryAdmin):
     search_fields = ('provider_key',)
     ordering = ('-created_at',)
     readonly_fields = tuple(field.name for field in PpvCreditObservation._meta.fields)
+
+
+@admin.register(PpvCreditDelivery)
+class PpvCreditDeliveryAdmin(WebhookDeliveryAdmin):
+    list_display = ('provider_key', 'collection_reason', 'uncollected_m2z', 'created_at')
+    list_filter = ('collection_reason',)
+    search_fields = ('provider_key',)
+    ordering = ('-created_at',)
+    readonly_fields = tuple(field.name for field in PpvCreditDelivery._meta.fields)
+
+
+@admin.register(LivestreamChargeReview)
+class LivestreamChargeReviewAdmin(WebhookDeliveryAdmin):
+    list_display = ('webhook_id', 'reason', 'requested_m2z', 'collected_m2z', 'created_at')
+    list_filter = ('reason',)
+    search_fields = ('meeting_id',)
+    ordering = ('-created_at',)
+    readonly_fields = tuple(field.name for field in LivestreamChargeReview._meta.fields)
+
+
+@admin.register(PpvParticipantRetirement)
+class PpvParticipantRetirementAdmin(WebhookDeliveryAdmin):
+    list_display = ('admission_id', 'reserved_minutes', 'next_attempt_at', 'retired_at', 'review_required_at')
+    list_filter = ('review_required_at', 'retired_at')
+    search_fields = ('admission__meeting_id',)
+    ordering = ('next_attempt_at',)
+    readonly_fields = tuple(field.name for field in PpvParticipantRetirement._meta.fields)
 
 
 @admin.register(ProviderRoomCleanup)

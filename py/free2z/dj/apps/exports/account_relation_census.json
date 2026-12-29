@@ -11,6 +11,9 @@
   "dyte.CreatorMeeting": [
     "creator"
   ],
+  "dyte.LivestreamChargeReview": [
+    "host"
+  ],
   "dyte.PpvCreditAdmission": [
     "host",
     "viewer"

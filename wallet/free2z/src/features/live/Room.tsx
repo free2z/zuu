@@ -640,6 +640,7 @@ function JoinPanel({
             ...(stream.kind === "ppv"
               ? {
                   expectedActorId: user?.id,
+                  approvedPrice: String(stream.price_per_minute),
                   admissionIdempotencyKey: (ppvAdmissionKey.current ??=
                     crypto.randomUUID()),
                 }

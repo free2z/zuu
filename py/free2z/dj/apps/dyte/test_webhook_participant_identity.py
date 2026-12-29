@@ -36,7 +36,7 @@ def test_viewer_admission_keeps_its_billing_identity_despite_host_shaped_usernam
     })
     assert registration.is_valid(), registration.errors
     viewer = creator_factory(username=registration.validated_data['username'], tuzis=Decimal('1000'))
-    assert _start(api_client, host, meeting_type=meeting_type, session=uuid.uuid4(), takeover=True).status_code == 200
+    original_add = provider.add_participant.side_effect
 
     # Exercise the shipping provider payload construction, stubbing only HTTP.
     minted = {'id': str(uuid.uuid4()), 'token': 'synthetic-viewer-token'}
@@ -44,11 +44,18 @@ def test_viewer_admission_keeps_its_billing_identity_despite_host_shaped_usernam
     real_client = DyteClient()
     provider.add_participant.side_effect = real_client.add_participant
     api_client.force_authenticate(user=viewer)
-    joined = api_client.post(f'/api/dyte/{host.username}/{meeting_type}', {'role': 'viewer'}, format='json')
+    joined = api_client.post(f'/api/dyte/{host.username}/{meeting_type}', {
+        'role': 'viewer', 'expected_actor_id': viewer.pk,
+        'admission_idempotency_key': str(uuid.uuid4())}, format='json')
     assert joined.status_code == 200, joined.data
     payload = http.call_args.kwargs['payload']
     assert payload['preset_name'] == 'webinar-participant'
     identity = payload['custom_participant_id']
+    if meeting_type == 'ppv':
+        from dj.apps.dyte.test_ppv_credits import elapsed_admission, PpvCreditAdmission
+        elapsed_admission(PpvCreditAdmission.objects.get(), timezone.now() - timedelta(minutes=5))
+    provider.add_participant.side_effect = original_add
+    assert _start(api_client, host, meeting_type=meeting_type, session=uuid.uuid4(), takeover=True).status_code == 200
     replacement = None
     if rename_and_reuse:
         viewer.username = 'renamed-viewer'
