@@ -23,7 +23,7 @@ async function triggerToast(page: Page) {
   await page.evaluate(async (loader) => {
     // The loader waits for Vite's dev-time define globals before importing a
     // source module -- see tests/browser/dev-source-module.ts.
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     toast.success("Dock regression toast", { duration: 60_000 });
   }, SONNER_LOADER);
 

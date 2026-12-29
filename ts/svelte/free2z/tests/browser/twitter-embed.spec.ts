@@ -174,7 +174,7 @@ test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", 
     .toBe("auto");
 
   await page.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     privacyStore.revokeDomain("x.com");
   }, PRIVACY_STORE_LOADER);
   await expect(tweetFrame).toHaveCount(0);

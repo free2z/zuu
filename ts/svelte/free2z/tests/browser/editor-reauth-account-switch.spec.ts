@@ -311,7 +311,7 @@ for (const scenario of ["renamed owner", "reused handle"] as const) {
         ? { ...identity, username: "renamed-owner" }
         : { ...identity, id: 8102 };
     await page.evaluate(async (loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       await authStore.checkAuth({ force: true });
     }, AUTH_STORE_LOADER);
     await page.keyboard.press("Control+s");
@@ -414,7 +414,7 @@ for (const resume of ["canonical fallback", "queued manual save"] as const) {
       }
       await page.evaluate(
         async ({ loader, username }) => {
-          const { authStore } = await new Function(loader)();
+          const { authStore } = (await import(loader)).source;
           await authStore.loginOnly(username, "fixture-password");
         },
         {
@@ -440,7 +440,7 @@ for (const resume of ["canonical fallback", "queued manual save"] as const) {
         sameOwner ? [OWNER.id, OWNER.id] : [OWNER.id],
       );
       const currentIdentity = await page.evaluate(async (loader) => {
-        const { authStore } = await new Function(loader)();
+        const { authStore } = (await import(loader)).source;
         let creatorId: number | undefined;
         const unsubscribe = authStore.subscribe((state: any) => {
           creatorId = state.creator?.id;

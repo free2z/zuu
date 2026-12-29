@@ -49,8 +49,8 @@ test("enabled in-session flow refreshes the same job after signature expiry", as
       const [{ mount }, { default: Fixture }, { authStore }] =
         await Promise.all([
           import(/* @vite-ignore */ runtime),
-          new Function(fixtureLoader)(),
-          new Function(storeLoader)(),
+          import(fixtureLoader).then((module) => module.source),
+          import(storeLoader).then((module) => module.source),
         ]);
       const target = document.createElement("div");
       document.body.append(target);
@@ -103,8 +103,8 @@ test("account switches discard delayed status", async ({ page }) => {
       const [{ mount }, { default: Fixture }, { authStore }] =
         await Promise.all([
           import(/* @vite-ignore */ runtime),
-          new Function(fixtureLoader)(),
-          new Function(storeLoader)(),
+          import(fixtureLoader).then((module) => module.source),
+          import(storeLoader).then((module) => module.source),
         ]);
       authStore.hydrateFromSession({ id: 1001, username: "alice" });
       const target = document.createElement("div");
@@ -120,7 +120,7 @@ test("account switches discard delayed status", async ({ page }) => {
   );
   await expect.poll(() => latest).toBe(1);
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     authStore.hydrateFromSession({ id: 1002, username: "bob" });
     authStore.hydrateFromSession({ id: 1001, username: "alice" });
   }, storeLoader);
@@ -163,8 +163,8 @@ test("account switch cancels a pending archive download", async ({ page }) => {
       const [{ mount }, { default: Fixture }, { authStore }] =
         await Promise.all([
           import(/* @vite-ignore */ runtime),
-          new Function(fixtureLoader)(),
-          new Function(storeLoader)(),
+          import(fixtureLoader).then((module) => module.source),
+          import(storeLoader).then((module) => module.source),
         ]);
       authStore.hydrateFromSession({ id: 1001, username: "alice" });
       const target = document.createElement("div");
@@ -181,7 +181,7 @@ test("account switch cancels a pending archive download", async ({ page }) => {
   await page.getByRole("button", { name: "Download archive" }).click();
   await expect.poll(() => requested).toBe(true);
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     authStore.hydrateFromSession({ id: 1002, username: "bob" });
   }, storeLoader);
   releaseDownload();

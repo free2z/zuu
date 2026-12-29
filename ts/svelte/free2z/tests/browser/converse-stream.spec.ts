@@ -539,7 +539,7 @@ test("an ordinary stream reloads when the session is revoked", async ({
     // The loader waits for Vite's dev-time define globals before importing a
     // source module -- see tests/browser/dev-source-module.ts.
     async (loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       await authStore.handleAuthFailure(403);
     },
     AUTH_STORE_LOADER,
@@ -638,7 +638,7 @@ test("a revoked session empties the feed immediately, not when the reload lands"
     // The loader waits for Vite's dev-time define globals before importing a
     // source module -- see tests/browser/dev-source-module.ts.
     async (loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       await authStore.handleAuthFailure(403);
     },
     AUTH_STORE_LOADER,
@@ -774,7 +774,7 @@ for (const moment of [
     });
     const currentViewer = () =>
       page.evaluate(async (loader) => {
-        const { authStore } = await new Function(loader)();
+        const { authStore } = (await import(loader)).source;
         let username: string | undefined;
         authStore.subscribe((state: { creator?: { username: string } }) => {
           username = state.creator?.username;
@@ -818,7 +818,7 @@ for (const moment of [
       releaseAuth();
       if (moment !== "first identity answer")
         await page.evaluate(async (loader) => {
-          const { authStore } = await new Function(loader)();
+          const { authStore } = (await import(loader)).source;
           await authStore.checkAuth({ force: true });
         }, AUTH_STORE_LOADER);
       await expect.poll(currentViewer).toBe("bob");
@@ -933,7 +933,7 @@ test("an obsolete parent response cannot replace the current viewer's root cache
     );
     viewer = "bob";
     await page.evaluate(async (loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       await authStore.checkAuth({ force: true });
     }, AUTH_STORE_LOADER);
     await expect(

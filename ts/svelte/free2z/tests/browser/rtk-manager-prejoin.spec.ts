@@ -13,10 +13,8 @@ test("host and private meetings wait for pre-join while viewers route join failu
     if (!sdkPath) throw new Error("RealtimeKit SDK import was not found");
     const { default: SDK } = await import(sdkPath);
     const { initRtkMeeting } = await import(managerPath);
-    const loadModule = new Function("path", "return import(path)");
-    const { liveStreamStore } = await loadModule(
-      "/src/lib/stores/liveStreamStore.ts",
-    );
+    const storePath = "/src/lib/stores/liveStreamStore.ts";
+    const { liveStreamStore } = await import(storePath);
     let joins = 0;
     let leaves = 0;
     let rejectViewerJoin = false;

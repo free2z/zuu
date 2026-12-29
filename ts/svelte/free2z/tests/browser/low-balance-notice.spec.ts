@@ -103,7 +103,7 @@ test("a late response cannot restore a previous session's preference", async ({
   const toggle = await openAccount(page);
   await started;
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     let current: any;
     authStore.subscribe((state: any) => {
       current = state.creator;
@@ -226,7 +226,7 @@ for (const transition of ["different account", "same account session"]) {
     await sent;
     await page.evaluate(
       async ({ loader, transition }) => {
-        const { authStore } = await new Function(loader)();
+        const { authStore } = (await import(loader)).source;
         if (transition === "same account session") {
           const result = await authStore.loginOnly("fixtureowner", "password");
           if (!result.success) throw new Error("session replacement failed");
@@ -364,7 +364,7 @@ test("a held notification disable cannot update a replacement account", async ({
     .click();
   await sent;
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     let current: any;
     authStore.subscribe((state: any) => {
       current = state.creator;
