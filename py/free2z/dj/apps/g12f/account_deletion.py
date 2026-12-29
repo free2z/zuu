@@ -176,6 +176,7 @@ POLICY: dict[str, tuple[str, str]] = {
     "tagging.TagSuggestion.decided_by": (UNLINK, "unlinked, as a real delete's SET_NULL would"),
     "twitter.Announcement.subject_user": (UNLINK, "unlinked; unsent announcements suppressed, generated copy and images cleared"),
     "dyte.CreatorMeeting.creator": (RETAIN, "livestream room; every access and money path refuses an inactive creator"),
+    "dyte.LivestreamChargeReview.host": (RETAIN, "immutable fee and shortfall attribution on the pseudonymized account"),
     "dyte.PpvCreditAdmission.host": (RETAIN, "immutable original platform-credit recipient attribution"),
     "dyte.PpvCreditAdmission.viewer": (RETAIN, "immutable original platform-credit payer attribution"),
     "dyte.ProducerActorClaim.creator": (RETAIN, "content-free fencing row needed by orphan-room recovery; holder and expiry revoked at deactivation"),

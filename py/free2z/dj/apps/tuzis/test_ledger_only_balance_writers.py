@@ -71,8 +71,9 @@ The wrappers' ``credit`` also has a required shape (design §10 step 2):
 keywords, because a credit with no source account, no receipt and no key
 cannot be attributed (R11) or replayed. ``test_every_credit_call_passes_the_
 four_keywords`` fails on a bare ``ledger.credit(user, amount)`` anywhere in
-the tree, and ``CREDIT_CALL_SITES`` pins the six callers §10.1 names -- a
-seventh has to be added there, on purpose.
+the tree. ``CREDIT_CALL_SITES`` pins every Python wrapper caller. The PPV
+settlement function credits the host directly in SQL. Its journal checks
+live in ``dyte/test_ppv_reservations.py``.
 
 The allowlist is also checked for staleness: an entry that no longer matches a
 site fails, because an inert exemption reads as live to whoever adds the next
@@ -113,15 +114,13 @@ FIELD = "tuzis"
 #``ledger.credit``'s required keywords (design §10 step 2).
 REQUIRED_CREDIT_KEYWORDS = frozenset({"source", "ref_kind", "ref_id", "idem"})
 
-#Every file that calls ``ledger.credit`` -- the six sites of design §10.1.
-#A new caller is a decision: add it here with its (source, ref_kind).
+# Every file that calls ``ledger.credit``, with its (source, ref_kind).
 CREDIT_CALL_SITES: dict[str, tuple[str, str]] = {
     "dj/apps/ztripe/fulfillment.py": ("sys:clearing_stripe", "stripe_transaction"),
     "dj/apps/tuzis/zec.py": ("sys:clearing_zec", "zec_receipt"),
     # grant_tuzis and the sign-up welcome grant  both credit here.
     "dj/apps/tuzis/grants.py": ("sys:promo", "tuzi_grant"),
     "dj/apps/g12f/translation/charges.py": ("sys:platform_revenue", "translation"),
-    "dj/apps/dyte/views.py": ("sys:platform_revenue", "ppv"),
     "dj/apps/comments/management/commands/aiscore_comments.py": ("sys:promo", "comment_score"),
 }
 
@@ -583,9 +582,7 @@ def test_every_credit_call_passes_the_four_keywords():
 
 
 def test_the_credit_call_sites_are_exactly_the_six_of_the_design():
-    """§10.1 names six callers. A seventh is a decision, recorded in
-    CREDIT_CALL_SITES with its source account and ref_kind; a stale entry is
-    a caller that quietly vanished."""
+    """Five of the six credit paths use the wrapper. PPV settles in SQL."""
     from dj.apps.tuzis.ledger import CREDIT_CODES
 
     found = {}

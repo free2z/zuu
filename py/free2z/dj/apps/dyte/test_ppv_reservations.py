@@ -414,6 +414,16 @@ def test_platform_net_creator_debt_and_fixed_hold_allocation(creator_factory, ve
     delivery, _ = settle(admission, binding)
     assert delivery.creator_credited_m2z == delivery.creator_debt_repaid_m2z == 1500
     assert delivery.platform_collected_m2z == 1000
+    # The SQL settlement owns both creator legs, including debt repayment.
+    assert sql("""SELECT t.code, src.key, dst.owner_id, dst.kind, t.amount
+        FROM ledger_transfer t
+        JOIN ledger_account src ON src.id=t.debit_account_id
+        JOIN ledger_account dst ON dst.id=t.credit_account_id
+        WHERE t.ref_kind='ppv_credit' AND t.ref_id=%s ORDER BY t.code""",
+        [delivery.provider_key]) == [
+            ('debt_repay', 'sys:platform_revenue', host.pk, 'user_debt', 1500),
+            ('transfer', 'sys:platform_revenue', host.pk, 'user', 1500),
+        ]
     assert sql('''SELECT usage->>'ppv_delivery', model_id, provider_m2z, developer_m2z,
             platform_m2z, cost_nusd FROM ledger_ai_usage WHERE hold_id=%s''',
         [admission.hold_id]) == [(delivery.provider_key, None, 0, 0, 4000, 0)]
