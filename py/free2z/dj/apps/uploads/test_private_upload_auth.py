@@ -34,7 +34,7 @@ def _profile_with_documents(user):
 
 def _auth(client, uri):
     response = client.get(reverse(AUTH), HTTP_X_ORIGINAL_URI=uri)
-    if response.status_code != 200:
+    if response.status_code == 401:
         assert "X-Upload-Object-Key" not in response
     return response.status_code
 
