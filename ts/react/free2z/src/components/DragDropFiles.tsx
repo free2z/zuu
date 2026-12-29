@@ -4,7 +4,7 @@ import {
     CircularProgress, Box
 } from "@mui/material";
 import axios from "axios";
-import Cookies from "js-cookie";
+import { csrfToken } from "../csrf";
 import { useState, useRef, ChangeEvent, DragEvent } from "react";
 import { useGlobalState } from "../state/global";
 import FileUploadForm from "./FileUploadForm";
@@ -102,7 +102,7 @@ export default function DragDropFile() {
         const formData = new FormData();
         fileList.forEach(file => formData.append("files", file));
         formData.append("body", JSON.stringify(metadata));
-        const csrf = Cookies.get("csrftoken") || "";
+        const csrf = csrfToken() || "";
 
         axios({
             method: "POST",

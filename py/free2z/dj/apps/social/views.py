@@ -26,7 +26,7 @@ import hashlib
 import re
 import secrets
 import time
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import OperationalError, transaction
@@ -81,7 +81,7 @@ from dj.free2z.throttling import (
 )
 
 from .models import SocialIdentity
-from .state import store_state, get_state, pop_state
+from .state import STATE_TTL_SECONDS, store_state, get_state, pop_state
 from .clients import (
     get_provider,
     apple_redirect_uris,
@@ -100,7 +100,7 @@ from .clients import (
 logger = logging.getLogger(__name__)
 
 ZUULI_MOBILE_REDIRECT_URI = "cash.free2z.zuuli://oauth/callback"
-_DESKTOP_LOOPBACK_PATH = re.compile(r"^/[0-9a-f]{32}$")
+_DESKTOP_LOOPBACK = re.compile(r"http://127[.]0[.]0[.]1:([1-9][0-9]{3,4})/[0-9a-f]{32}")
 _PKCE_CHALLENGE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _PKCE_VERIFIER = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 _PROVIDER_ERROR = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
@@ -203,10 +203,28 @@ def _initiator_matches(stored: dict, request) -> bool:
     )
 
 
-def _allowed_origins() -> set:
-    origins = set(getattr(settings, "SOCIAL_REDIRECT_URI_ALLOWLIST", []) or [])
-    origins.update(getattr(settings, "CORS_ORIGIN_WHITELIST", []) or [])
-    return origins
+def _desktop_callback(uri):
+    """The desktop app listens on a loopback port and a per-launch path."""
+    match = _DESKTOP_LOOPBACK.fullmatch(uri)
+    return bool(match and 1024 <= int(match[1]) <= 65535)
+
+
+def _set_browser_cookie(response, provider, nonce):
+    """Direct browser flows return to the host that served start."""
+    response.set_cookie(
+        "__Host-apple-oauth" if provider == "apple" else "__Host-social-oauth",
+        nonce, max_age=STATE_TTL_SECONDS,
+        secure=True, httponly=True, samesite="Lax", path="/",
+    )
+
+
+def _matches_browser(stored, nonce):
+    """Check the short-lived cookie against the independent start record."""
+    expected = stored.get("browser_binding")
+    return bool(
+        nonce and isinstance(expected, str)
+        and secrets.compare_digest(expected, _code_digest(nonce))
+    )
 
 
 def _mobile_provider_redirect_uri() -> str | None:
@@ -259,44 +277,14 @@ def _relay_error(detail: str, reason: str) -> Response:
 
 
 def is_allowed_redirect_uri(uri: str, provider: str | None = None) -> bool:
-    """
-    Server-side allowlist for the OAuth ``redirect_uri`` (open-redirect
-    guard). The sole private-use URI is ZUULI's canonical mobile callback and
-    only PKCE-S256-capable providers may use it. Desktop loopback is a strict
-    ephemeral 127.0.0.1 URI with ZUULI's 128-bit path nonce. Web redirects
-    remain limited to explicitly configured origins.
-    """
+    """Match complete web callbacks and the two distinct native contracts."""
+    if not isinstance(uri, str) or not uri:
+        return False
     if provider == "apple":
         return uri in apple_redirect_uris()
-    if not uri:
-        return False
     if uri == ZUULI_MOBILE_REDIRECT_URI:
         return provider in ZUULI_MOBILE_PKCE_PROVIDERS
-    try:
-        p = urlparse(uri)
-        port = p.port
-    except ValueError:
-        return False
-    if p.scheme not in ("http", "https"):
-        return False
-    if p.username or p.password or p.fragment:
-        return False
-    host = (p.hostname or "").lower()
-    origin = f"{p.scheme}://{p.netloc}"
-    # Explicit operator configuration wins before applying the stricter shape
-    # reserved for ZUULI's dynamic desktop listener. This preserves existing
-    # 127.0.0.1 web/dev origins without reopening arbitrary loopback ports.
-    if origin in _allowed_origins():
-        return True
-    if p.scheme == "http" and host == "127.0.0.1":
-        return bool(
-            port is not None
-            and 1024 <= port <= 65535
-            and not p.params
-            and not p.query
-            and _DESKTOP_LOOPBACK_PATH.fullmatch(p.path)
-        )
-    return False
+    return _desktop_callback(uri) or uri in settings.SOCIAL_REDIRECT_URI_ALLOWLIST
 
 
 def _handle_base(handle: str) -> str:
@@ -463,7 +451,7 @@ class SocialStartView(APIView):
                 {"detail": "redirect_uri and code_challenge must not repeat."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        redirect_uri = (redirect_values[0] or "").strip()
+        redirect_uri = redirect_values[0]
         if not is_allowed_redirect_uri(redirect_uri, provider):
             return Response(
                 {"detail": "redirect_uri is missing or not allowed."},
@@ -530,7 +518,7 @@ class SocialStartView(APIView):
             })
 
         state = generate_state()
-        browser_binding = generate_state() if provider == "apple" else ""
+        browser_binding = "" if _desktop_callback(redirect_uri) else generate_state()
         store_state(state, {
             "flow": "direct",
             "browser_binding": _code_digest(browser_binding),
@@ -542,13 +530,8 @@ class SocialStartView(APIView):
         authorize_url = prov.build_authorize_url(redirect_uri, state, challenge)
         response = Response({"authorize_url": authorize_url, "state": state})
         response["Cache-Control"] = "no-store"
-        if provider == "apple":
-            # Independent of provider state/nonce. Survives the top-level
-            # cross-site GET but cannot be set/read by another web origin.
-            response.set_cookie(
-                "__Host-apple-oauth", browser_binding, max_age=600,
-                secure=True, httponly=True, samesite="Lax", path="/",
-            )
+        if browser_binding:
+            _set_browser_cookie(response, provider, browser_binding)
         return response
 
 
@@ -707,6 +690,15 @@ class SocialLoginView(APIView):
                 "provider code exchange or any identity/session/token write. "
                 "It is compared to the server-held digest as an authentication "
                 "precondition, never used as a mutable account field."),
+        ), OpenApiParameter(
+            name="__Host-social-oauth", location=OpenApiParameter.COOKIE,
+            required=False, type=str,
+            description=(
+                "Required for Google, GitHub and X web callbacks. The browser "
+                "returns the Secure, HttpOnly, SameSite=Lax host-only cookie "
+                "set at start. A missing or mismatched cookie returns HTTP 400. "
+                "Native desktop and mobile callbacks do not require this cookie."
+            ),
         )],
         request=inline_serializer(
             name="SocialOAuthLoginRequest",
@@ -779,13 +771,14 @@ class SocialLoginView(APIView):
 
         code = _body_string(request.data, "code")
         state = _body_string(request.data, "state")
-        redirect_uri = _body_string(request.data, "redirect_uri")
+        redirect_uri = request.data.get("redirect_uri")
         code_verifier = _body_string(request.data, "code_verifier")
         otp_token = _body_string(request.data, "otp_token")
         if (
             not code
             or len(code.encode("utf-8")) > _MAX_CODE_BYTES
             or not _valid_state(state)
+            or not isinstance(redirect_uri, str)
             or not redirect_uri
             or len(redirect_uri) > 2048
         ):
@@ -829,10 +822,10 @@ class SocialLoginView(APIView):
             check.process_request(request)
             if check.process_view(request, None, (), {}):
                 return Response({"detail": "CSRF verification failed."}, status=403)
-            if not secrets.compare_digest(
-                stored.get("browser_binding", ""),
-                _code_digest(request.COOKIES.get("__Host-apple-oauth", "")),
-            ):
+            if not _matches_browser(stored, request.COOKIES.get("__Host-apple-oauth", "")):
+                return Response({"detail": "The sign-in session changed. Start again."}, status=400)
+        elif not mobile and not _desktop_callback(redirect_uri):
+            if not _matches_browser(stored, request.COOKIES.get("__Host-social-oauth", "")):
                 return Response({"detail": "The sign-in session changed. Start again."}, status=400)
 
         # #380: every provider and every flow (direct web/desktop and mobile)

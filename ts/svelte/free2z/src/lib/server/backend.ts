@@ -1,4 +1,5 @@
 import * as env from "$app/env/private";
+import { csrfCookieName } from "../csrf-cookie.js";
 import { error, redirect } from "@sveltejs/kit";
 import { createAbortSignalWithTimeout } from "$lib/abort-signal.js";
 import { loginDestination } from "$lib/login-destination";
@@ -30,8 +31,8 @@ export function getSessionCookie(cookies: CookieReader) {
   return cookies.get("sessionid");
 }
 
-export function getCsrfCookie(cookies: CookieReader) {
-  return cookies.get("csrftoken");
+export function getCsrfCookie(cookies: CookieReader, origin: string) {
+  return cookies.get(csrfCookieName(new URL(origin).hostname));
 }
 
 export async function authenticatedBackendMutation({
@@ -52,7 +53,7 @@ export async function authenticatedBackendMutation({
   json?: unknown;
 }) {
   const sessionId = getSessionCookie(cookies);
-  const csrfToken = getCsrfCookie(cookies);
+  const csrfToken = getCsrfCookie(cookies, requestDestinationOrigin);
 
   const apiBase = getApiBase();
   const request = buildBackendMutationRequest({
@@ -80,7 +81,7 @@ function sanitizeDetail(value: unknown) {
   if (typeof value !== "string") return "";
   return value
     .replace(
-      /(?:sessionid|csrftoken|x-csrftoken|cookie)\s*[:=]\s*[^\s,;]+/gi,
+      /(?:sessionid|(?:__Host-)?csrftoken|x-csrftoken|cookie)\s*[:=]\s*[^\s,;]+/gi,
       "[credential redacted]",
     )
     .replace(/[\r\n\t]+/g, " ")

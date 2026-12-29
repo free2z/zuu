@@ -17,6 +17,7 @@ Configure exactly one credential source, or omit all for public reads:
   FREE2Z_TOKEN: raw Knox token
   FREE2Z_TOKEN_FILE: private file containing raw Knox token
   FREE2Z_SESSION_FILE: private JSON {"sessionid":"...","csrftoken":"..."}
+    The csrftoken field maps to __Host-csrftoken on deployed sites.
 Optional positive integer limits: FREE2Z_TIMEOUT_MS (120000),
 FREE2Z_MAX_RESPONSE_BYTES (8388608), FREE2Z_MAX_UPLOAD_BYTES (104857600).
 See https://github.com/free2z/zuu/tree/main/docs/free2z/mcp`);
