@@ -116,7 +116,7 @@ def test_login_rejects_enrolled_totp_user_without_otp_token(
     """A TOTP-enrolled account must not log in on password + captcha alone."""
 
     def verify_captcha(_url, **_kwargs):
-        return SimpleNamespace(json=lambda: {"success": True})
+        return SimpleNamespace(status_code=200, json=lambda: {"success": True})
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post", verify_captcha
@@ -152,7 +152,7 @@ def test_login_rejects_failed_siteverify_captcha(
             "secret": settings.RECAPTCHA_SECRET_KEY,
             "response": "ci-rejected-captcha",
         }
-        return SimpleNamespace(json=lambda: {"success": False})
+        return SimpleNamespace(status_code=200, json=lambda: {"success": False})
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post", verify_captcha
@@ -219,7 +219,7 @@ def test_login_accepts_valid_totp_with_otp_token_and_captcha(
 
     def verify_captcha(_url, data, **_kwargs):
         assert data["response"] == "ci-valid-captcha"
-        return SimpleNamespace(json=lambda: {"success": True})
+        return SimpleNamespace(status_code=200, json=lambda: {"success": True})
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post", verify_captcha
@@ -343,7 +343,7 @@ def test_totp_is_consumed_only_after_login_validation_fully_passes(
 
     def verify_captcha(_url, data, **_kwargs):
         assert data["response"] == "ci-valid-captcha"
-        return SimpleNamespace(json=lambda: {"success": True})
+        return SimpleNamespace(status_code=200, json=lambda: {"success": True})
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post", verify_captcha
@@ -389,7 +389,7 @@ def siteverify_calls(monkeypatch):
 
     def verify_captcha(_url, **_kwargs):
         calls.append(_url)
-        return SimpleNamespace(json=lambda: {"success": True})
+        return SimpleNamespace(status_code=200, json=lambda: {"success": True})
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post", verify_captcha
@@ -468,7 +468,7 @@ def test_smoke_bypass_is_inert_outside_stage_namespace(
     settings.SMOKE_TEST_ACCOUNT_USERNAME = SMOKE_USERNAME
 
     def reject(_url, **_kwargs):
-        return SimpleNamespace(json=lambda: {"success": False})
+        return SimpleNamespace(status_code=200, json=lambda: {"success": False})
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post", reject

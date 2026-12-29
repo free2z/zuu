@@ -40,7 +40,7 @@ MFA = "urn:f2z:acr:mfa"
 def _captcha_passes(monkeypatch):
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post",
-        lambda _url, **_kw: SimpleNamespace(json=lambda: {"success": True}),
+        lambda _url, **_kw: SimpleNamespace(status_code=200, json=lambda: {"success": True}),
     )
 
 

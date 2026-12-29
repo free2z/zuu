@@ -62,13 +62,7 @@ class TotpAttemptStoreUnavailable(APIException):
 
 
 class CaptchaServiceUnavailable(APIException):
-    """siteverify timed out or answered garbage: refuse the login, as a 503.
-
-    Fail closed. A 503 rather than the usual "Invalid captcha" 400 so
-    the failure is attributable in logs and metrics to the provider, not to
-    the user's solve; the message still names reCAPTCHA so the front ends'
-    ``isCaptchaError`` tells the user to try again.
-    """
+    """Ask the client to retry when the provider or grant store is unavailable."""
     status_code = 503
     default_detail = CAPTCHA_UNAVAILABLE_MESSAGE
     default_code = 'captcha_unavailable'
@@ -877,30 +871,14 @@ class CreatorLoginSerializer(LoginSerializer):
         elif settings.DEBUG and captcha_result == 'test':
             recaptcha_success = True
         else:
-            # Bounded, and fail-closed on no answer: see
-            # dj.apps.g12f.captcha.siteverify.
             try:
                 payload = siteverify(captcha_result)
+                recaptcha_success = verify_captcha_response(
+                    payload, captcha_result, username=username,
+                    password=attrs.get('password'), allow_replay=True,
+                )
             except CaptchaUnavailable:
-                raise CaptchaServiceUnavailable()
-            #. This used to be:
-            #
-            #     error_code = r.json().get('error-codes', ['foobar'])[0]
-            #     recaptcha_success = (
-            #         r.json().get('success')
-            #         or error_code == 'timeout-or-duplicate'
-            #     )
-            #
-            # i.e. a token Google had already redeemed (or that had expired)
-            # counted as a pass, forever, so one solved CAPTCHA authorised
-            # unlimited credential stuffing here. The duplicate branch is still
-            # needed -- every client POSTs /api/start/ with this same token
-            # first, and MFA re-POSTs it once per typed OTP code -- so it is
-            # now bounded by a server-side grant instead of being unconditional.
-            # See dj/apps/g12f/captcha.py.
-            recaptcha_success = verify_captcha_response(
-                payload, captcha_result, allow_replay=True
-            )
+                raise CaptchaServiceUnavailable() from None
 
         if not recaptcha_success:
             # Wording kept verbatim: both front ends classify a captcha
