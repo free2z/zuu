@@ -8,7 +8,7 @@
   import AppleSignIn from "./AppleSignIn.svelte";
   import ExistingMethodReauth from "./ExistingMethodReauth.svelte";
   import { createEventDispatcher, onDestroy, onMount } from "svelte";
-  import { z } from "zod";
+  import { z } from "$lib/schema";
   import {
     ACCOUNT_EXISTS_CODE,
     AUTH_UNAVAILABLE_CODE,

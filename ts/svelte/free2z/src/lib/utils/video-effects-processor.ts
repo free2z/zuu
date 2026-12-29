@@ -11,8 +11,8 @@
  *    last release before 1.0 added a non-optional usage beacon to
  *    odml.pa.googleapis.com);
  *  - the model is vendored and its bytes are pinned with fetch `integrity`.
- * So `script-src 'self'`, `connect-src 'self'` and `worker-src` are enough;
- * compiling the wasm relies on the enforced policy's existing `'unsafe-eval'`.
+ * The document policy allows same-origin scripts and WebAssembly compilation
+ * through `'wasm-unsafe-eval'`.
  *
  * Model: MediaPipe Selfie Segmenter (float16, v1, Apache-2.0), from
  * https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite

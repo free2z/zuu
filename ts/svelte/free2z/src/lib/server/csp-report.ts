@@ -1,5 +1,5 @@
 /**
- * Collector for `Content-Security-Policy-Report-Only` violations.
+ * Collector for `Content-Security-Policy` violations.
  *
  * THREAT MODEL FIRST. This endpoint is unauthenticated, cross-origin-postable
  * and exists only to write to a log, which makes it three things at once: a
@@ -35,10 +35,7 @@
  */
 
 /**
- * 8 KiB. A real CSP violation report is a few hundred bytes; the largest
- * legitimate field is `original-policy`, which is a copy of a policy we
- * ourselves emit and is under 400 bytes. 8 KiB is ~20x headroom and still far
- * too small to be worth using as an upload channel.
+ * Allow room for the document policy and bound each report to 8 KiB.
  *
  * nginx caps the same request at 16k (`location = /csp-report`), which is the
  * bound that matters for bandwidth because it rejects before the body is
@@ -134,14 +131,8 @@ function sanitizeLine(value: unknown): number | null {
 /**
  * Drop the query string from one of OUR OWN page URLs before it is logged.
  *
- * CSP's own report sanitization (CSP3 5.4, "strip url for use in reports")
- * removes the fragment and any userinfo — and KEEPS the path and query. So a
- * violation on `/reset-password?token=<live one-day bearer token>` reports
- * that URL in full, and the known mode-watcher violation fires on every page,
- * including that one. Logging it verbatim would deposit a working
- * account-takeover credential into Cloud Logging, where it long outlives the
- * page view, and the 256-character field cap does not help because the token
- * fits comfortably inside it.
+ * Browser reports can preserve query strings, including private page data.
+ * Discard them before logging a document or source URL.
  *
  * The path is kept because it is the whole diagnostic value of the field —
  * "which page" is the question a violation report exists to answer — and
@@ -298,11 +289,7 @@ export class CspReportLimiter {
     // string. They are still LOGGED on the first occurrence; they just do not
     // decide whether it is the first.
     //
-    // Included: `sample`, which is why `'report-sample'` is in the policy.
-    // It is the only field that distinguishes one inline script from another,
-    // so without it the known mode-watcher violation and a real injected
-    // payload would collapse into the same key and the payload would never be
-    // logged.
+    // Distinguish inline script samples when the browser supplies them.
     const key = `${report.effectiveDirective} ${report.blockedUri} ${report.sample}`;
 
     const seenCount = this.#seen.get(key);
@@ -412,9 +399,7 @@ export function formatReportLine(
 ): string {
   return JSON.stringify({
     event: "csp_report",
-    // Names the experiment in the log so these lines are separable from any
-    // future enforced-policy reporting.
-    policy: "report-only",
+    policy: "enforce",
     ...report,
     ...(suppressed > 0 ? { suppressedSinceLastLine: suppressed } : {}),
   });

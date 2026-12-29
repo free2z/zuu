@@ -90,9 +90,8 @@ const useScrollToLocation = () => {
   const scrolledRef = useRef(false);
   const { hash } = useLocation();
   const [loading, _] = useGlobalState("loading");
-  const [loadingEmbed, setLoadingEmbed] = useGlobalState("loadingEmbed");
 
-  if (hash && !scrolledRef.current && !loading && !loadingEmbed) {
+  if (hash && !scrolledRef.current && !loading) {
     const id = decodeURIComponent(hash).replace("#", "");
     const element = document.getElementById(id);
     if (element) {

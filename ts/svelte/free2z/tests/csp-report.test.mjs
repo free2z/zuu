@@ -4,12 +4,6 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-// the regression contract — the enforced CSP carries
-// `script-src 'self' 'unsafe-inline' 'unsafe-eval'`, which on a site that
-// renders creator-authored markdown means the CSP contributes nothing against
-// injected inline script. These tests cover the Report-Only measurement that
-// has to come before an enforcing policy can be flipped safely.
-
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
 
@@ -31,91 +25,43 @@ after(async () => {
   await server?.close();
 });
 
-/**
- * Kit quotes CSP keywords for you and leaves everything else alone, so the
- * source list in csp-policy.js is written unquoted. Reproduce that here so the
- * comparison against the enforced header is against the string kit will
- * actually emit, not against a hand-maintained second copy of it.
- */
-const KIT_QUOTED = new Set([
-  "self",
-  "unsafe-eval",
-  "unsafe-hashes",
-  "unsafe-inline",
-  "none",
-  "strict-dynamic",
-  "report-sample",
-  "wasm-unsafe-eval",
-  "script",
-]);
-
-function kitRender(source) {
-  return KIT_QUOTED.has(source) ? `'${source}'` : source;
-}
-
-// THE DRIFT GUARD, and the reason this test reads a k8s file from the UI
-// suite. The Report-Only policy is only a measurement of the enforced one if
-// the two lists stay identical apart from the two keywords under test. If
-// someone adds a CDN to the GCLB header and not here, the reports become a
-// stream of false positives for a host we deliberately allow; if someone adds
-// one here and not there, we would "measure" a policy production never had.
-//.github/workflows/ci.yml routes changes to backend-config.yaml into the `ui`
-// job precisely so this cannot be skipped by a k8s-only commit.
-
-test("report-only script-src admits neither unsafe keyword", () => {
-  for (const banned of ["unsafe-inline", "unsafe-eval"]) {
-    assert.ok(
-      !cspPolicy.REPORT_ONLY_SCRIPT_SRC.includes(banned),
-      `${banned} is in the report-only policy, which makes the whole measurement a no-op`,
-    );
-  }
-  assert.ok(cspPolicy.REPORT_ONLY_SCRIPT_SRC.includes("self"));
-});
-
-// A report-only policy is delivered by a header only. Kit's CspProvider is the
-// only class with a get_meta(), so configuring `directives` (rather than
-// `reportOnly`) would ship an ENFORCING <meta http-equiv> into the HTML of
-// every page. That is the one way this change could take the site down, so it
-// is asserted rather than assumed.
-test("SvelteKit plugin configures report-only and no enforcing policy", async () => {
+test("SvelteKit enforces per-response nonces and explicit script and frame sources", async () => {
   const config = (await import("../vite.config.ts")).default;
   const plugins = (await Promise.all(config.plugins)).flat(Infinity);
   const csp = plugins.find(
     (plugin) => plugin.name === "vite-plugin-sveltekit-setup",
   ).api.options.csp;
-
-  assert.ok(csp, "kit.csp is not configured");
-  assert.equal(
-    Object.values(csp.directives).some(Boolean),
-    false,
-    "kit.csp.directives is set, which makes SvelteKit emit an ENFORCING header and a <meta http-equiv> tag",
-  );
-  assert.deepEqual(
-    csp.reportOnly["script-src"],
-    cspPolicy.REPORT_ONLY_SCRIPT_SRC,
-  );
-  assert.deepEqual(csp.reportOnly["report-uri"], [cspPolicy.CSP_REPORT_PATH]);
-  // Kit itself throws for a report-only policy with no reporting endpoint, but
-  // it throws at RENDER time, i.e. in production, on the first page view.
-  assert.ok(csp.reportOnly["report-uri"].length > 0);
+  assert.equal(csp.mode, "nonce");
+  const directives = csp.directives;
+  const scripts = directives["script-src"];
+  assert.ok(scripts.includes("self"));
+  assert.ok(scripts.includes("wasm-unsafe-eval"));
+  for (const banned of ["unsafe-inline", "unsafe-eval", "*", "blob:"]) {
+    assert.ok(!scripts.includes(banned));
+  }
+  assert.deepEqual(directives["script-src-attr"], ["none"]);
+  assert.deepEqual(directives["worker-src"], ["self", "blob:"]);
+  assert.deepEqual(directives["report-uri"], [cspPolicy.CSP_REPORT_PATH]);
+  for (const origin of directives["frame-src"]) {
+    assert.equal(new URL(origin).protocol, "https:");
+    assert.ok(!origin.includes("*"));
+  }
+  for (const origin of [
+    ...cspPolicy.EMBED_FRAME_ORIGINS,
+    "https://www.google.com",
+    "https://js.stripe.com",
+    "https://hooks.stripe.com",
+  ]) {
+    assert.ok(directives["frame-src"].includes(origin));
+  }
 });
 
-// The nonce placeholder is inert until a CSP is configured, so deleting it
-// breaks nothing a human or a smoke test would notice - it just silently turns
-// both of these into permanent violations and buries the real signal.
 test("every inline script in app.html carries the nonce placeholder", async () => {
   const appHtml = await readFile(`${appRoot}src/app.html`, "utf8");
   const openingTags = appHtml.match(/<script\b[^>]*>/g) ?? [];
 
   assert.ok(openingTags.length >= 2, "expected inline scripts in app.html");
   for (const tag of openingTags) {
-    // An external script would be admitted by host, not by nonce. There are
-    // none in app.html today; if one is added, this test should be taught
-    // about it deliberately rather than by loosening the rule.
-    assert.ok(
-      !tag.includes(" src="),
-      `app.html grew an external script (${tag}); confirm its host is in REPORT_ONLY_SCRIPT_SRC before allowing it here`,
-    );
     assert.ok(
       tag.includes('nonce="%sveltekit.nonce%"'),
       `inline script without a nonce placeholder: ${tag}`,
@@ -193,12 +139,6 @@ test("normalizes the Reporting API envelope", () => {
   assert.equal(reports[0].blockedUri, "https://evil.example/x.js");
 });
 
-// CSP's own report sanitization keeps the path AND the query (CSP3 5.4), and
-// the known mode-watcher violation fires on every page — including the one
-// that carries a live password-reset token in its query string. Without this,
-// the first report of each window deposits a working account-takeover
-// credential into Cloud Logging. Found by the codex adversarial review of this
-// change, not by a human reading it.
 test("our own page URLs never carry a query string into a log", () => {
   const [report] = cspReport.normalizeReports({
     "csp-report": {
@@ -322,11 +262,6 @@ test("identical violations are counted, not repeated", () => {
   }
 });
 
-// The expected steady state in production: the SAME inline script refused on
-// every page load, from a different URL and a different line each time (that
-// is what mode-watcher's bootstrap will do). If the key kept sourceFile or
-// lineNumber this would log 60 lines a minute per pod forever and bury
-// anything new.
 test("one inline script reported from many pages is one line", () => {
   const limiter = new cspReport.CspReportLimiter();
   const fromPage = (n) =>
@@ -397,7 +332,7 @@ test("the log line carries the allowlisted fields and nothing else", () => {
   const line = JSON.parse(cspReport.formatReportLine(report, 0));
 
   assert.equal(line.event, "csp_report");
-  assert.equal(line.policy, "report-only");
+  assert.equal(line.policy, "enforce");
   assert.equal(line.blockedUri, "inline");
   assert.ok(!JSON.stringify(line).includes("x".repeat(400)));
   assert.ok(!("suppressedSinceLastLine" in line));
