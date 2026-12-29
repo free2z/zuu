@@ -479,7 +479,7 @@ test("public recovery observes disconnected state without an error and connected
   const store = async (status: "connected" | "disconnected") =>
     page.evaluate(
       async ({ next, loader }) => {
-        const { liveStreamStore } = await new Function(loader)();
+        const { liveStreamStore } = (await import(loader)).source;
         liveStreamStore.setError(null);
         liveStreamStore.setConnectionStatus(next);
       },

@@ -18,7 +18,7 @@ async function mountUsage(page: Page, viewers: number) {
     async ({ loader, user, viewers }) => {
       const svelteModule = "/tests/browser/svelte-runtime.ts";
       const [{ default: Usage }, { mount }] = await Promise.all([
-        new Function(loader)(),
+        import(loader).then((module) => module.source),
         import(/* @vite-ignore */ svelteModule),
       ]);
       const target = document.createElement("div");

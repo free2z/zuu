@@ -42,19 +42,7 @@
       media="(prefers-color-scheme: dark)"
       content="#0a0a0c"
     />
-    <!--
-      the application contract: `nonce="%sveltekit.nonce%"` on BOTH inline scripts below. Kit
-      substitutes the per-request nonce it also puts in the Report-Only
-      `script-src` (svelte.config.js -> kit.csp.reportOnly), so these two
-      hand-written blocks are the only inline scripts here that a strict
-      policy would still admit — which is the whole point: anything injected
-      into rendered markdown gets no nonce and shows up as a report.
-
-      Nothing enforces this today. The placeholder is inert outside a
-      configured CSP, and the enforced GCLB policy still carries
-      'unsafe-inline'. Removing the attribute would therefore break nothing
-      visible and silently un-instrument the measurement, so don't.
-    -->
+    <!-- Apply the document nonce only to these application-owned scripts. -->
     <script data-f2z-asset-recovery nonce="%sveltekit.nonce%">
       // This must stay inline before the SvelteKit head and body slots.
       // If the initial module graph itself is missing, hooks.client.ts never
@@ -177,24 +165,35 @@
       })();
     </script>
     <script nonce="%sveltekit.nonce%">
-      // Preserve the classic UI's last theme when entering the new UI for the
-      // first time. This runs before mode-watcher to avoid a theme flash.
-      try {
+      // Apply the saved theme before the first paint. ModeWatcher manages
+      // subsequent changes after hydration with its head script disabled.
+      (() => {
+        const root = document.documentElement;
         const modeKey = "mode-watcher-mode";
-        if (localStorage.getItem(modeKey) === null) {
-          const classicState = JSON.parse(
-            localStorage.getItem("global") || "null",
-          );
-          if (typeof classicState?.darkmode === "boolean") {
-            localStorage.setItem(
-              modeKey,
-              classicState.darkmode ? "dark" : "light",
+        let mode;
+        try {
+          mode = localStorage.getItem(modeKey);
+          const theme = localStorage.getItem("mode-watcher-theme");
+          if (theme) root.dataset.theme = theme;
+          if (!mode) {
+            const classic = JSON.parse(
+              localStorage.getItem("global") || "null",
             );
+            if (typeof classic?.darkmode === "boolean") {
+              mode = classic.darkmode ? "dark" : "light";
+              localStorage.setItem(modeKey, mode);
+            }
           }
+        } catch {
+          // If storage is unavailable, follow the system preference.
         }
-      } catch {
-        // Storage may be unavailable; mode-watcher will use the system theme.
-      }
+        const dark =
+          mode === "dark" ||
+          (mode !== "light" &&
+            !window.matchMedia("(prefers-color-scheme: light)").matches);
+        root.classList.toggle("dark", dark);
+        root.style.colorScheme = dark ? "dark" : "light";
+      })();
     </script>
     %sveltekit.head%
   </head>

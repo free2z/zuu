@@ -231,7 +231,7 @@ for (const theme of ["light", "dark"] as const) {
         async ({ loader, dark }) => {
           const runtime = "/tests/browser/svelte-runtime.ts";
           const [{ default: TagInput }, { mount }] = await Promise.all([
-            new Function(loader)(),
+            import(loader).then((module) => module.source),
             import(/* @vite-ignore */ runtime),
           ]);
           document.documentElement.classList.toggle("dark", dark);

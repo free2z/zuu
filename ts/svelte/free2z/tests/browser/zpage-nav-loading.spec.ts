@@ -567,7 +567,7 @@ async function mountDelegatedPortalLink(page: Page) {
   });
   await paymentDialog.evaluate(
     async (portal, { loader, href }) => {
-      const { mountPreventedPortalLink } = await new Function(loader)();
+      const { mountPreventedPortalLink } = (await import(loader)).source;
       const eventRoot = document.body.firstElementChild;
       if (!eventRoot) throw new Error("SvelteKit app event root is missing");
       // Put the real payment dialog portal outside the hydrated app root so
@@ -988,7 +988,7 @@ test("a zPage link navigation cancelled in beforeNavigate brings the page back",
   await gotoHydrated(page, PAGE_A);
   await expect.poll(() => imagesPainted(page)).toBe(true);
   await page.evaluate(async (loader) => {
-    const { install } = await new Function(loader)();
+    const { install } = (await import(loader)).source;
     install();
   }, CANCEL_FIXTURE_LOADER);
 

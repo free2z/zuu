@@ -6,7 +6,8 @@ import adapter from "@sveltejs/adapter-node";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import {
   CSP_REPORT_PATH,
-  REPORT_ONLY_SCRIPT_SRC,
+  SCRIPT_SRC,
+  FRAME_SRC,
 } from "./src/lib/csp-policy.js";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vite";
@@ -133,9 +134,14 @@ export default defineConfig({
           "dev",
       },
       csp: {
-        mode: "auto",
-        reportOnly: {
-          "script-src": REPORT_ONLY_SCRIPT_SRC,
+        mode: "nonce",
+        directives: {
+          "base-uri": ["none"],
+          "form-action": ["self"],
+          "script-src": SCRIPT_SRC,
+          "script-src-attr": ["none"],
+          "worker-src": ["self", "blob:"],
+          "frame-src": [...FRAME_SRC],
           "report-uri": [CSP_REPORT_PATH],
         },
       },

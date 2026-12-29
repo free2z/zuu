@@ -28,7 +28,6 @@ import MLink from "./MLink"
 import MTypography from "./MTypography"
 import MBlockquote from "./MBlockquote"
 import CustomImage from "./CustomImage"
-import Iframely from "./Iframely"
 
 import "./MathMarkdown.css"
 import { useStoreState } from "../state/persist"
@@ -92,16 +91,18 @@ const rehypePrismOptions = {
     transform: prismErrorHandler,
 };
 
-interface IframelyComponentProps {
-    url: string;
+function ExternalMediaLink({ url }: { url: string }) {
+    try {
+        const target = new URL(url);
+        if (target.protocol === "https:" || target.protocol === "http:") {
+            return <a href={target.href} target="_blank" rel="noopener noreferrer">{target.href}</a>;
+        }
+    } catch {
+        // Show an invalid address as text.
+    }
+    return <code>{url}</code>;
 }
 
-function IframelyComponent(props: IframelyComponentProps) {
-    const { url } = props;
-    // Use useMemo to memoize the Iframely component
-    const memoizedComponent = useMemo(() => <Iframely url={url} />, [url]);
-    return memoizedComponent;
-}
 interface TableWrapperProps {
     children: React.ReactNode;
 }
@@ -364,8 +365,7 @@ function MemoMarkdown(props: MathMarkdownProps) {
                             return <AudioVisualizer src={url} />;
                         }
 
-                        // Default to rendering with IframelyComponent for other types
-                        return <IframelyComponent url={url} />;
+                        return <ExternalMediaLink url={url} />;
                     }
 
                     // Handle QRCode directive

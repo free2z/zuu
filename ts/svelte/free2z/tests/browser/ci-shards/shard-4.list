@@ -5,7 +5,7 @@ converse-stream.spec.ts
 converse-thread-title.spec.ts
 create-second-page-needs-2z.spec.ts
 creator-earnings.spec.ts
-csp-report-only.spec.ts
+csp-document.spec.ts
 discovery-mobile-layout.spec.ts
 editor-ai-translation-delivery.spec.ts
 editor-ai-translation-open-language.spec.ts

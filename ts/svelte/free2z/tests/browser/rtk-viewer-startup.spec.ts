@@ -12,9 +12,10 @@ test("RealtimeKit viewer chunks preload and first-frame timing observes shadow D
   await page.goto("/search");
   const result = await page.evaluate(
     async ({ loader, streamPathLoader }) => {
-      const { preloadRtkMeeting, observeFirstRtkVideoFrame } =
-        await new Function(loader)();
-      const { isLiveStreamPath } = await new Function(streamPathLoader)();
+      const { preloadRtkMeeting, observeFirstRtkVideoFrame } = (
+        await import(loader)
+      ).source;
+      const { isLiveStreamPath } = (await import(streamPathLoader)).source;
       await preloadRtkMeeting();
 
       let unrelatedFrameCallback: (() => void) | undefined;

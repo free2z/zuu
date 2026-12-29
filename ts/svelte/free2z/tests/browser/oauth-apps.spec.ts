@@ -916,7 +916,7 @@ test("X opened in place on an SDK-facing page returns to that page (#2640)", asy
   // The page's own sign-in modal, opened where the visitor is (no /login,
   // so no `next` in the URL): the return path is the page itself.
   await page.evaluate(async (loader) => {
-    const { requestLogin } = await new Function(loader)();
+    const { requestLogin } = (await import(loader)).source;
     requestLogin();
   }, devSourceModuleLoader("/src/lib/stores/auth-modal.ts"));
   await page.getByRole("button", { name: "Sign in with X" }).click();
@@ -1025,7 +1025,7 @@ test("ownership offers clear on account switch and accept only for the displayed
     "Incoming app",
   );
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     authStore.hydrateFromSession({ id: 9999, username: "other" });
   }, devSourceModuleLoader("/src/lib/stores/auth.ts"));
   await expect(page.getByTestId("transfer-offer")).toHaveCount(0);
@@ -1152,7 +1152,7 @@ for (const action of ["create", "rotate", "delete"] as const) {
     }
     await started;
     await page.evaluate(async (loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       authStore.hydrateFromSession({ id: 9999, username: "other" });
     }, devSourceModuleLoader("/src/lib/stores/auth.ts"));
     const settled = page.waitForResponse(
@@ -1250,7 +1250,7 @@ test("delayed clipboard completion cannot change another account's secret dialog
   await expect(page.getByTestId("dev-app-secret")).toHaveText("old-secret");
   await page.getByTestId("dev-app-secret-copy").click();
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     authStore.hydrateFromSession({ id: 9999, username: "other" });
   }, devSourceModuleLoader("/src/lib/stores/auth.ts"));
   await expect(page.getByTestId("dev-app")).toHaveCount(1);
