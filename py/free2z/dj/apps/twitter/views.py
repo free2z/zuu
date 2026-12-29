@@ -28,6 +28,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import generics, permissions
 
+from dj.apps.emails.link_origin import get_email_link_origin
 from dj.apps.g12f.models import Creator
 from dj.apps.g12f.account_deletion import (
     InactiveAccount,
@@ -150,6 +151,11 @@ TWITTER_OAUTH2_SCOPE = "users.read follows.read tweet.read"
 #failure -- the established "not configured" posture, see the module
 #docstring of `dj/apps/social/clients.py`.
 TWITTER_OAUTH2_NOT_CONFIGURED_DETAIL = "Sign-in with X is not configured."
+
+
+def twitter_oauth1_callback_url():
+    """Use the validated public site origin for the registered v1 path."""
+    return get_email_link_origin() + "/api/twitter/v1/access-token"
 
 
 def twitter_oauth2_callback_url():
@@ -1153,7 +1159,7 @@ class RequestTokenView(OAuthCredentialResponseMixin, APIView):
                 os.environ['TWITTER_API_KEY'],
                 os.environ['TWITTER_API_KEY_SECRET'],
             )
-            cb_url = request.build_absolute_uri('/api/twitter/v1/access-token')
+            cb_url = twitter_oauth1_callback_url()
         except Exception:
             return _oauth_failure(
                 TWITTER_OAUTH1_REQUEST_TOKEN_FAILED,

@@ -61,6 +61,16 @@ after(async () => {
 
 const signedIn = {
   get: (name) => (name === "sessionid" ? "sess-alice" : undefined),
+  set(name, value, options) {
+    assert.equal(name, "__Host-csrftoken");
+    assert.match(value, /^[a-zA-Z0-9]{32}$/);
+    assert.deepEqual(options, {
+      path: "/",
+      secure: true,
+      sameSite: "lax",
+      httpOnly: false,
+    });
+  },
 };
 
 function json(body, status = 200) {
@@ -370,7 +380,11 @@ for (const name of [
 test("billing actions: a backend outage is a 503, not a /login bounce", async () => {
   const cookies = {
     get: (name) =>
-      name === "sessionid" ? "sess-alice" : name === "csrftoken" ? "csrf" : "",
+      name === "sessionid"
+        ? "sess-alice"
+        : name === "__Host-csrftoken"
+          ? "csrf"
+          : "",
     set: () => {},
   };
   const result = await quietly(() =>
@@ -442,7 +456,7 @@ test("card checkout refuses an original actor mismatch before creating a session
       get: (name) =>
         name === "sessionid"
           ? "sess-alice"
-          : name === "csrftoken"
+          : name === "__Host-csrftoken"
             ? "csrf"
             : undefined,
       set: () => {},

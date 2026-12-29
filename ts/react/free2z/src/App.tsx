@@ -7,7 +7,7 @@ import {
 } from "@mui/material"
 
 import axios from "axios"
-import Cookies from "js-cookie"
+import { csrfToken } from "./csrf"
 import { MaterialDesignContent, SnackbarProvider } from "notistack"
 
 import { useStoreState } from "./state/persist"
@@ -76,7 +76,7 @@ function CanonicalPageOrLive() {
 
 axios.defaults.withCredentials = true;
 axios.interceptors.request.use((config) => {
-    const csrf = Cookies.get('csrftoken');
+    const csrf = csrfToken(!/^(get|head|options|trace)$/i.test(config.method || "get"));
     if (csrf && config && config.headers) {
         config.headers['X-CSRFToken'] = csrf;
     }

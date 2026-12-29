@@ -4,7 +4,7 @@ import {
     Divider, FormControlLabel, Checkbox, Button, Link, Chip, Grid, Fab
 } from "@mui/material"
 import axios from "axios"
-import Cookies from "js-cookie"
+import { csrfToken } from "../csrf"
 import { useState } from "react"
 import { useGlobalState } from "../state/global"
 import { FileMetadata } from "./DragDropFiles"
@@ -35,7 +35,7 @@ export default function MyAttributes() {
                 },
                 {
                     headers: {
-                        "X-CSRFToken": Cookies.get("csrftoken") || "",
+                        "X-CSRFToken": csrfToken() || "",
                     },
                 })
             .then((res) => {

@@ -1,5 +1,5 @@
 import axios from "axios";
-import Cookies from "js-cookie";
+import { csrfToken } from "./csrf";
 
 export type HostClient = {
   leave: () => Promise<unknown>;
@@ -75,7 +75,7 @@ export function createHostSeat({
       keepalive: true,
       headers: {
         "Content-Type": "application/json",
-        "X-CSRFToken": Cookies.get("csrftoken") || "",
+        "X-CSRFToken": csrfToken() || "",
       },
       body: JSON.stringify({ host_session: session, action: "release" }),
       signal: controller.signal,
