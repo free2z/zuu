@@ -29,7 +29,7 @@ def verify(payload, *, token=TOKEN, username=NAME, password=PASSWORD, login=True
 def store(monkeypatch):
     local = LocMemCache("captcha-grant-fixture", {})
     local.clear()
-    monkeypatch.setattr(captcha, "cache", local)
+    monkeypatch.setattr(captcha, "caches", {"default": local})
     yield local
     local.clear()
 
@@ -37,11 +37,10 @@ def store(monkeypatch):
 @pytest.fixture
 def client(monkeypatch):
     # django-redis exposes the strict client behind its cache wrapper.
-    backend = Mock(spec=["add", "get", "pttl", "incr"])
-    backend.get.return_value = 1
-    backend.pttl.return_value = 500
-    backend.incr.return_value = 2
-    monkeypatch.setattr(captcha, "cache", SimpleNamespace(client=backend))
+    backend = Mock(spec=["add", "make_key", "get_client"])
+    backend.make_key.side_effect = lambda key: f"fixture:1:{key}"
+    backend.get_client.return_value.eval.return_value = 2
+    monkeypatch.setattr(captcha, "caches", {"default": SimpleNamespace(client=backend)})
     return backend
 
 
@@ -52,7 +51,7 @@ def test_registration_login_and_retries_share_one_budget(store, monkeypatch):
 
     # A separate worker reads the same grant after registration.
     reader = LocMemCache("captcha-grant-fixture", {})
-    monkeypatch.setattr(captcha, "cache", reader)
+    monkeypatch.setattr(captcha, "caches", {"default": reader})
     for _ in range(captcha.CAPTCHA_GRANT_MAX_USES - 1):
         assert verify(DUPLICATE)
     assert not verify(DUPLICATE)
@@ -113,42 +112,60 @@ def test_repeated_confirmation_preserves_lifetime_and_budget(client):
     assert verify({"success": True, "error-codes": []})
     key = captcha._grant_key(TOKEN, NAME, PASSWORD)
     client.add.assert_called_once_with(key, 1, timeout=120)
-    client.incr.assert_called_once_with(key)
+    client.get_client.assert_called_once_with(write=True)
+    client.get_client.return_value.eval.assert_called_once_with(
+        captcha._CONSUME_GRANT, 1, f"fixture:1:{key}", 120000, 10,
+    )
 
 
-def test_increment_decides_concurrent_limit_and_expiry(client):
-    client.incr.return_value = captcha.CAPTCHA_GRANT_MAX_USES + 1
+def test_local_increment_decides_concurrent_limit_and_expiry(store, monkeypatch):
+    assert verify(SUCCESS)
+    increment = Mock(side_effect=[captcha.CAPTCHA_GRANT_MAX_USES + 1, ValueError])
+    monkeypatch.setattr(store, "incr", increment)
     assert not verify(DUPLICATE)
-    client.incr.side_effect = ValueError
     assert not verify(DUPLICATE)
-    client.incr.reset_mock()
-    client.pttl.return_value = 0
+    assert increment.call_count == 2
+
+
+@pytest.mark.parametrize("value", [None, 0, -1, True, "1"])
+def test_invalid_local_state_is_retryable(store, value):
+    key = captcha._grant_key(TOKEN, NAME, PASSWORD)
+    store.set(key, value, timeout=60)
+    with pytest.raises(captcha.CaptchaUnavailable):
+        verify(DUPLICATE)
+    assert store.get(key) == value
+
+
+def test_redis_missing_expired_or_exhausted_does_not_create_a_grant(client):
+    client.get_client.return_value.eval.return_value = 0
     assert not verify(DUPLICATE)
-    client.incr.assert_not_called()
     client.add.assert_not_called()
 
 
-@pytest.mark.parametrize("method,result", [
-    ("add", None), ("add", 1),
-    ("get", None), ("get", 0), ("get", -1), ("get", True), ("get", "1"),
-    ("pttl", None), ("pttl", -1), ("pttl", 120001), ("pttl", True),
-    ("incr", None), ("incr", 1), ("incr", True), ("incr", "2"), ("incr", 2.0),
-])
-def test_invalid_store_state_is_retryable(client, method, result):
-    getattr(client, method).return_value = result
+@pytest.mark.parametrize("result", [None, -1, 1, 11, True, "2", 2.0])
+def test_invalid_redis_result_is_retryable(client, result):
+    client.get_client.return_value.eval.return_value = result
     with pytest.raises(captcha.CaptchaUnavailable):
-        verify(SUCCESS if method == "add" else DUPLICATE)
-    if method != "incr":
-        client.incr.assert_not_called()
+        verify(DUPLICATE)
+    client.add.assert_not_called()
 
 
-@pytest.mark.parametrize("operation", ["add", "get", "pttl", "incr"])
+@pytest.mark.parametrize("result", [None, 1])
+def test_ambiguous_write_is_retryable(client, result):
+    client.add.return_value = result
+    with pytest.raises(captcha.CaptchaUnavailable):
+        verify(SUCCESS)
+    client.get_client.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["add", "eval"])
 def test_store_error_is_sanitized_and_a_new_verification_can_retry(
     client, operation, monkeypatch,
 ):
     warning = Mock()
     monkeypatch.setattr(captcha.logger, "warning", warning)
-    getattr(client, operation).side_effect = RuntimeError(f"{TOKEN} {NAME} {PASSWORD}")
+    command = client.add if operation == "add" else client.get_client.return_value.eval
+    command.side_effect = RuntimeError(f"{TOKEN} {NAME} {PASSWORD}")
     with pytest.raises(captcha.CaptchaUnavailable) as exc:
         verify(SUCCESS if operation == "add" else DUPLICATE)
     assert str(exc.value) == captcha.CAPTCHA_UNAVAILABLE_MESSAGE
@@ -193,7 +210,7 @@ def test_both_callers_return_retryable_errors_before_account_processing(
         SimpleNamespace(status_code=200, json=lambda: DUPLICATE),
     ])
     monkeypatch.setattr(captcha.requests, "post", post)
-    client.add.side_effect = client.incr.side_effect = OSError
+    client.add.side_effect = client.get_client.return_value.eval.side_effect = OSError
     fields = dict(username=NAME, password=PASSWORD, captcha_result=TOKEN)
     response = SignUpView().create(SimpleNamespace(data=fields.copy()))
     assert response.status_code == 503
@@ -203,7 +220,7 @@ def test_both_callers_return_retryable_errors_before_account_processing(
     assert exc.value.status_code == 503
     assert str(exc.value.detail) == captcha.CAPTCHA_UNAVAILABLE_MESSAGE
     key = client.add.call_args.args[0]
-    client.incr.assert_called_once_with(key)
+    client.make_key.assert_called_once_with(key)
 
 
 @pytest.mark.parametrize("changed", [{"username": "other"}, {"password": "other"}])
@@ -239,3 +256,38 @@ def test_signup_and_login_share_only_the_same_sign_in(store, monkeypatch, change
         login.validate({**normalized, **changed})
     assert all(call.kwargs["data"]["response"] == TOKEN for call in post.call_args_list)
     assert verify(DUPLICATE)
+
+
+@override_settings(CAPTCHA_GRANT_NAMESPACE="fixture")
+def test_upgrade_requires_a_fresh_verification_for_token_only_grants(store):
+    from hashlib import sha256
+
+    old_key = "captcha-grant:fixture:" + sha256(TOKEN.encode()).hexdigest()
+    store.set(old_key, 1, timeout=120)
+    assert not verify(DUPLICATE)
+    assert verify(SUCCESS, login=False)
+    assert verify(DUPLICATE)
+    assert store.get(old_key) == 1
+
+
+def test_expired_challenge_cannot_open_a_grant(client):
+    expired = datetime.now(timezone.utc) - timedelta(seconds=121)
+    assert not verify({**SUCCESS, "challenge_ts": expired.isoformat()})
+    assert client.mock_calls == []
+
+
+def test_expired_continuation_keeps_the_login_validation_error(client, monkeypatch):
+    from django.core.exceptions import ValidationError
+
+    from dj.apps.g12f.serializers.creator import CreatorLoginSerializer
+
+    monkeypatch.setattr(
+        captcha.requests, "post",
+        Mock(return_value=SimpleNamespace(status_code=200, json=lambda: DUPLICATE)),
+    )
+    client.get_client.return_value.eval.return_value = 0
+    with pytest.raises(ValidationError, match="Invalid captcha"):
+        CreatorLoginSerializer().validate(
+            dict(username=NAME, password=PASSWORD, captcha_result=TOKEN)
+        )
+    client.add.assert_not_called()

@@ -15,7 +15,8 @@ from datetime import datetime, timezone as dt_timezone
 
 import requests
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
+from django.core.cache.backends.locmem import LocMemCache
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
@@ -82,52 +83,68 @@ def _grant_ttl(payload, now=None):
     return max(1, min(CAPTCHA_TOKEN_LIFETIME_SECONDS, int(remaining)))
 
 
-def _charge_grant(key, *, ttl=None):
-    """Create on verified success only, or spend one existing use.
+# django-redis stores integers directly. Check the lifetime and spend a use in
+# one command. The high-level incr() can fall back to GET and SET on a Redis
+# command error, losing atomicity and changing the expiry.
+_CONSUME_GRANT = """
+local ttl = redis.call("PTTL", KEYS[1])
+if ttl == -2 or ttl == 0 then return 0 end
+if ttl < 0 or ttl > tonumber(ARGV[1]) then return -1 end
+local count = redis.call("GET", KEYS[1])
+if not count or not string.match(count, "^[1-9]%d*$") then return -1 end
+if tonumber(count) >= tonumber(ARGV[2]) then return 0 end
+return redis.call("INCR", KEYS[1])
+"""
 
-    django-redis's client preserves the default cache's key transformation
-    and serialization while surfacing failures hidden by IGNORE_EXCEPTIONS.
-    The local Django cache provides the same add/get/incr contract directly.
-    """
+
+def _consume_local(store, key):
+    """LocMemCache enforces expiry on both reads and atomic increments."""
+    missing = object()
+    current = store.get(key, missing)
+    if current is missing:
+        return False
+    if type(current) is not int or current < 1:
+        raise ValueError
+    if current >= CAPTCHA_GRANT_MAX_USES:
+        return False
+    try:
+        uses = store.incr(key)
+    except ValueError:
+        return False  # expired before the increment
+    if type(uses) is not int or uses <= current:
+        raise ValueError
+    # Concurrent requests may have spent the last available use.
+    return uses <= CAPTCHA_GRANT_MAX_USES
+
+
+def _charge_grant(key, *, ttl=None):
+    """Create on verified success only, or spend one existing use."""
     operation = "open" if ttl is not None else "consume"
     try:
-        store = getattr(cache, "client", cache)
+        backend = caches["default"]
+        local = isinstance(backend, LocMemCache)
+        # Use django-redis's client so IGNORE_EXCEPTIONS cannot hide failures.
+        store = backend if local else backend.client
         if ttl is not None:
             created = store.add(key, 1, timeout=ttl)
             if created is True:
                 return True
             if created is not False:
                 raise ValueError
-            # Another writer already recorded this solve. Preserve its
-            # original expiry and charge the same counter.
+            # Another writer recorded this solve. Charge the same counter
+            # without extending its original expiry.
 
-        missing = object()
-        current = store.get(key, missing)
-        if current is missing:
-            return False
-        if type(current) is not int or current < 1:
+        if local:
+            return _consume_local(store, key)
+        uses = store.get_client(write=True).eval(
+            _CONSUME_GRANT, 1, store.make_key(key),
+            CAPTCHA_TOKEN_LIFETIME_SECONDS * 1000, CAPTCHA_GRANT_MAX_USES,
+        )
+        if type(uses) is int and uses == 0:
+            return False  # missing, expired or exhausted
+        if type(uses) is not int or not 2 <= uses <= CAPTCHA_GRANT_MAX_USES:
             raise ValueError
-        if current >= CAPTCHA_GRANT_MAX_USES:
-            return False
-        if hasattr(store, "pttl"):
-            remaining_ms = store.pttl(key)
-            if type(remaining_ms) is not int or not (
-                0 <= remaining_ms <= CAPTCHA_TOKEN_LIFETIME_SECONDS * 1000
-            ):
-                raise ValueError
-            if remaining_ms == 0:
-                return False
-
-        # Both django-redis and LocMemCache atomically increment only an
-        # existing key. Concurrent continuations can advance it between the
-        # read above and this call, so the returned count decides admission.
-        try:
-            uses = store.incr(key)
-        except ValueError:
-            return False  # expired before the increment
-        if type(uses) is not int or uses <= current:
-            raise ValueError
-        return uses <= CAPTCHA_GRANT_MAX_USES
+        return True
     except Exception:
         raise _unavailable("captcha_grant_unavailable", operation) from None
 
