@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import React, { useLayoutEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
     TextField, Button, Stack, Typography, Grid, InputAdornment,
 } from '@mui/material';
@@ -9,7 +9,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import { useGlobalState } from '../state/global';
 
 const ResetPassword: React.FC = () => {
-    const [searchParams] = useSearchParams();
+    const location = useLocation();
     const navigate = useNavigate();
     const [password, setPassword] = useState('');
     const [otpToken, setOtpToken] = useState('');
@@ -17,7 +17,16 @@ const ResetPassword: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
 
-    const token = searchParams.get('token');
+    const [token, setToken] = useState<string | null>(null);
+    useLayoutEffect(() => {
+        const query = new URLSearchParams(location.search);
+        const fragment = new URLSearchParams(location.hash.slice(1));
+        const incoming = fragment.get('token') ?? query.get('token');
+        if (incoming === null) return;
+        query.delete('token');
+        setToken(incoming);
+        navigate({ pathname: location.pathname, search: query.toString(), hash: '' }, { replace: true });
+    }, [location, navigate]);
 
     const handleSubmit = async () => {
         try {
@@ -27,12 +36,11 @@ const ResetPassword: React.FC = () => {
                 password,
             };
             if (otpToken.trim()) payload.otp_token = otpToken.trim();
-            const response = await axios.post('/api/emails/do-reset-password', payload);
+            await axios.post('/api/emails/do-reset-password', payload);
             // Handle login logic here if needed
             navigate('/');
             window.location.reload();
         } catch (err: any) {
-            console.error(err)
             // setError(err.response?.data?.message || 'An error occurred while resetting password');
             setSnackbar({
                 open: true,
@@ -102,7 +110,7 @@ const ResetPassword: React.FC = () => {
                     type="submit"
                     variant="contained"
                     color="primary"
-                    disabled={loading}
+                    disabled={loading || !token}
                     onClick={handleSubmit}
                 >
                     Reset Password

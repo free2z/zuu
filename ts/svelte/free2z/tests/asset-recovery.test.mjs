@@ -21,7 +21,11 @@ function storage() {
   };
 }
 
-function inlineRecoveryHarness(state = storage(), path = "/free2z") {
+function inlineRecoveryHarness(
+  state = storage(),
+  path = "/free2z",
+  suffix = "#code=fixture-proof",
+) {
   const appHtml = readFileSync(
     new URL("../src/app.html", import.meta.url),
     "utf8",
@@ -43,17 +47,23 @@ function inlineRecoveryHarness(state = storage(), path = "/free2z") {
     },
     location: {
       pathname: path,
-      href: `https://free2z.cash${path}#code=fixture-proof`,
+      href: `https://free2z.cash${path}${suffix}`,
       reload() {
         reloads += 1;
+      },
+    },
+    history: {
+      replaceState(_state, _title, url) {
+        window.location.href = url.href;
       },
     },
     sessionStorage: state,
   };
 
-  vm.runInNewContext(script[1], { URL, window });
+  vm.runInNewContext(script[1], { URL, URLSearchParams, window });
   return {
     appHtml,
+    window,
     dispatchError(target) {
       listeners.get("error")?.({ target });
     },
@@ -167,4 +177,27 @@ test("OAuth callbacks never persist proof fragments in recovery markers or reloa
   });
   assert.equal(harness.reloads(), 0);
   assert.equal(state.getItem(ASSET_RECOVERY_STORAGE_KEY), null);
+});
+
+test("reset handoff clears the URL before bootstrap without persisting it", () => {
+  for (const path of ["/reset-password", "/reset-password/"]) {
+    for (const suffix of [
+      "?lang=es#token=fixture",
+      "?lang=es&token=fixture",
+      "?lang=es&token=old#token=fixture",
+    ]) {
+      const state = storage();
+      const { window, dispatchError, reloads } = inlineRecoveryHarness(
+        state,
+        path,
+        suffix,
+      );
+      assert.equal(window.location.href, `https://free2z.cash${path}?lang=es`);
+      assert.equal(window.__f2zTakeResetToken(), "fixture");
+      assert.equal(window.__f2zTakeResetToken, undefined);
+      dispatchError({ tagName: "SCRIPT", src: "/_app/immutable/chunk.js" });
+      assert.equal(state.getItem(ASSET_RECOVERY_STORAGE_KEY), null);
+      assert.equal(reloads(), 0);
+    }
+  }
 });

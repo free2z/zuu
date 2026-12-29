@@ -30,6 +30,11 @@ declare global {
     }
   }
 
+  interface Window {
+    /** One-time handoff from the reset page's early document script. */
+    __f2zTakeResetToken?: () => string;
+  }
+
   interface HTMLElementTagNameMap {
     "rtk-meeting": HTMLElement & { meeting?: unknown };
     "rtk-participants-audio": HTMLElement & { meeting?: unknown };
