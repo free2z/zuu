@@ -30,7 +30,7 @@ from dj.apps.social import state as state_store
 from dj.apps.social.views import ZUULI_MOBILE_PKCE_PROVIDERS
 
 
-REDIRECT_URI = "http://localhost:3000/auth/callback"       # in CORS whitelist
+REDIRECT_URI = "http://localhost:3000/auth/callback"       # explicit local callback
 WEB_127_REDIRECT_URI = "http://127.0.0.1:1423/auth/callback"
 BAD_REDIRECT_URI = "https://evil.example.com/steal"        # NOT allowed
 DESKTOP_REDIRECT_URI = "http://127.0.0.1:54321/0123456789abcdef0123456789abcdef"

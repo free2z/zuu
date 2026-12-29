@@ -125,7 +125,8 @@ account alias in each read or execute call.
 
 Sign in at [Free2Z](https://free2z.cash). Open your browser's developer tools,
 then its Application or Storage panel and the cookies for `https://free2z.cash`.
-Copy the values of `sessionid` and `csrftoken`. `sessionid` is HttpOnly, so
+The JSON field `csrftoken` corresponds to the `__Host-csrftoken` cookie on
+deployed sites and `csrftoken` on loopback. `sessionid` is HttpOnly, so
 `document.cookie` cannot read it. If the CSRF cookie is absent, open the page
 editor or perform an ordinary authenticated action in the website and inspect
 cookies again.

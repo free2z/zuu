@@ -791,6 +791,11 @@ ALLOWED_METADATA_IN_WRITE = {
         "request.COOKIES['__Host-apple-oauth']",
     ): "Apple-only browser authentication precondition; declared cookie with HTTP 400 on missing/mismatched nonce, compared to server state, never an account field.",
     (
+        "dj/apps/social/views.py::SocialLoginView.post",
+        "request.COOKIES['__Host-social-oauth']",
+    ): "Web sign-in precondition. The declared cookie is compared to the start "
+       "record before provider exchange and never copied to an account field.",
+    (
         "dj/apps/g12f/views/account_deletion.py::AccountDeletionKeepView.post",
         "request.COOKIES['f2z_keep']",
     ): "The keep token's browser binding (login-CSRF defence, account "
@@ -905,10 +910,6 @@ ALLOWED_WRITE_IN_READ = {
         "SocialState.objects.update_or_create(...)",
     ): "OAuth state issued on the authorize redirect; server-generated, "
        "S256-pinned, allow-listed redirect_uri.",
-    (
-        "dj/apps/social/views.py::SocialStartView.get -> dj/apps/social/views.py::_allowed_origins",
-        "origins.update(...)",
-    ): "set.update() over two settings lists — not QuerySet.update().",
     (
         "dj/apps/social/views.py::ZuuliMobileOAuthRelayView.get -> dj/apps/social/state.py::pop_state",
         "row.delete(...)",
