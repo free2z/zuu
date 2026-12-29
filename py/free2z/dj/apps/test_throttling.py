@@ -1566,6 +1566,7 @@ def test_password_login_is_actually_rate_limited(api_client, creator_factory):
         # attacker has: the point is that the THROTTLE stops this, wherever
         # the captcha check lands.
         return SimpleNamespace(
+            status_code=200,
             json=lambda: {
                 "success": False, "error-codes": ["timeout-or-duplicate"],
             }
@@ -1623,6 +1624,7 @@ def test_login_throttle_is_not_escaped_by_authenticating_first(
 
     def duplicate_captcha(*_args, **_kwargs):
         return SimpleNamespace(
+            status_code=200,
             json=lambda: {
                 "success": False, "error-codes": ["timeout-or-duplicate"],
             }

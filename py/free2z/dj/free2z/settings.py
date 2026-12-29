@@ -1983,37 +1983,7 @@ RECAPTCHA_SITEVERIFY_TIMEOUT = (
     _positive_float_env("RECAPTCHA_SITEVERIFY_READ_TIMEOUT_SECONDS", 5.0),
 )
 
-# How long after a grant-writing pod first serves traffic before 's
-# single-use reCAPTCHA enforcement starts refusing duplicates. Named here
-# rather than left as a bare module constant so it can be raised without a
-# code change if `terminationGracePeriodSeconds` in
-# k8s/free2z/deployment.yaml grows, or if a LATE manual rollback of  is
-# ever planned (see the constant's docstring for that residual case).
-#
-# Unset means dj.apps.g12f.captcha.CAPTCHA_GRANT_MIXED_FLEET_SECONDS (1800),
-# which is derived from that manifest's 600-second drain window. Do not lower
-# it below the time a 5-replica rolling deploy can keep an old pod alive:
-# during that window an old pod redeems a CAPTCHA without writing a grant, and
-# a new pod serving the next leg would refuse a correct password.
-CAPTCHA_GRANT_MIXED_FLEET_SECONDS = int(
-    os.environ.get("CAPTCHA_GRANT_MIXED_FLEET_SECONDS", 1800)
-)
-
-# Deployments can share a Redis database, and
-# django-redis's OPTIONS["PREFIX"] is NOT its top-level KEY_PREFIX, so it
-# provides no isolation whatsoever (see NATIVE_RETURN_ADMISSION_NAMESPACE
-# above, which exists for exactly this reason). Every captcha-grant key must
-# therefore carry the operator-selected database environment itself.
-#
-# The arming stamp is the one that hurts. It has NO expiry by design, so a
-# single stage or test CAPTCHA would otherwise write
-# `captcha-grant:writer-since` days before  reaches production -- and
-# production would then start refusing duplicates from the first second of its
-# own rolling deploy, which is the precise failure the window exists to
-# prevent. Correct credentials, "Invalid captcha", every probe green. (Found
-# by the codex adversarial review of.) The grant and probe keys are
-# namespaced for the same reason one layer down: one environment must not be
-# able to spend or satisfy another's grants.
+# Separate reCAPTCHA grants by environment when a cache is shared.
 CAPTCHA_GRANT_NAMESPACE = os.environ.get("DBNAME", "free2z")
 
 #  -- every newly created account (except Zcash wallet sign-in, which has

@@ -224,7 +224,7 @@ def passing_captcha(monkeypatch):
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post",
-        lambda _url, **_kwargs: SimpleNamespace(json=lambda: {"success": True}),
+        lambda _url, **_kwargs: SimpleNamespace(status_code=200, json=lambda: {"success": True}),
     )
 
 

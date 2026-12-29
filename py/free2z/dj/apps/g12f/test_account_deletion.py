@@ -883,7 +883,7 @@ def test_deleting_one_persona_leaves_its_siblings_signed_in(
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post",
-        lambda _url, **_kw: SimpleNamespace(json=lambda: {"success": True}),
+        lambda _url, **_kw: SimpleNamespace(status_code=200, json=lambda: {"success": True}),
     )
     from django.core.cache import cache
 

@@ -269,7 +269,7 @@ def test_creator_login_rejects_replayed_totp_code(api_client, creator_factory,
     def verify_captcha(_url, **_kwargs):
         # pytest runs with DEBUG=False, so the serializer's 'test' bypass is
         # off; stub siteverify like the other creator-login tests do.
-        return SimpleNamespace(json=lambda: {"success": True})
+        return SimpleNamespace(status_code=200, json=lambda: {"success": True})
 
     monkeypatch.setattr(
         "dj.apps.g12f.captcha.requests.post", verify_captcha

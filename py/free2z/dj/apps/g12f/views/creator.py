@@ -108,8 +108,13 @@ class SignUpView(
                 data={'error': 'ReCAPTCHA not supplied.'},
                 status=status.HTTP_406_NOT_ACCEPTABLE
             )
-        # Pop the captcha result out of request.data so we don't keep it around
-        captcha_result = request.data.pop('captcha_result', '')
+        # Match the login serializer's CharField normalization. Only the
+        # registration fields should reach the account serializer.
+        fields = request.data.copy()
+        captcha_result = fields['captcha_result']
+        del fields['captcha_result']
+        if isinstance(captcha_result, str):
+            captcha_result = captcha_result.strip()
 
         # Allow a dev stub token for local development to avoid requiring a
         # real reCAPTCHA flow. Only accept this bypass when DEBUG is True and
@@ -118,30 +123,17 @@ class SignUpView(
         if settings.DEBUG and captcha_result == 'test':
             verified = True
         else:
-            # Bounded, and fail-closed on no answer: see
-            # dj.apps.g12f.captcha.siteverify. 503, not the 406 below: the
-            # user's solve was never judged, so blaming it would be wrong.
             try:
                 payload = siteverify(captcha_result)
+                verified = verify_captcha_response(
+                    payload, captcha_result, username=fields.get('username'),
+                    password=fields.get('password'), allow_replay=False,
+                )
             except CaptchaUnavailable:
                 return Response(
                     data={'error': CAPTCHA_UNAVAILABLE_MESSAGE},
                     status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
-            #`verified = r.json().get('success')` also, but routed
-            # through the grant store so that the FIRST leg of the sign-in
-            # dance records the token. Both front ends POST here with the same
-            # captcha_result they are about to POST to /api/auth/login/, and
-            # that second leg is only allowed to replay a duplicate while this
-            # grant is live. Without this line the login leg would find no
-            # grant and refuse every existing user's sign-in.
-            #
-            # allow_replay=False: this endpoint is always leg 1, never a
-            # replay, so a `timeout-or-duplicate` here stays a rejection
-            # exactly as it was before.
-            verified = verify_captcha_response(
-                payload, captcha_result, allow_replay=False
-            )
 
         if not verified:
             return Response(
@@ -149,7 +141,7 @@ class SignUpView(
                 status=status.HTTP_406_NOT_ACCEPTABLE
             )
 
-        serializer = self.get_serializer(data=request.data)
+        serializer = self.get_serializer(data=fields)
         serializer.is_valid(raise_exception=True)
 
         username = serializer.data['username']
