@@ -177,9 +177,9 @@ class GenerationResult:
     """Visible result plus the token count used for settlement.
 
     Iteration preserves the four-value ``generate_reply`` API, including usage.
-    When final provider usage is absent, settlement uses the same visible-text
-    estimate as the response; an authorization ceiling is not treated as proof
-    of provider consumption.
+    A completed answer with an extra reasoning allowance and no final usage
+    settles at its admitted price. The counts stay estimates of the visible
+    exchange, independent of the amount reserved.
     """
 
     response_text: str
@@ -187,6 +187,7 @@ class GenerationResult:
     output_tokens: int
     settlement_output_tokens: int
     usage: object = None
+    settle_at_admission: bool = False
 
     def __iter__(self):
         yield self.response_text
@@ -218,12 +219,8 @@ class GenerationInterrupted(RuntimeError):
 def _interrupted_output_tokens(ai_model, response, usage, *, label="interrupted generation"):
     """Use final provider usage or the observable estimate on interruption.
 
-    The admission ceiling bounds what the provider can cost us, but it is not
-    evidence that the provider consumed that whole amount. When an interrupted
-    stream has no final usage, charge the same visible-text estimate as any
-    other stream without usage; the existing reasoning-unmetered warning makes
-    hidden provider usage visible for operations without passing it through to
-    the user as presumed consumption.
+    An interrupted stream without a final answer keeps its visible-text
+    estimate. Only completed reasoning answers can use the admitted price.
     """
     if usage is not None:
         return int(usage.output_tokens)
@@ -1305,6 +1302,18 @@ class AIModel(models.Model):
         return max(0, out - self.get_reasoning_allowance())
 
 
+def _reply_result(ai_model, response, input_tokens, usage, *, label, completed):
+    """Keep usage estimates separate from the customer's settlement basis."""
+    output_tokens = billable_output_tokens(ai_model, usage, response, label=label)
+    return GenerationResult(
+        response, billable_input_tokens(ai_model, usage, input_tokens, label=label),
+        output_tokens, output_tokens, usage,
+        settle_at_admission=(
+            completed and usage is None and ai_model.get_reasoning_allowance() > 0
+        ),
+    )
+
+
 def generate_reply(ai_model, messages, input_tokens, max_output_tokens=None, *,
                    channel_group=None, stream_id=None, label="prompt"):
     """Stream one reply from ``ai_model`` for ``messages`` and accumulate it.
@@ -1442,15 +1451,12 @@ def generate_reply(ai_model, messages, input_tokens, max_output_tokens=None, *,
     except Exception as exc:
         usage = getattr(stream, "usage", None)
         # A terminal event completes the answer independently of whether the
-        # later usage chunk arrives. Preserve it on trailing transport errors;
-        # pricing uses authoritative usage when present, otherwise estimates.
+        # later usage chunk arrives. Price trailing transport errors exactly
+        # like normal completion.
         if usage is not None or getattr(stream, "terminal_event_received", False):
-            output_tokens = billable_output_tokens(
-                ai_model, usage, response, label=label)
-            return GenerationResult(
-                response,
-                billable_input_tokens(ai_model, usage, input_tokens, label=label),
-                output_tokens, output_tokens, usage)
+            return _reply_result(
+                ai_model, response, input_tokens, usage, label=label, completed=True,
+            )
         provider_started = provider_started or bool(
             getattr(stream, "provider_started", False))
         if provider_started:
@@ -1478,7 +1484,6 @@ def generate_reply(ai_model, messages, input_tokens, max_output_tokens=None, *,
                 )
 
     usage = getattr(stream, "usage", None)
-    input_tokens = billable_input_tokens(ai_model, usage, input_tokens, label=label)
     if incomplete_stream:
         cause = RuntimeError(
             "Provider stream ended before a terminal completion event")
@@ -1490,12 +1495,10 @@ def generate_reply(ai_model, messages, input_tokens, max_output_tokens=None, *,
                 ai_model, response, usage, label=label),
             usage=usage,
         ) from cause
-    output_tokens = billable_output_tokens(
-        ai_model, usage, response, label=label)
-    settlement_output_tokens = output_tokens
-
-    return GenerationResult(
-        response, input_tokens, output_tokens, settlement_output_tokens, usage)
+    return _reply_result(
+        ai_model, response, input_tokens, usage, label=label,
+        completed=not deadline_interrupted or bool(getattr(stream, "terminal_event_received", False)),
+    )
 
 
 def billable_input_tokens(ai_model, usage, estimated_tokens, *, label="prompt"):
@@ -1542,10 +1545,7 @@ def billable_output_tokens(ai_model, usage, response, *, label="prompt"):
     if isinstance(ai_model, AIModel):
         allowance = ai_model.get_reasoning_allowance()
     if allowance > 0:
-        # A model whose output cap does not bound its reasoning, and
-        # we cannot see how much it reasoned: the clamp never binds on the
-        # visible estimate, so `ai_charge_clamped` would stay silent while
-        # the provider bills reasoning we did not charge. Counted instead.
+        # Track missing usage independently of how the reply settles.
         logger.warning(json.dumps(
             reasoning_unmetered_payload(ai_model, visible, label),
             separators=(",", ":")))
@@ -1568,18 +1568,15 @@ AI_REASONING_UNMETERED_EVENT = "ai_reasoning_unmetered"
 def reasoning_unmetered_payload(ai_model, visible_tokens, label):
     """The ``ai_reasoning_unmetered`` line, as a dict.
 
-    The usual cause is the chat wall clock (``AI_CHAT_DEADLINE_SECONDS``)
-    cutting a stream before the provider's final usage chunk. A reasoning
-    model can spend the whole deadline reasoning. The provider then bills
-    that reasoning, and we charge only ``visible_tokens``.
+    Reports missing final usage before the ledger transaction. Completion
+    and interruption have distinct settlement rules.
     """
     return {
         "severity": "WARNING",
         "message": (
             f"No provider usage for {label} on {ai_model.provider}/"
             f"{ai_model.model}, whose output cap does not bound its "
-            f"reasoning: charged the visible-text estimate "
-            f"({visible_tokens} tokens), and any reasoning went unbilled"
+            f"reasoning. Visible reply estimate is {visible_tokens} tokens."
         ),
         "event": AI_REASONING_UNMETERED_EVENT,
         "provider": ai_model.provider,

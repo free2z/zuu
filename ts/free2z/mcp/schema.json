@@ -310,7 +310,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PromptResponse"
+                  "$ref": "#/components/schemas/ConversationReply"
                 }
               }
             },
@@ -19180,6 +19180,82 @@
           "user"
         ]
       },
+      "ConversationReply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "ai_model": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AIModel"
+              }
+            ],
+            "readOnly": true
+          },
+          "personality": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AIPersonality"
+              }
+            ],
+            "readOnly": true
+          },
+          "user": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreatorList"
+              }
+            ],
+            "readOnly": true
+          },
+          "usage_source": {
+            "type": "string",
+            "description": "An estimate counts visible tokens when final usage is missing."
+          },
+          "settlement_basis": {
+            "type": "string",
+            "description": "admitted_ceiling indicates a completed reasoning answer without final usage. The charge equals the authorized maximum."
+          },
+          "tuzis_charged": {
+            "type": "integer"
+          },
+          "user_input": {
+            "type": "string"
+          },
+          "response": {
+            "type": "string",
+            "readOnly": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "conversation": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "ai_model",
+          "created_at",
+          "id",
+          "personality",
+          "response",
+          "updated_at",
+          "user",
+          "user_input"
+        ]
+      },
       "CreatorAIChoice": {
         "type": "object",
         "properties": {
@@ -23013,6 +23089,14 @@
         "type": "object",
         "description": "The reply and exactly what it cost.",
         "properties": {
+          "usage_source": {
+            "type": "string",
+            "description": "An estimate counts visible tokens when final usage is missing."
+          },
+          "settlement_basis": {
+            "type": "string",
+            "description": "admitted_ceiling indicates a completed reasoning answer without final usage. The charge equals the authorized maximum."
+          },
           "response": {
             "type": "string",
             "description": "The model's reply."
@@ -23039,7 +23123,7 @@
           },
           "output_tokens": {
             "type": "integer",
-            "description": "Output tokens billed for the reply, including any hidden reasoning tokens the provider bills as output."
+            "description": "Provider output tokens, including reported reasoning, or an estimate of visible reply tokens when final usage is unavailable."
           }
         },
         "required": [

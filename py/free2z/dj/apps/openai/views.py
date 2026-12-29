@@ -1499,6 +1499,22 @@ class PromptRequestSerializer(serializers.Serializer):
     )
 
 
+class ReplySettlementSerializer(serializers.Serializer):
+    usage_source = serializers.CharField(
+        required=False, help_text="An estimate counts visible tokens when final usage is missing.",
+    )
+    settlement_basis = serializers.CharField(
+        required=False, help_text=(
+            "admitted_ceiling indicates a completed reasoning answer without "
+            "final usage. The charge equals the authorized maximum."
+        ),
+    )
+
+
+class ConversationReplySerializer(PromptResponseSerializer, ReplySettlementSerializer):
+    tuzis_charged = serializers.IntegerField(required=False)
+
+
 class PromptResponseViewSet(viewsets.ModelViewSet):
     # Prompt/response rows of ONE conversation the requester owns.
     #
@@ -1568,7 +1584,7 @@ class PromptResponseViewSet(viewsets.ModelViewSet):
         ],
         request=PromptRequestSerializer,
         responses={
-            200: PromptResponseSerializer,
+            200: ConversationReplySerializer,
             400: AI_REQUEST_ERROR_RESPONSE,
             409: AI_REQUEST_ERROR_RESPONSE,
             402: InsufficientFundsErrorSerializer,
@@ -1894,34 +1910,16 @@ class PromptResponseViewSet(viewsets.ModelViewSet):
         # Pub/Sub failure is logged, not raised, and cannot unwind money that
         # is already durable.
         #
-        # MONEY PATH: hold the admitted ceiling, then settle with actual usage
-        # (or the observable estimate when an interruption has no final usage).
-        # The debit and answer share one atomic block, so they commit together
-        # or not at all. STEP 0 refuses every request whose ceiling the user
-        # cannot cover, and the reservation prevents concurrent spending from
-        # making the call uncollectable.
-        #
-        # The failure we accept: if the process dies between the last token and
-        # this commit, the user got a generation for free. The failure we
-        # refuse: charging for output the user never received. Free output
-        # costs us one provider call; a phantom charge costs us trust, and it
-        # is unfixable without a manual refund. (The live-token WebSocket push
-        # already leaks the same way and always has — the tokens are on the
-        # wire before any of this runs.)
-        #
-        # CLAMPED to the ceiling admitted above, as the metered prompt path
-        # already is. `output_tokens` is the provider's own count,
-        # hidden reasoning included, and a provider whose output cap does not
-        # bound its reasoning (xAI reports reasoning beside
-        # `completion_tokens`) could otherwise price a delivered reply above
-        # what the requester was shown and admitted for -- a charge nobody
-        # agreed to, or a 402 after the provider has already billed us.
+        # Store the reply, debit, event and replay receipt together. The
+        # original hold bounds the charge. Completed reasoning answers with
+        # no final usage use that exact amount. The live channel may already
+        # have delivered deltas even if this transaction fails.
         try:
             response_text, input_tokens, output_tokens, usage = generation
-            price = _clamp_to_ceiling(
-                conversation.ai_model, input_tokens,
-                generation.settlement_output_tokens, max_price,
-                endpoint="ai_chat", user_id=request.user.pk, usage=usage)
+            price, settlement = _reply_price(
+                conversation.ai_model, generation, max_price,
+                endpoint="ai_chat", user_id=request.user.pk,
+            )
             with transaction.atomic():
                 prompt_response = conversation.persist_response(
                     user_input, response_text
@@ -1947,6 +1945,8 @@ class PromptResponseViewSet(viewsets.ModelViewSet):
                 # still milliseconds, not a provider round trip. Found by the
                 # codex adversarial review.
                 data = self.get_serializer(prompt_response).data
+                if settlement:
+                    data.update(settlement, tuzis_charged=price)
                 if claim is not None:
                     claim.finish(status.HTTP_200_OK, data)
         except ledger.InsufficientFunds as exc:
@@ -2008,9 +2008,25 @@ class PromptView(views.APIView):
             "ai_completion",
             {"action": "ai_completion", "intent": "openai_completion", "prompt": prompt},
             replay_field="value",
+            stale_takeover_requires_matching_hash=True,
         )
         if duplicate_response is not None:
             return duplicate_response
+        if claim is not None and getattr(claim, "stale_takeover", False):
+            # The earlier worker may already have sent this prompt. Fence it
+            # and return any outstanding hold without dispatching again.
+            from dj.apps.ledger import api as ledger_api
+            result = {
+                "code": "provider_outcome_unknown",
+                "detail": "The original prompt may have reached the provider. It was not sent again.",
+            }
+            with transaction.atomic():
+                ledger_api.lock_creator(request.user.pk)
+                ledger.release_reservation(
+                    _provider_reservation(request.user, claim.key, "ai_completion")
+                )
+                claim.finish(status.HTTP_409_CONFLICT, result)
+            return Response(result, status=status.HTTP_409_CONFLICT)
         # Resolved once per request so the error label names the model that
         # was actually asked (: it used to be a hard-coded literal).
         model = prompt_completion_model()
@@ -2021,26 +2037,20 @@ class PromptView(views.APIView):
                 model_label=model,
             )
 
-        if request.user.tuzis < 1:
+        # Reserve the flat price in a short transaction. Only the hold
+        # survives while the provider generates the answer.
+        try:
+            reservation = ledger.reserve(
+                request.user, 1, scope="ai_completion",
+                operation_key=idempotency.request_key(request) or uuid.uuid4(),
+            )
+        except ledger.InsufficientFunds as exc:
             idempotency.release(claim)
             return Response(
-                ledger.insufficient_funds_payload(
-                    request.user, 1, action="ai_completion"
-                ),
+                ledger.insufficient_funds_payload(exc, action="ai_completion"),
                 status=status.HTTP_402_PAYMENT_REQUIRED,
             )
 
-        # Legacy completions endpoint. Wrap the provider call so an OpenAI
-        # outage / retired model returns a clean 503 instead of a 500, and the
-        # user is not charged (the deduction happens only on success below).
-        #
-        # Chat Completions on PROMPT_COMPLETION_MODEL: the legacy
-        # Completions model this used, gpt-3.5-turbo-instruct, was retired on
-        # 2026-09-28. The PRICE is unchanged -- a flat 1 2Z per call, not
-        # metered per token -- and the provider cost per call went DOWN
-        # (gpt-4o-mini lists at 1/10 the input and under 1/3 the output price
-        # of gpt-3.5-turbo-instruct), so the flat price still covers the
-        # worst case (3,896 output tokens) with margin.
         try:
             value = complete_prompt(
                 oai_client,
@@ -2049,29 +2059,31 @@ class PromptView(views.APIView):
                 temperature=0.5,
                 max_tokens=LEGACY_MAX_TOKENS,
             )
-        except EmptyCompletion as exc:
-            # The provider answered with no text. Nothing is delivered, so
-            # nothing is charged, and the key is released for a real retry.
-            idempotency.release(claim)
-            return _ai_error_response(exc, model_label=model)
         except Exception as exc:
-            # The provider may have accepted the request before the transport
-            # failed. Keep the claim so a retry cannot issue another completion.
+            ledger.release_reservation(reservation)
+            # An empty answer or explicit refusal permits a retry. Keep the
+            # claim if the provider could have accepted an ambiguous request.
+            if isinstance(exc, EmptyCompletion) or _provider_rejected_before_generation(exc):
+                idempotency.release(claim)
             return _ai_error_response(exc, model_label=model)
-        # Collect the 2Z atomically. Strict, not clamped: a
-        # concurrent spend that emptied the account since the check above must
-        # not buy a free completion.
+
         try:
             with transaction.atomic():
-                ledger.debit(request.user, 1, action="ai_completion")
+                ledger.settle_reservation(reservation, amount=1)
                 if claim is not None:
                     claim.finish(status.HTTP_200_OK, {"value": value})
         except ledger.InsufficientFunds as exc:
+            ledger.release_reservation(reservation)
             idempotency.release(claim)
             return Response(
                 ledger.insufficient_funds_payload(exc, action="ai_completion"),
                 status=status.HTTP_402_PAYMENT_REQUIRED,
             )
+        except Exception:
+            # A failed receipt rolls back collection. Release the restored
+            # hold but retain the claim on ambiguous database failures.
+            ledger.release_reservation(reservation)
+            raise
         return Response(value)
 
 
@@ -2183,6 +2195,16 @@ def charge_clamped_payload(ai_model, input_tokens, output_tokens, metered,
     }
 
 
+def _reply_price(ai_model, generation, max_price, *, endpoint, user_id, quantum=None):
+    """Settle the authorized amount directly when hidden usage is unknown."""
+    if generation.settle_at_admission:
+        return max_price, {"usage_source": "estimate", "settlement_basis": "admitted_ceiling"}
+    return _clamp_to_ceiling(
+        ai_model, generation.input_tokens, generation.settlement_output_tokens,
+        max_price, endpoint=endpoint, user_id=user_id, usage=generation.usage, quantum=quantum,
+    ), {}
+
+
 def _clamp_to_ceiling(ai_model, input_tokens, output_tokens, max_price, *,
                       endpoint, user_id, usage=None, quantum=None):
     """The metered price, never above the ceiling the request was admitted at.
@@ -2271,7 +2293,7 @@ class ImageRequestPreconditionErrorSerializer(serializers.Serializer):
     detail = serializers.CharField()
 
 
-class MeteredPromptResponseSerializer(serializers.Serializer):
+class MeteredPromptResponseSerializer(ReplySettlementSerializer):
     """The reply and exactly what it cost."""
 
     response = serializers.CharField(help_text="The model's reply.")
@@ -2290,8 +2312,8 @@ class MeteredPromptResponseSerializer(serializers.Serializer):
     )
     output_tokens = serializers.IntegerField(
         help_text=(
-            "Output tokens billed for the reply, including any hidden "
-            "reasoning tokens the provider bills as output."
+            "Provider output tokens, including reported reasoning, or an "
+            "estimate of visible reply tokens when final usage is unavailable."
         ),
     )
 
@@ -2304,9 +2326,6 @@ class MeteredPromptView(views.APIView):
     # Nothing is persisted except the 2Z movement and its receipt, so a
     # client (ZUULI) can honour the user's model choice and show the real
     # per-message cost without holding a WebSocket or a Conversation row.
-    #
-    # The legacy `/api/openai/prompt` (a flat 1 2Z for a hardcoded
-    # completions model) is untouched; this is the metered replacement.
     #
     # Deliberately a comment, not a docstring: drf-spectacular publishes view
     # docstrings as operation descriptions in the public f2z.yaml.
@@ -2712,24 +2731,15 @@ class MeteredPromptView(views.APIView):
         # collection. Existing pre-L2 reservations keep their legacy recovery
         # path and are never converted into a second economic hold.
         #
-        # The charge is CLAMPED to the ceiling the requester was admitted
-        # against. The provider enforces `output_cap` in ITS tokens; the reply
-        # is priced in tiktoken's, and the two are not the same unit, so a
-        # capped reply can retokenize locally to more than the cap. Without
-        # the clamp that is either a debit above the authorized hold or a 402
-        # after the provider bill for a reply that was delivered as asked.
-        # Found by the codex adversarial review. `output_tokens` is still
-        # reported as counted; only the money is bounded. it is
-        # the provider's own count (hidden reasoning included) whenever the
-        # provider reported usage, and the tiktoken estimate only when it did
-        # not; the clamp covers both, including reasoning a provider does not
-        # count against `output_cap`.
+        # Preserve the measured or estimated token counts independently of
+        # the price. A completed reasoning answer without final usage settles
+        # at the original authorized amount, including fractional prices.
         try:
             response_text, input_tokens, output_tokens, usage = generation
-            price = _clamp_to_ceiling(
-                ai_model, input_tokens, generation.settlement_output_tokens,
-                max_price,
-                endpoint="ai_prompt", user_id=request.user.pk, usage=usage, quantum=self.pricing_quantum)
+            price, settlement = _reply_price(
+                ai_model, generation, max_price, endpoint="ai_prompt",
+                user_id=request.user.pk, quantum=self.pricing_quantum,
+            )
             data = {
                 "response": response_text,
                 "provider": ai_model.provider,
@@ -2739,9 +2749,19 @@ class MeteredPromptView(views.APIView):
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
             }
-            data.update(self.metering_details(
-                ai_model, input_tokens, generation.settlement_output_tokens, usage, max_price,
-            ))
+            if settlement:
+                data.update(settlement)
+                if self.pricing_quantum is not None:
+                    # No provider cost or cache counts can be inferred from the
+                    # authorization. Preserve the original fractional maximum.
+                    data.update(
+                        charge_status="settled", max_charge_tuzis=str(max_price),
+                        markup_multiplier=str(ai_model.markup),
+                    )
+            else:
+                data.update(self.metering_details(
+                    ai_model, input_tokens, generation.settlement_output_tokens, usage, max_price,
+                ))
             self.settle_result(
                 request, ai_model, reservation, price, claim, status.HTTP_200_OK, data,
             )
