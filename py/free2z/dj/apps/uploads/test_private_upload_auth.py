@@ -33,7 +33,10 @@ def _profile_with_documents(user):
 
 
 def _auth(client, uri):
-    return client.get(reverse(AUTH), HTTP_X_ORIGINAL_URI=uri).status_code
+    response = client.get(reverse(AUTH), HTTP_X_ORIGINAL_URI=uri)
+    if response.status_code == 401:
+        assert "X-Upload-Object-Key" not in response
+    return response.status_code
 
 
 @pytest.fixture
@@ -55,7 +58,9 @@ def test_owner_reads_each_recorded_document(client, two_profiles, name):
     client.force_login(owner)
     assert _auth(client, f"/uploadz/private/{mine.id}/{name}") == 200
     # A query string is not part of the object name.
-    assert _auth(client, f"/uploadz/private/{mine.id}/{name}?v=1") == 200
+    response = client.get(reverse(AUTH), HTTP_X_ORIGINAL_URI=f"/uploadz/private/{mine.id}/{name}?v=1")
+    assert response.status_code == 200
+    assert response["X-Upload-Object-Key"] == f"{mine.id}/{name}"
 
 
 @pytest.mark.django_db(transaction=True)

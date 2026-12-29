@@ -30,6 +30,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import OperationalError, transaction
+from django.db.models import Q
 from django.http import HttpResponse
 
 from drf_spectacular.utils import (
@@ -297,7 +298,7 @@ def _handle_base(handle: str) -> str:
     provisioning would actually attempt first.
     """
     raw = (handle or "").split("@")[0]
-    return re.sub(r"[^A-Za-z0-9_.\-]", "", raw)
+    return re.sub(r"[^A-Za-z0-9_.\-]", "", raw)[:140]
 
 
 def handle_clashes_existing_account(handle: str) -> bool:
@@ -318,12 +319,16 @@ def handle_clashes_existing_account(handle: str) -> bool:
     today's suffix behaviour too: those are route names, not anyone's
     account.
     """
-    # Same 140-char truncation username_for_identity applies, so the name
-    # checked here is the first candidate provisioning would try to claim.
-    base = _handle_base(handle)[:140]
+    # Keep the original comparison for existing accounts, and also check
+    # the first candidate provisioning would try for a new name.
+    base = _handle_base(handle)
     if not base:
         return False
-    return Creator.objects.filter(username__iexact=base).exists()
+    candidate = base.strip(".")
+    match = Q(username__iexact=base)
+    if candidate and candidate != base:
+        match |= Q(username__iexact=candidate)
+    return Creator.objects.filter(match).exists()
 
 
 def username_for_identity(provider: str, uid: str, handle: str) -> str:
@@ -333,10 +338,10 @@ def username_for_identity(provider: str, uid: str, handle: str) -> str:
     login), falling back to ``{provider}{uid}``, with a numeric suffix on
     collision (same discipline as ``zauth.username_for_address``).
     """
-    base = _handle_base(handle)
+    base = _handle_base(handle).strip(".")
     if not base:
-        base = f"apple{secrets.token_hex(8)}" if provider == "apple" else f"{provider}{uid}"
-    base = base[:140] or f"{provider}{uid}"
+        fallback = f"apple{secrets.token_hex(8)}" if provider == "apple" else f"{provider}{uid}"
+        base = Creator.normalize_username(fallback)[:140].strip(".") or provider
     username = base
     suffix = 0
     while (

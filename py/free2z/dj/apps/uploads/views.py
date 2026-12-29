@@ -2,7 +2,7 @@ import json
 import logging
 import re
 import uuid
-from urllib.parse import unquote, unquote_to_bytes, quote
+from urllib.parse import unquote_to_bytes, quote
 from django.db.models import Q
 from django.http import HttpRequest
 from django.http import HttpResponse, JsonResponse
@@ -99,15 +99,6 @@ def _original_uri(request):
     """
     uri = request.META.get('HTTP_X_ORIGINAL_URI') or ''
     return uri.split('?')[0].split('#')[0]
-
-
-def _original_path(request):
-    """
-    Percent-decoded path of the URI nginx is asking us to authorize.
-    Only for lookups of a whole stored name; anything that splits on `/`
-    must use _original_uri and decode each segment itself.
-    """
-    return unquote(_original_uri(request))
 
 
 def _get_generic_file(name):
@@ -279,10 +270,8 @@ def _members_access_ok(gfile, user):
 def _decode_path_segment(raw_segment):
     """Decode one encoded path segment without changing its shape.
 
-    Shared by the HLS and private-upload gates: a segment that is empty,
-    malformed, a dot segment, or that decodes to a separator is refused
-    rather than normalized, so the decoded path is already the path nginx
-    resolves and serves.
+    All readers reject empty segments, malformed escapes, dot segments,
+    separators and control characters before looking up a file.
     """
     if not raw_segment or "\\" in raw_segment:
         return None
@@ -295,7 +284,7 @@ def _decode_path_segment(raw_segment):
 
     try:
         segment = unquote_to_bytes(raw_segment).decode("utf-8", errors="strict")
-    except UnicodeDecodeError:
+    except UnicodeError:
         return None
 
     if (
@@ -312,6 +301,28 @@ def _decode_path_segment(raw_segment):
     # values before nginx/GCS sees them prevents any second decode from adding
     # structure.
     return segment
+
+
+def _stored_name(uri, prefix):
+    """Strip the route prefix once and preserve each storage key component."""
+    if not uri.startswith(prefix):
+        return None
+    parts = []
+    for raw in uri[len(prefix):].split('/'):
+        part = _decode_path_segment(raw)
+        if part is None:
+            return None
+        parts.append(part)
+    return '/'.join(parts)
+
+
+def _authorized_upload(name, cache_control=None):
+    """Return the exact lookup key for storage, including any derivative name."""
+    response = HttpResponse("OK")
+    response["X-Upload-Object-Key"] = quote(name, safe='/')
+    if cache_control:
+        response["X-Upload-Cache-Control"] = cache_control
+    return response
 
 
 def _parse_hls_identity(request):
@@ -406,30 +417,15 @@ def uploads_auth_public_hls(request: HttpRequest):
 
 
 def uploads_auth_public(request):
-    """
-    Make sure file is public
-    """
-    # print("uploads_auth_public")
-    uri = _original_path(request)
-    # print("uploads_auth_public", uri)
-    name = uri.replace("/uploadz/public/", "")
-    # print("uploads_auth_public", name)
-
-    # TODO: this is all a bit fragile and stringy
-    gfile = _get_generic_file(name)
+    """Authorize a public original or a derivative under its parent's policy."""
+    name = _stored_name(_original_uri(request), "/uploadz/public/")
+    gfile = _get_generic_file(name) if name is not None else None
     if not gfile:
         return HttpResponse("", status=401)
-
     if _public_access_ok(gfile):
-        response = HttpResponse("OK")
-        response["X-Upload-Cache-Control"] = (
-            "public, max-age=300, s-maxage=3600, proxy-revalidate"
-        )
-        return response
+        return _authorized_upload(name, "public, max-age=300, s-maxage=3600, proxy-revalidate")
     if _featured_image_access_ok(gfile, request.user):
-        response = HttpResponse("OK")
-        response["X-Upload-Cache-Control"] = "private, no-store"
-        return response
+        return _authorized_upload(name, "private, no-store")
     return HttpResponse("", status=401)
 
 
@@ -452,21 +448,16 @@ def _parse_private_name(uri):
     exact object nginx then requests from storage. The profile id must also
     be the canonical UUID text the storage key was built from.
     """
-    if not uri.startswith(_PRIVATE_PREFIX):
+    stored_name = _stored_name(uri, _PRIVATE_PREFIX)
+    if stored_name is None or stored_name.count('/') != 1:
         return None
-    segments = uri[len(_PRIVATE_PREFIX):].split("/")
-    if len(segments) != 2:
-        return None
-    profile_id = _decode_path_segment(segments[0])
-    name = _decode_path_segment(segments[1])
-    if not profile_id or not name:
-        return None
+    profile_id, _ = stored_name.split('/')
     try:
         if str(uuid.UUID(profile_id)) != profile_id:
             return None
     except ValueError:
         return None
-    return profile_id, f"{profile_id}/{name}"
+    return profile_id, stored_name
 
 
 def _kyc_document_exists(profile_id, stored_name, user):
@@ -508,7 +499,7 @@ def uploads_auth_private(request):
     profile_id, stored_name = parsed
     if not _kyc_document_exists(profile_id, stored_name, request.user):
         return HttpResponse("", status=401)
-    return HttpResponse("OK")
+    return _authorized_upload(stored_name)
 
 
 def uploads_auth(request):
@@ -525,13 +516,8 @@ def uploads_auth(request):
     without issuing this subrequest at all, so taking bytes down still needs
     a CDN invalidation on top of a 401 here.
     """
-    uri = _original_path(request)
-
-    # TODO: can get rid of thumbnails path later
-    name = uri.replace("/uploadz/thumbnails/", "")
-    name = name.replace("/uploadz/", "")
-
-    gfile = _get_generic_file(name)
+    name = _stored_name(_original_uri(request), "/uploadz/")
+    gfile = _get_generic_file(name) if name is not None else None
     if not gfile:
         # Every denial below deliberately sets NO cache header: nginx's
         # `auth_request_set` only defines its variable from the headers an
@@ -540,7 +526,6 @@ def uploads_auth(request):
         return HttpResponse("", status=401)
 
     if _public_access_ok(gfile):
-        response = HttpResponse("OK")
         # Anonymous-public content keeps today's 24h TTL, as `private`
         #. This is the LEGACY alias -- `/uploadz/<name>`, the URL a
         # row keeps after an access-level change -- so the same path serves
@@ -566,8 +551,7 @@ def uploads_auth(request):
         # it for the full 86400s. The canonical public URL for genuinely
         # public media is `/uploadz/public/...`, which keeps its own
         # `public, max-age=300, s-maxage=3600` policy and is unaffected.
-        response["X-Upload-Cache-Control"] = "private, max-age=86400"
-        return response
+        return _authorized_upload(name, "private, max-age=86400")
 
     # If it's not public then the requestor must be authenticated
     if not request.user.is_authenticated:
@@ -582,9 +566,7 @@ def uploads_auth(request):
         or _featured_image_access_ok(gfile, request.user)
         or _members_access_ok(gfile, request.user)
     ):
-        response = HttpResponse("OK")
-        response["X-Upload-Cache-Control"] = "private, no-store"
-        return response
+        return _authorized_upload(name, "private, no-store")
 
     return HttpResponse("", status=401)
 

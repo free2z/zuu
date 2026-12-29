@@ -946,3 +946,53 @@ def test_private_kyc_auth_splits_the_uid_before_decoding(
             f"/uploadz/private/{mine.id}%2F..%2F{theirs.id}/id_front.png"
         ),
     ).status_code == 401
+
+
+@pytest.mark.parametrize("view,prefix", [
+    ("uploads_auth", "/uploadz/"),
+    ("uploads_auth_public", "/uploadz/public/"),
+])
+@pytest.mark.parametrize("part", ["", ".", "..", "%2e", "%2E%2e", "%2F", "%5C", "%", "%00", "%FF"])
+def test_reader_requires_valid_key_components(client, view, prefix, part):
+    # No database fixture. Invalid components must be rejected before lookup.
+    response = client.get(reverse(view), HTTP_X_ORIGINAL_URI=f"{prefix}album/{part}/photo.png")
+    assert response.status_code == 401
+    assert "X-Upload-Object-Key" not in response
+    assert "X-Upload-Cache-Control" not in response
+
+
+@pytest.mark.parametrize("view", ["uploads_auth", "uploads_auth_public"])
+def test_reader_requires_its_route_prefix(client, view):
+    response = client.get(reverse(view), HTTP_X_ORIGINAL_URI="/album/photo.png")
+    assert response.status_code == 401
+    assert "X-Upload-Object-Key" not in response
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("view,prefix", [
+    ("uploads_auth", "/uploadz/"),
+    ("uploads_auth_public", "/uploadz/public/"),
+])
+@pytest.mark.parametrize("name", [
+    "artist./album #2/image?.png",
+    "thumbnails/artist/preview.webp",
+    "library/uploadz/public/100% complete.png",
+    "artist/café+day%20one.png",
+])
+def test_authorization_returns_the_exact_stored_key(client, creator_factory, view, prefix, name):
+    owner = creator_factory()
+    GenericFile.objects.create(owner=owner, file=name, mime_type="image/png", access="public")
+    key = quote(name, safe="/")
+    uri = prefix + key.replace("%C3%A9", "%c3%a9") + "?scale=2"
+    response = client.get(reverse(view), HTTP_X_ORIGINAL_URI=uri)
+    assert response.status_code == 200
+    assert response["X-Upload-Object-Key"] == key
+
+
+@pytest.mark.django_db
+def test_legacy_thumbnail_keys_require_their_own_record(client, creator_factory):
+    owner = creator_factory()
+    GenericFile.objects.create(owner=owner, file="album/preview.webp", mime_type="image/webp", access="public")
+    response = client.get(reverse("uploads_auth"), HTTP_X_ORIGINAL_URI="/uploadz/thumbnails/album/preview.webp")
+    assert response.status_code == 401
+    assert "X-Upload-Object-Key" not in response
