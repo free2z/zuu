@@ -37,7 +37,8 @@ or the end of unrenewed access schedules removal of that exact participant.
 The minute sweep runs producer recovery first. Paid renewals and removals take
 at most 50 work items and start work for at most five seconds or a fifth of the
 room probe budget, whichever is less. Room probes use the rest of the same
-budget. A short database lease advances each attempted item before external
+budget. Run the sweep in autocommit mode. An enclosing transaction defers
+paid maintenance because each lease and claim must commit before external
 work. Request timeouts shrink with the remaining budget. Provider delays,
 backlogs and in-flight calls can delay disconnection. They cannot increase the
 authorized charge. Removal retries back off to 15 minutes and stop after

@@ -8,7 +8,7 @@ from threading import Barrier
 
 import pytest
 import requests
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 from dj.apps.dyte import ppv_access
@@ -162,6 +162,7 @@ def due_access(factory, *, balance=110, minutes=26, joined=True):
     return host, viewer, cm, admission, access
 
 
+@pytest.mark.django_db(transaction=True)
 def test_authoritative_join_renews_once_and_only_bills_actual_time(
         creator_factory, api_client, keypair, mocker):
     host, viewer, cm, admission, access = due_access(creator_factory, joined=False)
@@ -193,6 +194,7 @@ def test_authoritative_join_renews_once_and_only_bills_actual_time(
 
 
 @pytest.mark.parametrize('condition', ['unfunded', 'missing_join', 'ended'])
+@pytest.mark.django_db(transaction=True)
 def test_refused_renewal_keeps_paid_time_then_retries_exact_retirement(
         creator_factory, mocker, condition):
     _, _, cm, admission, access = due_access(creator_factory,
@@ -285,6 +287,31 @@ def test_broadcast_shortfall_recorded_once(creator_factory, api_client, keypair)
     assert host.tuzis == 0
 
 
+@pytest.mark.django_db(transaction=True)
+def test_maintenance_requires_a_committed_claim_before_retirement(creator_factory, mocker):
+    _, _, cm, _, access = due_access(creator_factory, minutes=36)
+    due = access.next_attempt_at
+
+    def retire_after_commit(*args):
+        assert connection.get_autocommit()
+        access.refresh_from_db()
+        assert access.attempts == 1
+        return True
+
+    retire = mocker.patch.object(ppv_access._RetirementClient, 'retire_participant',
+        side_effect=retire_after_commit)
+    with transaction.atomic():
+        sweep()
+        access.refresh_from_db()
+        assert access.next_attempt_at == due
+        retire.assert_not_called()
+    sweep()
+    retire.assert_called_once_with(cm.meeting_id, access.binding.participant_id)
+    access.refresh_from_db()
+    assert access.retired_at is not None
+
+
+@pytest.mark.django_db(transaction=True)
 def test_due_item_error_cannot_starve_next_or_retry_forever(creator_factory, mocker):
     _, _, _, _, first = due_access(creator_factory, minutes=36)
     _, _, _, _, last = due_access(creator_factory, minutes=35)
@@ -307,6 +334,7 @@ def test_due_item_error_cannot_starve_next_or_retry_forever(creator_factory, moc
     retire.assert_called_once()
 
 
+@pytest.mark.django_db(transaction=True)
 def test_tick_and_request_deadlines_prevent_extra_provider_calls(mocker):
     due = mocker.patch.object(ppv_access, '_lease')
     request = mocker.patch.object(ppv_access.DyteClient, 'request')
