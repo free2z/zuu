@@ -1056,7 +1056,7 @@ function JoinPanel({
             )}
 
             <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-              <DialogContent className="max-w-sm">
+              <DialogContent className="max-h-[90dvh] max-w-sm overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Confirm your seat</DialogTitle>
                   <DialogDescription>
