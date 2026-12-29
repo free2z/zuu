@@ -61,6 +61,27 @@
       // executes and cannot recover the document. The session marker is shared
       // with the hydrated recovery hook and permits one reload per URL in 30s.
       (() => {
+        // Read recovery links before preloads, asset recovery or hydration.
+        // Older emails use the query. Do not persist either form in storage.
+        if (/^\/reset-password\/?$/.test(window.location.pathname)) {
+          const url = new URL(window.location.href);
+          const fragment = new URLSearchParams(url.hash.slice(1));
+          const token = fragment.get("token") ?? url.searchParams.get("token");
+          if (token !== null) {
+            url.hash = "";
+            url.searchParams.delete("token");
+            try {
+              window.history.replaceState(window.history.state, "", url);
+              window.__f2zTakeResetToken = () => {
+                delete window.__f2zTakeResetToken;
+                return token;
+              };
+            } catch {
+              window.location.replace(url.href);
+            }
+          }
+          return;
+        }
         // OAuth proof fragments must never enter the asset-recovery marker.
         // A failed callback load requires a new authorization, not a reload.
         if (window.location.pathname === "/oauth/reauth-callback") return;

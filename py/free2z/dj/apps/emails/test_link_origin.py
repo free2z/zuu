@@ -32,7 +32,7 @@ from rest_framework.test import APIClient
 
 from dj.apps.emails.checks import check_email_link_origin
 from dj.apps.emails.link_origin import get_email_link_origin
-from dj.apps.emails.models import Email
+from dj.apps.emails.models import Email, PasswordResetToken
 
 #A host an attacker can really obtain: production ALLOWED_HOSTS wildcards
 #``.googleusercontent.com``, so Django accepts this and ``get_host()``
@@ -91,7 +91,15 @@ def _assert_no_hostile_origin(message):
     )
 
 
-# --- password reset: the account-takeover path -------------------------------
+@pytest.mark.parametrize("age,expired", [
+    (timedelta(minutes=30) - timedelta(microseconds=1), False),
+    (timedelta(minutes=30), True),
+    (timedelta(hours=1), True),
+])
+def test_reset_link_duration(monkeypatch, age, expired):
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    assert PasswordResetToken(created_at=now - age).is_expired is expired
 
 
 @pytest.mark.django_db
@@ -110,7 +118,11 @@ def test_reset_link_ignores_a_hostile_host_header(confirmed_email):
     assert len(mail.outbox) == 1
     message = mail.outbox[0]
     _assert_no_hostile_origin(message)
-    assert f"{CANONICAL}/reset-password?token=" in _all_link_text(message)
+    token = confirmed_email.passwordresettoken_set.get().token
+    for body in (message.body, message.alternatives[0][0]):
+        assert f"{CANONICAL}/reset-password#token={token}" in body
+        assert "/reset-password?" not in body
+        assert "30 minutes" in body
 
 
 # --- address confirmation ----------------------------------------------------

@@ -17,6 +17,30 @@ import { expect, test, type Page } from "@playwright/test";
 const OLD_EXPIRED =
   "We couldn't reset your password. The link may have expired — request a new one.";
 
+for (const kind of ["fragment", "legacy query"]) {
+  test(`the reset page consumes a ${kind} once and keeps the locale`, async ({
+    page,
+  }) => {
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1:|localhost:)/, (route) =>
+      route.abort(),
+    );
+    const suffix = kind === "fragment" ? "#token=fixture" : "&token=fixture";
+    await page.goto(`/reset-password?lang=en${suffix}`);
+    await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
+    await expect(page).toHaveURL(/\/reset-password\?lang=en$/);
+    await expect(page.locator('meta[name="referrer"]')).toHaveAttribute(
+      "content",
+      "no-referrer",
+    );
+    expect(await page.evaluate(() => "__f2zTakeResetToken" in window)).toBe(
+      false,
+    );
+    await page.reload();
+    await expect(page.getByRole("link", { name: "Go to login" })).toBeVisible();
+    await expect(page.locator("#new-password")).toHaveCount(0);
+  });
+}
+
 interface Refusal {
   status: number;
   body: unknown;
@@ -35,7 +59,7 @@ async function submitAgainst(page: Page, refusal: Refusal, query = "") {
     });
   });
   await page.goto(`/reset-password?token=reset-fixture-token${query}`);
-  // The form is server-rendered; a click before hydration reaches no handler.
+  // The form appears after the one-time browser handoff.
   await expect(page.locator('form[data-hydrated="true"]')).toBeAttached({
     timeout: 20_000,
   });
@@ -141,7 +165,7 @@ test("successful password reset survives authentication and navigation until ack
       },
     });
   });
-  await page.goto("/reset-password?token=reset-fixture-token");
+  await page.goto("/reset-password#token=reset-fixture-token");
   await expect(page.locator('form[data-hydrated="true"]')).toBeAttached({
     timeout: 20_000,
   });
