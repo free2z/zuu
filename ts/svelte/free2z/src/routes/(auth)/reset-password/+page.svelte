@@ -1,8 +1,7 @@
 <script lang="ts">
   import { isDeletionPending, keepPageHref } from "$lib/account-keep";
-  import { onMount } from "svelte";
-  import { page } from "$lib/kit-stores";
-  import { goto } from "$app/navigation";
+  import { afterNavigate, goto, replaceState } from "$app/navigation";
+  import { page } from "$app/state";
   import { toast } from "$lib/toast.js";
   import { apiFetch } from "$lib/api/config";
   import { authStore } from "$lib/stores/auth";
@@ -19,7 +18,7 @@
     CardTitle,
   } from "$lib/components/ui/card";
 
-  let token = $derived($page.url.searchParams.get("token") ?? "");
+  let token = $state("");
 
   let password = $state("");
   let confirmPassword = $state("");
@@ -30,11 +29,20 @@
 
   const MIN_LENGTH = 8;
 
-  // The form is server-rendered, so "visible" is not "interactive": a submit
-  // before hydration reaches no handler. Exposed as `data-hydrated` so a
-  // browser test can wait for the real state instead of a sleep.
+  // Initial document loads hand the value over once. An in-app navigation
+  // skips app.html, so remove the value using the router in that case.
   let hydrated = $state(false);
-  onMount(() => {
+  afterNavigate(() => {
+    const url = new URL(window.location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const incoming = fragment.get("token") ?? url.searchParams.get("token");
+    const initial = window.__f2zTakeResetToken?.();
+    if (incoming !== null) {
+      url.hash = "";
+      url.searchParams.delete("token");
+      replaceState(url, page.state);
+    }
+    token = incoming ?? initial ?? "";
     hydrated = true;
   });
 
@@ -142,6 +150,7 @@
 <svelte:head>
   <title>{$t("auth.passwordReset.metaTitle", "Reset password · Free2Z")}</title>
   <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
 </svelte:head>
 
 <main class="flex flex-1 items-center justify-center bg-background px-4 py-12">
@@ -154,7 +163,7 @@
             "auth.passwordReset.chooseNew",
             "Choose a new password for your account.",
           )}
-        {:else}
+        {:else if hydrated}
           {$t(
             "auth.passwordReset.invalidLink",
             "This reset link is invalid or incomplete.",
@@ -163,7 +172,9 @@
       </CardDescription>
     </CardHeader>
     <CardContent>
-      {#if !token}
+      {#if !hydrated}
+        <div aria-busy="true"></div>
+      {:else if !token}
         <p class="text-sm text-muted-foreground">
           {$t(
             "auth.passwordReset.invalidLinkBody",
