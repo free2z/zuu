@@ -1,5 +1,5 @@
 import axios from "axios";
-import Cookies from "js-cookie";
+import { csrfToken } from "../../src/csrf";
 import { createHostSeat } from "../../src/hostSeat";
 import {
   registerHostSeat,
@@ -16,7 +16,7 @@ import {
 // The classic application's cookie/CSRF setup is retained for the real HTTP calls.
 axios.defaults.withCredentials = true;
 axios.interceptors.request.use((config) => {
-  const csrf = Cookies.get("csrftoken");
+  const csrf = csrfToken();
   if (csrf && config.headers) config.headers["X-CSRFToken"] = csrf;
   return config;
 });

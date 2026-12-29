@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
+import * as csrfCookie from "../src/lib/csrf-cookie.js";
 import {
   beginAccountBalanceRead,
   recordQuotedBalanceRead,
@@ -168,6 +169,7 @@ test("raw API responses keep actual dispatch order across CSRF preparation and d
     module.exports,
     (name) => {
       if (name === "$app/env") return { browser: true };
+      if (name === "$lib/csrf-cookie.js") return csrfCookie;
       if (name === "$lib/stores/auth")
         return { authStore: { captureRequestOwnership: () => () => true } };
       if (name === "$lib/account-balance")
@@ -190,7 +192,8 @@ test("raw API responses keep actual dispatch order across CSRF preparation and d
     dispatched = resolve;
   });
   globalThis.document = {
-    cookie: "csrftoken=abcdefghijklmnopqrstuvwxyzABCDEF",
+    location: new URL("https://free2z.test"),
+    cookie: "__Host-csrftoken=abcdefghijklmnopqrstuvwxyzABCDEF",
   };
   globalThis.fetch = (_url, init) => {
     assert.equal(

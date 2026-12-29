@@ -1371,10 +1371,7 @@ function createAuthStore() {
     },
 
     /**
-     * Exposes ensureCSRFToken for other UI modules to obtain a CSRF token.
-     * you can make a GET request to /api/auth/user/ to allow the backend to set the csrftoken cookie if needed.
-     * @returns {Promise<string | null>} The CSRF token string if available, or null if not in browser environment or after failed attempts.
-     * @throws {never} Does not throw errors; network failures are handled internally.
+     * Prepare this host's CSRF cookie before a browser write.
      */
     ensureCSRFToken,
 

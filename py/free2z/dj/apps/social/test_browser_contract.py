@@ -29,6 +29,10 @@ def test_deployment_uses_only_the_selected_public_site(monkeypatch, prefix):
     config = runpy.run_module("dj.free2z.prod_settings")
     assert config["CORS_ORIGIN_WHITELIST"] == aliases
     assert config["CSRF_TRUSTED_ORIGINS"] == aliases
+    assert config["CSRF_COOKIE_NAME"] == "__Host-csrftoken"
+    assert config["CSRF_COOKIE_DOMAIN"] is None
+    assert config["CSRF_COOKIE_PATH"] == "/"
+    assert config["CSRF_COOKIE_SECURE"] is True
     assert config["SOCIAL_REDIRECT_URI_ALLOWLIST"] == [aliases[0] + "/oauth/reauth-callback"]
 
 

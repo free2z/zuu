@@ -81,6 +81,10 @@ if not os.environ.get("LOCALDEV"):
     # cookie the browser has already sent over plaintext HTTP.
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    # The host prefix requires Secure, Path=/ and no Domain attribute.
+    CSRF_COOKIE_NAME = "__Host-csrftoken"
+    CSRF_COOKIE_DOMAIN = None
+    CSRF_COOKIE_PATH = "/"
     # A deployed pod signs OIDC tokens with the owner-provisioned keys or
     # not at all: a generated key would mint tokens no other pod and
     # no resource server can verify, silently. dj.apps.oidc.checks turns the

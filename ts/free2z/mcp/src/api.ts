@@ -2,7 +2,7 @@ import { openAsBlob } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { getOperation, validate, type Schema } from "./catalog.js";
-import { redact, type Config } from "./config.js";
+import { csrfCookieName, redact, type Config } from "./config.js";
 export type FileInput = {
   path: string;
   filename?: string;
@@ -197,7 +197,7 @@ export async function execute(
   if (config.session) {
     headers.set(
       "Cookie",
-      `sessionid=${config.session.sessionid}; csrftoken=${config.session.csrftoken}`,
+      `sessionid=${config.session.sessionid}; ${csrfCookieName(url.hostname)}=${config.session.csrftoken}`,
     );
     headers.set("X-CSRFToken", config.session.csrftoken);
     headers.set("Origin", config.baseUrl);
