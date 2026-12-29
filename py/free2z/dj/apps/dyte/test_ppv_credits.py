@@ -193,7 +193,7 @@ def test_historical_cash_join_key_cannot_mint_credit_participant(
     api_client.force_authenticate(user=viewer)
     response = api_client.post(f'/api/dyte/{host.username}/ppv', {
         'role':'viewer', 'expected_actor_id':viewer.pk,
-        'admission_idempotency_key':str(key)}, format='json')
+        'admission_idempotency_key':str(key), 'price_per_minute':'4.00' if changed_offer else '3.00'}, format='json')
     assert response.status_code == 409
     assert response.data['code'] == ('livestream_admission_identity_conflict'
         if changed_offer else 'livestream_provider_outcome_unknown')

@@ -42,7 +42,8 @@ def offer(factory, balance=110):
 
 def join(client, host, viewer, **changes):
     client.force_authenticate(user=viewer)
-    data = dict(role='viewer', expected_actor_id=viewer.pk, admission_idempotency_key=str(uuid.uuid4()))
+    data = dict(role='viewer', expected_actor_id=viewer.pk, price_per_minute='1.23',
+        admission_idempotency_key=str(uuid.uuid4()))
     data.update(changes)
     return client.post(f'/api/dyte/{host.username}/ppv', data, format='json')
 
@@ -81,6 +82,11 @@ def test_missing_key_or_changed_quote_never_reserves(api_client, creator_factory
         'role': 'viewer', 'expected_actor_id': viewer.pk}, format='json')
     assert response.status_code == 400
     assert response.data['code'] == 'admission_idempotency_key_required'
+    no_quote = api_client.post(f'/api/dyte/{host.username}/ppv', {
+        'role': 'viewer', 'expected_actor_id': viewer.pk,
+        'admission_idempotency_key': str(uuid.uuid4())}, format='json')
+    assert no_quote.status_code == 409
+    assert no_quote.data['code'] == 'livestream_price_confirmation_required'
     assert join(api_client, host, viewer, price_per_minute='1.22').status_code == 409
     assert not PpvCreditAdmission.objects.exists()
     provider.add_participant.assert_not_called()
@@ -353,3 +359,48 @@ def test_live_sweep_shares_its_probe_budget_after_producer_recovery(mocker, sett
     sweep_live_meetings(timestamp=0)
     assert order == ['producer', 'paid']
     assert count.call_count == 4
+
+
+@pytest.mark.parametrize('version', [0, 1])
+def test_platform_net_creator_debt_and_fixed_hold_allocation(creator_factory, version):
+    from dj.apps.economy.tests.test_foundation import activate_for_test
+    from dj.apps.ledger.rollup import consume_split_batch
+    from dj.apps.ledger.tests.test_spend_and_credit import in_debt
+
+    def net(account):
+        return sql('''SELECT coalesce(sum(
+            CASE WHEN credit_account_id=ledger.sys(%s) THEN amount ELSE -amount END
+        ),0) FROM ledger_transfer WHERE ledger.sys(%s) IN (debit_account_id,credit_account_id)''',
+            [account, account])[0][0]
+
+    host, viewer = creator_factory(tuzis=0), creator_factory(tuzis=100)
+    if version:
+        activate_for_test()
+    in_debt(host, 1500)
+    cm = live_ppv_meeting(host, Decimal('1.23'))
+    admission = new_admission(host, viewer, cm)
+    binding = bind_credit_participant(admission, str(uuid.uuid4()))
+    elapsed_admission(admission, timezone.now()-timedelta(minutes=5))
+    revenue = net('sys:platform_revenue')
+    clearing = net('sys:ai_clearing')
+    delivery, _ = settle(admission, binding)
+    assert delivery.creator_credited_m2z == delivery.creator_debt_repaid_m2z == 1500
+    assert delivery.platform_collected_m2z == 1000
+    assert sql('''SELECT usage->>'ppv_delivery', model_id, provider_m2z, developer_m2z,
+            platform_m2z, cost_nusd FROM ledger_ai_usage WHERE hold_id=%s''',
+        [admission.hold_id]) == [(delivery.provider_key, None, 0, 0, 4000, 0)]
+    assert not sql('SELECT 1 FROM ledger_gateway_attempt WHERE hold_id=%s', [admission.hold_id])
+    if version == 1:
+        assert not sql('SELECT 1 FROM ledger_ai_split_queue')
+        assert consume_split_batch() == 0
+    else:
+        assert net('sys:ai_clearing') - clearing == 4000
+        assert consume_split_batch() == 1
+    assert net('sys:ai_clearing') == clearing
+    assert net('sys:platform_revenue') - revenue == 1000
+    from dj.apps.economy.activity import page
+    debits = [item for item in page(actor_id=viewer.pk)['results'] if item['direction']=='out']
+    assert [(item['action'], item['amount_m2z']) for item in debits] == [('livestream', '4000')]
+    viewer.refresh_from_db()
+    host.refresh_from_db()
+    assert viewer.tuzis == 96 and host.tuzis == Decimal('1.5')

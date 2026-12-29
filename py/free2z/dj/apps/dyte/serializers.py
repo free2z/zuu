@@ -220,7 +220,7 @@ class MeetingJoinRequestSchemaSerializer(MeetingJoinRequestSerializer):
         max_digits=6, decimal_places=2, required=False,
         help_text=(
             "PPV rate per minute. Hosts set it when starting a session. "
-            "Viewers may send the approved rate to refuse a changed offer."
+            "Paid viewers must send the approved rate after confirming the reservation and renewal terms."
         ),
     )
 

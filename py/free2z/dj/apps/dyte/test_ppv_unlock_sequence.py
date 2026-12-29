@@ -83,7 +83,8 @@ def _join(viewer, star):
     """Exactly what the prompt's onSuccess -> joinStream() sent."""
     return _client(viewer).post(
         f"/api/dyte/{star.username}/{PAY_PER_VIEW}",
-        {"role": "viewer", "expected_actor_id": viewer.pk, "admission_idempotency_key": str(uuid.uuid4())},
+        {"role": "viewer", "expected_actor_id": viewer.pk, "price_per_minute": str(PRICE),
+         "admission_idempotency_key": str(uuid.uuid4())},
         format="json",
     )
 

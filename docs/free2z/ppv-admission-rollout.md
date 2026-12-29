@@ -3,9 +3,9 @@
 A viewer confirms the price and initial reservation before joining. Send
 `expected_actor_id`, a stable `admission_idempotency_key` UUID, and the
 approved `price_per_minute`. A new offer needs fresh confirmation. A missing
-key or actor requires a client update. An older client that already supplies
-the actor and key can omit the rate. The server checks the current rate when
-the client sends it.
+key, actor or rate requires a client update. An older client that supplies
+only the actor and key receives HTTP 409 before any hold or provider call.
+The server checks the approved rate against the live offer.
 
 The web clients obtain the provider session ID from live status to keep their
 retry keys separate across sessions. Never mint a replacement key after a

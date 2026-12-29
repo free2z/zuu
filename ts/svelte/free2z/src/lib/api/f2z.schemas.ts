@@ -3756,7 +3756,7 @@ export interface MeetingJoinRequestSchema {
   /** @maxLength 255 */
   title?: string;
   /**
-     * PPV rate per minute. Hosts set it when starting a session. Viewers may send the approved rate to refuse a changed offer.
+     * PPV rate per minute. Hosts set it when starting a session. Paid viewers must send the approved rate after confirming the reservation and renewal terms.
      * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
      */
   price_per_minute?: string;

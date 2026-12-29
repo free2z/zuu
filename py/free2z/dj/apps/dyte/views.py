@@ -2855,9 +2855,6 @@ class DyteMeeting(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                     data="This PPV stream has an invalid price",
                 )
-            if body.validated_data.get('price_per_minute', price_per_minute) != price_per_minute:
-                return Response({'code': 'livestream_price_changed',
-                    'error': 'Review the current stream price before joining.'}, status=409)
             if request.user.tuzis < total_price and not body.validated_data.get('admission_idempotency_key'):
                 return Response(
                     status=status.HTTP_402_PAYMENT_REQUIRED,
@@ -2880,6 +2877,13 @@ class DyteMeeting(APIView):
                     'code': 'admission_idempotency_key_required',
                     'error': 'Update the app to retry this paid join safely.',
                 }, status=400)
+            approved_price = body.validated_data.get('price_per_minute')
+            if approved_price is None:
+                return Response({'code': 'livestream_price_confirmation_required',
+                    'error': 'Update the app and confirm the price and renewal terms before joining.'}, status=409)
+            if approved_price != price_per_minute:
+                return Response({'code': 'livestream_price_changed',
+                    'error': 'Review the current stream price before joining.'}, status=409)
             try:
                 credit_admission = prepare_credit_admission(host_id=cm.creator_id,
                     viewer_id=request.user.pk, meeting_id=cm.meeting_id,

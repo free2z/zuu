@@ -46,7 +46,7 @@ def test_viewer_admission_keeps_its_billing_identity_despite_host_shaped_usernam
     api_client.force_authenticate(user=viewer)
     joined = api_client.post(f'/api/dyte/{host.username}/{meeting_type}', {
         'role': 'viewer', 'expected_actor_id': viewer.pk,
-        'admission_idempotency_key': str(uuid.uuid4())}, format='json')
+        'admission_idempotency_key': str(uuid.uuid4()), 'price_per_minute': '3.00'}, format='json')
     assert joined.status_code == 200, joined.data
     payload = http.call_args.kwargs['payload']
     assert payload['preset_name'] == 'webinar-participant'
