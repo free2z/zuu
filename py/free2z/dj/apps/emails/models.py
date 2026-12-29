@@ -156,6 +156,8 @@ class OptOutEmail(models.Model):
 
 
 class PasswordResetToken(models.Model):
+    LIFETIME_MINUTES = 30
+
     email = models.ForeignKey(Email, on_delete=models.CASCADE)
     token = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -163,5 +165,6 @@ class PasswordResetToken(models.Model):
 
     @property
     def is_expired(self):
-        expiration_duration = 1
-        return self.created_at < timezone.now() - timezone.timedelta(days=expiration_duration)
+        return timezone.now() >= self.created_at + timezone.timedelta(
+            minutes=self.LIFETIME_MINUTES
+        )
