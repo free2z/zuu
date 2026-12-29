@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from django.core.exceptions import ImproperlyConfigured
 
 from . import db_pooler
+from .browser_origins import deployed_callbacks, public_origins
 from .channel_layer_config import (
     CHANNEL_REDIS_HOST,
     CHANNEL_REDIS_PORT,
@@ -143,27 +144,13 @@ if os.environ.get("LOCALDEV"):
         'https://test.free2z.com',
     ]
 else:
-    # Browser form actions handled by SvelteKit forward the browser's exact
-    # public origin through the authenticated server-to-server bridge. The
-    # bridge has its own exact allowlist and the nginx sidecar deliberately
-    # routes to Django as secure localhost, so Django must trust the same
-    # finite set of deployed origins. Do not replace these with '*' or a
-    # subdomain wildcard: a compromised unrelated subdomain must not become a
-    # trusted CSRF origin.
-    CSRF_TRUSTED_ORIGINS = [
-        'https://free2z.cash',
-        'https://free2z.com',
-        'https://free2give.xyz',
-        'https://stage.free2z.cash',
-        'https://stage.free2z.com',
-        'https://stage.free2give.xyz',
-        'https://test.free2z.cash',
-        'https://test.free2z.com',
-        'https://test.free2give.xyz',
-        'https://new.free2z.cash',
-        'https://new.free2z.com',
-        'https://new.free2give.xyz',
-    ]
+    # Browser requests and forwarded form actions use this site's public
+    # aliases. Only separately registered URLs are valid OAuth callbacks.
+    CORS_ORIGIN_WHITELIST = public_origins(CANONICAL_ORIGIN)
+    CSRF_TRUSTED_ORIGINS = CORS_ORIGIN_WHITELIST.copy()
+    SOCIAL_REDIRECT_URI_ALLOWLIST = deployed_callbacks(
+        CANONICAL_ORIGIN, CONFIGURED_SOCIAL_CALLBACKS,  # noqa: F405
+    )
 
 if not os.environ.get("LOCALDEV"):
     ZCASH_CHALLENGE_ALLOW_LOCAL_CACHE = False
