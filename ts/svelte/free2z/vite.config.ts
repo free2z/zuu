@@ -136,6 +136,8 @@ export default defineConfig({
       csp: {
         mode: "nonce",
         directives: {
+          "base-uri": ["none"],
+          "form-action": ["self"],
           "script-src": SCRIPT_SRC,
           "script-src-attr": ["none"],
           "worker-src": ["self", "blob:"],

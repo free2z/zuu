@@ -34,9 +34,19 @@ test("SvelteKit enforces per-response nonces and explicit script and frame sourc
   assert.equal(csp.mode, "nonce");
   const directives = csp.directives;
   const scripts = directives["script-src"];
+  assert.deepEqual(directives["base-uri"], ["none"]);
+  assert.deepEqual(directives["form-action"], ["self"]);
   assert.ok(scripts.includes("self"));
+  assert.ok(scripts.includes("strict-dynamic"));
   assert.ok(scripts.includes("wasm-unsafe-eval"));
-  for (const banned of ["unsafe-inline", "unsafe-eval", "*", "blob:"]) {
+  for (const banned of [
+    "unsafe-inline",
+    "unsafe-eval",
+    "*",
+    "blob:",
+    "https://plausible.io",
+    "https://cdn.jsdelivr.net",
+  ]) {
     assert.ok(!scripts.includes(banned));
   }
   assert.deepEqual(directives["script-src-attr"], ["none"]);

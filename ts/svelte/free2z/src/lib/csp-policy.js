@@ -7,15 +7,17 @@
  */
 export const CSP_REPORT_PATH = "/csp-report";
 
-/** @type {("self" | "wasm-unsafe-eval" | `https://${string}.${string}`)[]} */
+/** @type {("self" | "strict-dynamic" | "wasm-unsafe-eval" | `https://${string}.${string}`)[]} */
 export const SCRIPT_SRC = [
+  // Modern browsers trust the nonced bootstrap and its imports. Keep the
+  // direct script origins for browsers without strict-dynamic support.
   "self",
+  "strict-dynamic",
   "wasm-unsafe-eval",
   "https://www.google.com",
   "https://www.gstatic.com",
   "https://www.recaptcha.net",
   "https://js.stripe.com",
-  "https://plausible.io",
 ];
 
 // These are the player origins that may serve an actual iframe. The broader
