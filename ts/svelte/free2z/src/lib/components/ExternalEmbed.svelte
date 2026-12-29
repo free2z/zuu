@@ -79,7 +79,6 @@
   // the direct link instead of leaving the reader a 600px hole.
   let tweetUnavailable = false;
 
-  const TWEET_FRAME_ORIGIN = "https://platform.twitter.com";
   const MIN_TWEET_FRAME_HEIGHT = 150;
   const MAX_TWEET_FRAME_HEIGHT = 2400;
 
@@ -90,17 +89,15 @@
 
   /**
    * X's iframe reports its content height over JSON-RPC. Accept resize events
-   * only from this exact frame and origin, and clamp provider-controlled
+   * only from this exact frame. Its sandbox gives it an opaque origin
+   * serialized as "null". Clamp provider-controlled
    * dimensions so the embed cannot take over the page. The shell scrolls when
    * the frame exceeds its visible area, keeping the rest of a tall tweet
    * reachable.
    */
   function resizeTweetFrame(node: HTMLIFrameElement) {
     function handleMessage(event: MessageEvent<unknown>) {
-      if (
-        event.origin !== TWEET_FRAME_ORIGIN ||
-        event.source !== node.contentWindow
-      ) {
+      if (event.origin !== "null" || event.source !== node.contentWindow) {
         return;
       }
 
@@ -366,6 +363,7 @@
         payload.html,
         window.location.origin,
       );
+      iframelyError = !iframelyContainer.querySelector("iframe");
     } catch (error) {
       if (iframelyLoadKey !== requestedUrl) return;
       console.error("[ExternalEmbed] Iframely render failed:", error);
@@ -544,7 +542,7 @@
               title={title || "Tweet"}
               class="tweet-embed-frame"
               use:resizeTweetFrame
-              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
               loading="lazy"
               referrerpolicy="no-referrer"
             ></iframe>
@@ -570,12 +568,7 @@
           {#if iframelyLoading}
             <div class="embed-status">Loading embedded content…</div>
           {:else if iframelyError}
-            <div class="embed-status">
-              This provider could not be embedded.
-              <a href={safeUrl} target="_blank" rel="noopener noreferrer">
-                Open it directly
-              </a>
-            </div>
+            <div class="embed-status">This provider could not be embedded.</div>
           {:else}
             <div
               bind:this={iframelyContainer}
@@ -591,12 +584,23 @@
             src={embedUrl}
             {title}
             class="absolute inset-0 h-full w-full rounded-md border-0"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"
             loading="lazy"
-            referrerpolicy="no-referrer-when-downgrade"
+            referrerpolicy="strict-origin-when-cross-origin"
             allowfullscreen
           ></iframe>
         </div>
+      {/if}
+      {#if !mediaType && !isTwitterEmbed}
+        <!-- Some players require storage and cannot run in an opaque frame. -->
+        <a
+          class="text-sm text-primary hover:underline"
+          href={safeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open it directly
+        </a>
       {/if}
     {:else if !isVisible}
       <!-- Placeholder while waiting for visibility -->

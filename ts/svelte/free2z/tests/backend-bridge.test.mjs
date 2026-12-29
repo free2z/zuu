@@ -57,10 +57,28 @@ test("the production public-origin/internal-localhost topology is explicit", () 
   assert.equal(built.init.headers.get("x-csrftoken"), "csrf-secret");
   assert.equal(
     built.init.headers.get("cookie"),
-    "sessionid=session-secret; csrftoken=csrf-secret",
+    "sessionid=session-secret; __Host-csrftoken=csrf-secret",
   );
   assert.equal(built.init.redirect, "manual");
   assert.equal(built.init.body, '{"max_price":"100"}');
+});
+
+test("the bridge uses the local Django cookie for loopback clients", () => {
+  for (const origin of [
+    "http://localhost:5173",
+    "https://127.0.0.1",
+    "http://[::1]",
+  ]) {
+    const built = request({
+      configuredOrigins: "",
+      requestDestinationOrigin: origin,
+      initiatingOrigin: origin,
+    });
+    assert.equal(
+      built.init.headers.get("cookie"),
+      "sessionid=session-secret; csrftoken=csrf-secret",
+    );
+  }
 });
 
 test("POST, PATCH, PUT, and DELETE all use the same hardened request", () => {

@@ -115,7 +115,7 @@ async function installRtkFaithfulMeeting(page: Page) {
     page.getByText("Retrying connection...", { exact: true }),
   ).toBeVisible();
   await page.evaluate(async (storeLoader) => {
-    const { liveStreamStore } = await new Function(storeLoader)();
+    const { liveStreamStore } = (await import(storeLoader)).source;
     const emitter = { on() {}, off() {} };
     const meeting = {
       self: { id: "viewer", ...emitter },

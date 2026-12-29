@@ -1,3 +1,5 @@
+import { csrfCookieName, isLoopbackHost } from "../csrf-cookie.js";
+
 export class BackendBridgeError extends Error {
   public readonly code:
     | "missing-session"
@@ -52,10 +54,7 @@ function normalizedOrigin(
 }
 
 function isLoopbackOrigin(origin: string) {
-  const hostname = new URL(origin).hostname;
-  return (
-    hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]"
-  );
+  return isLoopbackHost(new URL(origin).hostname);
 }
 
 export function resolveBackendApiUrl(apiBase: string, path: string) {
@@ -178,7 +177,7 @@ export function buildBackendMutationRequest({
   const target = resolveBackendApiUrl(apiBase, path);
   const headers = new Headers({
     Accept: "application/json",
-    Cookie: `sessionid=${sessionId}; csrftoken=${csrfToken}`,
+    Cookie: `sessionid=${sessionId}; ${csrfCookieName(new URL(origin).hostname)}=${csrfToken}`,
     Origin: origin,
     "X-CSRFToken": csrfToken,
   });

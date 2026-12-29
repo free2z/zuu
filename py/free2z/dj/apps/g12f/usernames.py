@@ -1,4 +1,5 @@
 """Shared username namespace policy for every account-creation path."""
+from unicodedata import normalize
 
 
 # Reserved top-level names: a username equal to one of these would shadow a real
@@ -92,8 +93,9 @@ FORBIDDEN_USERNAMES = [
 
 
 def is_forbidden_username(value: str) -> bool:
-    """Return whether ``value`` belongs to a route-owned namespace."""
-    return value.lower() in FORBIDDEN_USERNAMES
+    """Check new names against the route and storage path conventions."""
+    name = normalize("NFKC", value)
+    return name.startswith(".") or name.endswith(".") or name.lower() in FORBIDDEN_USERNAMES
 
 
 def username_status(value):

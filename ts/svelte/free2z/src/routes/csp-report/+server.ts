@@ -7,12 +7,8 @@ import {
 } from "$lib/server/csp-report";
 
 /**
- * `report-uri` sink for the Report-Only CSP.
- *
- * The policy that points here is built in src/lib/csp-policy.js and attached
- * by kit from svelte.config.js. nginx routes this exact path to SvelteKit for
- * every client (`location = /csp-report`, k8s/free2z/nginx.conf) so a report
- * arrives whether or not the browser attached the f2z_ui cookie to it.
+ * SvelteKit sends violation reports to this route via the document
+ * Content-Security-Policy configured in vite.config.ts.
  *
  * ONLY POST IS EXPORTED, so kit answers 405 for everything else — this is not
  * a page, and it should not look like one to a scanner.
@@ -27,7 +23,7 @@ import {
  * running production build, all three, plus the 403 for a form type. If a
  * future browser ever picked `text/plain`, this endpoint would go silently
  * dead rather than error — which is exactly why the statuses for the real
- * content types are pinned in tests/browser/csp-report-only.spec.ts.
+ * content types are pinned in tests/browser/csp-document.spec.ts.
  *
  * IT ALWAYS SUCCEEDS. A violation report is fire-and-forget; there is no
  * caller to inform and nothing to retry. Malformed JSON, an unrecognized
@@ -68,11 +64,7 @@ export const POST: RequestHandler = async ({ request }) => {
   for (const report of normalizeReports(payload)) {
     const { log, suppressed } = limiter.admit(report, now);
     if (log) {
-      // stdout, one JSON object per line: that is what Cloud Logging ingests
-      // from a container without any additional agent configuration. Not
-      // console.error — a report-only violation is data being collected on
-      // purpose, not an application error, and putting it on the error stream
-      // would pollute the signal used for real ones.
+      // Write a bounded structured event for browser policy reports.
       console.log(formatReportLine(report, suppressed));
     }
   }

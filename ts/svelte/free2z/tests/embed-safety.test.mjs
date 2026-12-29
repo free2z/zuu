@@ -142,6 +142,18 @@ test("getSafeMediaUrl admits same-origin upload paths and nothing hostile", () =
   assert.equal(safeUrl.getSafeMediaUrl("  /uploadz/a.mp3  "), "/uploadz/a.mp3");
 });
 
+test("media paths use the parsed form and reject control whitespace", () => {
+  assert.equal(
+    safeUrl.getSafeMediaUrl("/uploadz/pending/../episode 1.mp3?q=a b#intro"),
+    "/uploadz/episode%201.mp3?q=a%20b#intro",
+  );
+  for (const separator of ["\t", "\r", "\n"]) {
+    const path = `/uploadz/part${separator}one.mp3`;
+    assert.equal(safeUrl.getSafeMediaUrl(path), null);
+    assert.equal(safeUrl.isThirdPartyMediaUrl(path, null), true);
+  }
+});
+
 const PAGE_ORIGIN = "https://free2z.cash";
 
 function sanitize(html) {
@@ -157,8 +169,7 @@ test("every surviving Iframely iframe is force-sandboxed", () => {
 
   assert.match(out, /<iframe\b[^>]*\bsandbox="/);
   assert.match(out, /sandbox="[^"]*allow-scripts/);
-  // cdn.iframe.ly is on the app's provider list, so it keeps storage access.
-  assert.match(out, /sandbox="[^"]*allow-same-origin/);
+  assert.doesNotMatch(out, /allow-same-origin/);
   // The wrapper's layout styles must survive or every embed loses its aspect
   // ratio; the overlay risk they carry is contained by `contain: paint` on
   //.iframely-embed-shell, not by stripping them.
@@ -177,10 +188,6 @@ test("a sandbox in the provider response cannot widen ours", () => {
 });
 
 test("an iframe pointing back at our own origin is dropped, not sandboxed", () => {
-  // This is the case where `allow-scripts allow-same-origin` really is no
-  // sandbox at all: a same-origin frame can reach parent.document and delete
-  // its own sandbox attribute. The token set is unavoidable for real embeds,
-  // so the same-origin frame is what has to go.
   for (const src of [
     "https://free2z.cash/settings",
     "/settings",
@@ -273,40 +280,30 @@ test("a realistic provider payload still renders as an embed", () => {
   assert.match(out, /allowfullscreen/);
   assert.match(out, /position: absolute/);
   assert.match(out, /sandbox="allow-scripts/);
-  assert.match(out, /sandbox="[^"]*allow-same-origin/);
+  assert.doesNotMatch(out, /allow-same-origin/);
   assert.doesNotMatch(out, /clipboard-write/);
 });
 
-test("an unrecognized host is sandboxed WITHOUT allow-same-origin", () => {
-  // `allow-scripts allow-same-origin` is a full escape whenever the framed
-  // document ends up same-origin with us, and checking `src` cannot rule that
-  // out: the frame may answer 302 to https://free2z.cash/... after the check.
-  // Unknown hosts therefore get an opaque origin, which makes such a redirect
-  // worthless. Known providers (Iframely's own CDN included) keep storage.
-  const hostile = sanitize(
-    '<iframe src="https://evil.example/redirect"></iframe>',
-  );
-  assert.match(hostile, /<iframe/);
-  assert.match(hostile, /sandbox="[^"]*allow-scripts/);
-  assert.doesNotMatch(hostile, /allow-same-origin/);
-
+test("only listed player origins survive, all with opaque origins", () => {
+  for (const src of [
+    "https://media.example/player",
+    "https://www.google.com/recaptcha/",
+    "https://js.stripe.com/",
+  ]) {
+    assert.doesNotMatch(sanitize(`<iframe src="${src}"></iframe>`), /<iframe/);
+  }
   for (const src of [
     "https://cdn.iframe.ly/api/iframe?url=x",
-    // Iframely hosts frames on BOTH domains; only one is in
-    // EXTERNAL_EMBED_DOMAINS, and a hosted frame with an opaque origin renders
-    // blank after the reader has already consented.
     "https://iframely.net/abc123",
     "https://cdn.iframely.net/abc123",
     "https://www.youtube.com/embed/abc",
     "https://open.spotify.com/embed/track/abc",
     "https://player.vimeo.com/video/1",
   ]) {
-    const trusted = sanitize(`<iframe src="${src}"></iframe>`);
-    assert.match(
-      trusted,
-      /allow-same-origin/,
-      `a real provider lost storage access: ${src}`,
-    );
+    const html = sanitize(`<iframe src="${src}"></iframe>`);
+    assert.match(html, /sandbox="allow-scripts/);
+    assert.doesNotMatch(html, /allow-same-origin/);
+    assert.match(html, /referrerpolicy="strict-origin-when-cross-origin"/);
   }
 });
 
@@ -432,10 +429,6 @@ test("isThirdPartyMediaUrl answers for the hosts audio actually comes from", () 
 });
 
 test("isThirdPartyMediaUrl fails CLOSED when there is no page origin", () => {
-  // SSR: `location` is undefined, so the component has no origin to compare
-  // against. `isCrossOriginHttpUrl` would answer `false` here for every one of
-  // these — `new URL(x, "")` throws even when `x` is absolute — and `false`
-  // means "preload metadata", i.e. the beacon back.
   for (const pageOrigin of [null, "", undefined]) {
     assert.equal(
       safeUrl.isThirdPartyMediaUrl(

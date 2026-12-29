@@ -9,6 +9,7 @@ from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 
+from dj.free2z.browser_origins import development_callbacks
 from dj.util.mimetypes_registry import register_mime_types
 
 # MUST run before anything can call mimetypes.guess_type(), which is what
@@ -3366,10 +3367,6 @@ ZUULI_MOBILE_OAUTH_PROVIDER_REDIRECT_URI = os.environ.get(
     "ZUULI_MOBILE_OAUTH_PROVIDER_REDIRECT_URI", "",
 )
 
-# Extra web origins the social OAuth redirect_uri is allowed to point at, on top
-# of CORS_ORIGIN_WHITELIST. Native callbacks are separately restricted to the
-# canonical ZUULI mobile URI or 127.0.0.1 + ephemeral port + 128-bit path nonce;
-# see dj.apps.social.views.is_allowed_redirect_uri.
 # Enable each provider only AFTER registering the exact first-party web
 # callback https://<web-origin>/oauth/reauth-callback in its provider console.
 # Existing native credentials alone do not prove this callback is registered.
@@ -3381,10 +3378,13 @@ SOCIAL_WEB_REAUTH_PROVIDERS = frozenset(
     if p.strip() in {"google", "github", "x", "twitter", "apple"}
 )
 
-SOCIAL_REDIRECT_URI_ALLOWLIST = [
-    o for o in os.environ.get("SOCIAL_REDIRECT_URI_ALLOWLIST", "").split(",")
-    if o.strip()
+# Complete callback URLs are independent of browser CORS permissions.
+# Deployed settings select the public site's callbacks without dev defaults.
+CONFIGURED_SOCIAL_CALLBACKS = [
+    uri.strip() for uri in os.environ.get("SOCIAL_REDIRECT_URI_ALLOWLIST", "").split(",")
+    if uri.strip()
 ]
+SOCIAL_REDIRECT_URI_ALLOWLIST = development_callbacks() + CONFIGURED_SOCIAL_CALLBACKS
 
 # sendgrid_backend.SendgridBackend with its provider call BOUNDED.
 # The stock backend builds a python_http_client.Client whose timeout defaults

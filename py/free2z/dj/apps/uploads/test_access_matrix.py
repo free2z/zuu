@@ -275,7 +275,13 @@ def probe(client, user, url):
     # still-percent-encoded request URI including any query string — and
     # forwards the client's own request headers (Cookie among them) to the
     # subrequest. See test_nginx_route_selection_matches_the_committed_config.
-    return client.get(reverse(view), HTTP_X_ORIGINAL_URI=url).status_code
+    response = client.get(reverse(view), HTTP_X_ORIGINAL_URI=url)
+    if response.status_code == 200 and view in ("uploads_auth", "uploads_auth_public"):
+        prefix = "/uploadz/public/" if view == "uploads_auth_public" else "/uploadz/"
+        assert response["X-Upload-Object-Key"] == url.removeprefix(prefix)
+    else:
+        assert "X-Upload-Object-Key" not in response
+    return response.status_code
 
 
 def observe(client, viewers, artifacts):

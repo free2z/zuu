@@ -55,7 +55,6 @@ const globalState = createGlobalState({
     // action omitted by default
   } as SnackbarState,
   loading: false,
-  loadingEmbed: false,
   redirect: "",
   loginModal: false,
   authStatus: null as boolean | null,

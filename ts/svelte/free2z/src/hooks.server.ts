@@ -50,6 +50,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   const contentType = response.headers.get("content-type") || "";
   const isHtml = contentType.includes("text/html");
+  const isPopupCallback = event.route.id === "/oauth/reauth-callback";
   const isPageData = event.url.pathname.endsWith("/__data.json");
   const isVersionMetadata = event.url.pathname === "/_app/version.json";
 
@@ -58,8 +59,24 @@ export const handle: Handle = async ({ event, resolve }) => {
   // contain the same cookie-backed data even though they are JSON. Keep both
   // response classes private so a host/path/query-only CDN cache can never
   // leak one visitor's render to the next.
-  if (isHtml && !response.headers.has("cache-control")) {
-    response.headers.set("cache-control", "private, no-cache");
+  if (isHtml) {
+    if (!response.headers.has("cache-control")) {
+      response.headers.set("cache-control", "private, no-cache");
+    }
+    // Provider popups return to a dedicated callback. Chromium severs
+    // window.opener if that final navigation switches the provider's opener
+    // policy. Only the callback inherits the browser default, so the opener
+    // can verify the notification's source, origin and per-attempt nonce.
+    response.headers.set(
+      "cross-origin-opener-policy",
+      isPopupCallback ? "unsafe-none" : "same-origin-allow-popups",
+    );
+    if (response.headers.get("referrer-policy") !== "no-referrer") {
+      response.headers.set(
+        "referrer-policy",
+        "strict-origin-when-cross-origin",
+      );
+    }
   }
   if (isPageData) {
     response.headers.set("cache-control", "private, no-cache");
@@ -68,7 +85,11 @@ export const handle: Handle = async ({ event, resolve }) => {
     response.headers.set("cache-control", "no-store");
   }
 
-  if (isAgentLinkFlow(event.url)) {
+  if (
+    isPopupCallback ||
+    isAgentLinkFlow(event.url) ||
+    /^\/reset-password\/?$/.test(event.url.pathname)
+  ) {
     response.headers.set("cache-control", "no-store");
     response.headers.set("referrer-policy", "no-referrer");
   }

@@ -799,11 +799,12 @@ def send_password_reset_email(email_instance):
         # failure would be -- a loud, logged failure that strands nobody.
         reset_link = (
             f"{get_email_link_origin()}/reset-password"
-            f"?token={reset_token.token}"
+            f"#token={reset_token.token}"
         )
         opt_out_url = build_opt_out_url(email_instance)
         context = {
             'reset_url': reset_link,
+            'lifetime_minutes': PasswordResetToken.LIFETIME_MINUTES,
             'opt_out_url': opt_out_url,
             'username': email_instance.user.username,  # Adjust as per your user model
         }

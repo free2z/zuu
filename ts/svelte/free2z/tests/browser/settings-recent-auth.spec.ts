@@ -104,6 +104,7 @@ for (const method of [
   "x-reconnect",
   "x-invalid-provider",
   "legacy-x",
+  "legacy-x-cancelled",
   "bad-state",
   "bad-otp",
   "expired-submit",
@@ -221,6 +222,9 @@ for (const method of [
       }),
     );
     await context.route("https://x.com/i/oauth2/authorize?*", async (route) => {
+      if (method === "legacy-x-cancelled") {
+        return route.fulfill({ contentType: "text/html", body: "Sign in" });
+      }
       recent = true;
       const origin = new URL(page.url()).origin;
       await route.fulfill({
@@ -299,10 +303,21 @@ for (const method of [
       await dialog
         .getByRole("button", { name: "Verify wallet signature" })
         .click();
-    } else if (method === "legacy-x") {
+    } else if (method === "legacy-x" || method === "legacy-x-cancelled") {
+      const opened = context.waitForEvent("page");
       await dialog
         .getByRole("button", { name: "Continue with linked X account" })
         .click();
+      const popup = await opened;
+      if (method === "legacy-x-cancelled") {
+        await expect(popup).toHaveURL(/x\.com\/i\/oauth2\/authorize/);
+        await popup.close();
+        await expect(dialog.getByRole("alert")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(email).toHaveValue("pending@example.com");
+        expect(writes).toEqual(["pending@example.com"]);
+        return;
+      }
     } else {
       const opened = context.waitForEvent("page");
       await dialog

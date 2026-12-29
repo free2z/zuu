@@ -18,8 +18,8 @@ test("activeSpeaker updates keep one audio watch alive through an in-flight mic 
     async ({ fixtureLoader, storeLoader }) => {
       const svelteModule = "/tests/browser/svelte-runtime.ts";
       const [{ default: Fixture }, store, { mount }] = await Promise.all([
-        new Function(fixtureLoader)(),
-        new Function(storeLoader)(),
+        import(fixtureLoader).then((module) => module.source),
+        import(storeLoader).then((module) => module.source),
         import(/* @vite-ignore */ svelteModule),
       ]);
       const ctx = new AudioContext();
@@ -118,7 +118,7 @@ test("activeSpeaker updates keep one audio watch alive through an in-flight mic 
 
   await page.waitForTimeout(50);
   await page.evaluate(async (storeLoader) => {
-    const store = await new Function(storeLoader)();
+    const store = (await import(storeLoader)).source;
     const { meeting, releaseAcquisition } = (window as any).__meetingIdentity;
     for (let index = 0; index < 10; index++) {
       meeting.participants.emit("activeSpeaker", {

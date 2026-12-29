@@ -5,7 +5,7 @@ import {
     DialogActions, useMediaQuery, Theme,
 } from "@mui/material"
 import axios from "axios"
-import Cookies from "js-cookie"
+import { csrfToken } from "../csrf"
 import { useEffect, useState } from "react"
 import { FileMetadata } from "./DragDropFiles"
 import UploadDeleteButton from "./UploadDeleteButton"
@@ -28,7 +28,7 @@ export default function UploadEditDialog(props: UploadEditDialogProps) {
     }, [file])
 
     const handleUpdate = () => {
-        const csrf = Cookies.get("csrftoken")
+        const csrf = csrfToken()
         const headers = {
             "X-CSRFToken": csrf || "",
         }

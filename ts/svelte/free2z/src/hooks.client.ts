@@ -29,7 +29,11 @@ let recoveryStarted = false;
  * @param {string} [asset]
  */
 async function recoverFromAssetFailure(asset?: string) {
-  if (window.location.pathname === "/oauth/reauth-callback") return;
+  if (
+    window.location.pathname === "/oauth/reauth-callback" ||
+    /^\/reset-password\/?$/.test(window.location.pathname)
+  )
+    return;
   if (recoveryStarted || !recoveryStorage) return;
 
   if (!claimAssetRecovery(recoveryStorage, window.location.href)) return;

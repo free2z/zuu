@@ -10,7 +10,7 @@ test("persistent embed consent synchronizes through native cross-tab storage eve
   await Promise.all([tabA.goto("/"), tabB.goto("/")]);
 
   await tabA.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     privacyStore.trustDomain("video.example");
     privacyStore.enableGlobalConsent();
   }, PRIVACY_STORE_LOADER);
@@ -18,7 +18,7 @@ test("persistent embed consent synchronizes through native cross-tab storage eve
   await expect
     .poll(() =>
       tabB.evaluate(async (loader) => {
-        const { privacyStore } = await new Function(loader)();
+        const { privacyStore } = (await import(loader)).source;
         return {
           domains: privacyStore.getTrustedDomains(),
           global: privacyStore.hasGlobalConsent(),
@@ -28,7 +28,7 @@ test("persistent embed consent synchronizes through native cross-tab storage eve
     .toEqual({ domains: ["video.example"], global: true });
 
   await tabA.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     privacyStore.revokeDomain("video.example");
     privacyStore.disableGlobalConsent();
   }, PRIVACY_STORE_LOADER);
@@ -36,7 +36,7 @@ test("persistent embed consent synchronizes through native cross-tab storage eve
   await expect
     .poll(() =>
       tabB.evaluate(async (loader) => {
-        const { privacyStore } = await new Function(loader)();
+        const { privacyStore } = (await import(loader)).source;
         return {
           domains: privacyStore.getTrustedDomains(),
           global: privacyStore.hasGlobalConsent(),
@@ -54,7 +54,7 @@ test("a pre-upgrade tab can revoke a current-version per-domain grant", async ({
   await Promise.all([currentTab.goto("/"), legacyTab.goto("/")]);
 
   await currentTab.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     // The app normally starts this listener from the root layout's onMount.
     // The test drives the source singleton directly, so register the same
     // production sync lifecycle before the legacy tab mutates storage. This
@@ -80,7 +80,7 @@ test("a pre-upgrade tab can revoke a current-version per-domain grant", async ({
   await expect
     .poll(() =>
       currentTab.evaluate(async (loader) => {
-        const { privacyStore } = await new Function(loader)();
+        const { privacyStore } = (await import(loader)).source;
         return privacyStore.canLoadUrl("https://video.example/embed");
       }, PRIVACY_STORE_LOADER),
     )
@@ -90,7 +90,7 @@ test("a pre-upgrade tab can revoke a current-version per-domain grant", async ({
   await expect
     .poll(() =>
       currentTab.evaluate(async (loader) => {
-        const { privacyStore } = await new Function(loader)();
+        const { privacyStore } = (await import(loader)).source;
         return privacyStore.canLoadUrl("https://video.example/embed");
       }, PRIVACY_STORE_LOADER),
     )
@@ -105,7 +105,7 @@ test("BroadcastChannel synchronizes revocations when storage does not mutate", a
   await Promise.all([tabA.goto("/"), tabB.goto("/")]);
 
   await tabA.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     privacyStore.startStorageSync();
     const originalSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -122,7 +122,7 @@ test("BroadcastChannel synchronizes revocations when storage does not mutate", a
   }, PRIVACY_STORE_LOADER);
 
   await tabB.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     privacyStore.startStorageSync();
     privacyStore.disableGlobalConsent();
   }, PRIVACY_STORE_LOADER);
@@ -130,7 +130,7 @@ test("BroadcastChannel synchronizes revocations when storage does not mutate", a
   await expect
     .poll(() =>
       tabA.evaluate(async (loader) => {
-        const { privacyStore } = await new Function(loader)();
+        const { privacyStore } = (await import(loader)).source;
         return privacyStore.hasGlobalConsent();
       }, PRIVACY_STORE_LOADER),
     )
@@ -138,7 +138,7 @@ test("BroadcastChannel synchronizes revocations when storage does not mutate", a
 
   await tabA.evaluate(async (loader) => {
     localStorage.setItem("clearedEmbedDomains", "[]");
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     const originalSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
       if (
@@ -157,14 +157,14 @@ test("BroadcastChannel synchronizes revocations when storage does not mutate", a
   }, PRIVACY_STORE_LOADER);
 
   await tabB.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     privacyStore.clearAll();
   }, PRIVACY_STORE_LOADER);
 
   await expect
     .poll(() =>
       tabA.evaluate(async (loader) => {
-        const { privacyStore } = await new Function(loader)();
+        const { privacyStore } = (await import(loader)).source;
         return privacyStore.canLoadUrl("https://memory-only.example/embed");
       }, PRIVACY_STORE_LOADER),
     )

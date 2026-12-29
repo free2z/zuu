@@ -165,7 +165,8 @@
         opened.location.href = start.authorize_url;
       }
       timer = setInterval(() => {
-        if (opened.closed || Date.now() - started > 300000) {
+        const expired = Date.now() - started > 300000;
+        if (expired || (opened.closed && provider !== "legacy-x")) {
           error =
             "Sign-in cancelled or expired. Your pending changes are still here.";
           cleanup();
@@ -173,12 +174,14 @@
         }
         if (provider === "legacy-x") {
           try {
-            // Legacy X returns to /profile (then the dashboard). Its final
-            // URL alone is not proof; the server freshness check is mandatory.
+            // Legacy X returns to /profile and then the dashboard. Opener
+            // isolation can disconnect the popup on that navigation. Both
+            // signals only trigger the same server proof and account check.
             if (
-              opened.location.origin === window.location.origin &&
-              (opened.location.pathname === "/profile" ||
-                opened.location.pathname.includes("/dashboard"))
+              opened.closed ||
+              (opened.location.origin === window.location.origin &&
+                (opened.location.pathname === "/profile" ||
+                  opened.location.pathname.includes("/dashboard")))
             ) {
               clearInterval(timer);
               complete().catch((cause) => {

@@ -530,7 +530,7 @@
         />
       </div>
     {/key}
-    <ModeWatcher />
+    <ModeWatcher disableHeadScriptInjection />
     <!-- The one sign-in modal, opened in place by every "Log in" control
          . Mounted here rather than in the navbar so it exists on the
          editor too, where the navbar is not rendered. -->

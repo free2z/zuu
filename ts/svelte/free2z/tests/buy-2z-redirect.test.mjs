@@ -54,6 +54,16 @@ after(async () => {
 
 const signedIn = {
   get: (name) => (name === "sessionid" ? "sess-alice" : undefined),
+  set(name, value, options) {
+    assert.equal(name, "__Host-csrftoken");
+    assert.match(value, /^[a-zA-Z0-9]{32}$/);
+    assert.deepEqual(options, {
+      path: "/",
+      secure: true,
+      sameSite: "lax",
+      httpOnly: false,
+    });
+  },
 };
 const signedOut = { get: () => undefined };
 
@@ -192,7 +202,7 @@ async function checkoutReturnPath(extra) {
       get: (name) =>
         name === "sessionid"
           ? "sess-alice"
-          : name === "csrftoken"
+          : name === "__Host-csrftoken"
             ? "csrf"
             : undefined,
       set: () => {},
