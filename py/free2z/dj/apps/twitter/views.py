@@ -393,7 +393,7 @@ class OAuthCredentialDjangoResponseMixin:
 def available_username(base):
     """Suffix a provider handle until it is route-safe and unused."""
     User = get_user_model()
-    base = base[:140]
+    base = User.normalize_username(base)[:140].strip(".") or "twitter"
     username = base
     suffix = 0
     while (

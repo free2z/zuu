@@ -20,6 +20,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from rest_framework.exceptions import ValidationError
 
 from dj.apps.g12f.models import zPage
 from dj.apps.g12f.serializers.creator import (
@@ -279,3 +280,47 @@ def test_registration_normalizes_before_reserved_and_collision_checks(creator_fa
         )
         assert not serializer.is_valid()
         assert "username" in serializer.errors
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", [".album", "album.", ".album.", "album．"])
+def test_new_names_and_renames_require_ordinary_boundaries(name, creator_factory):
+    from dj.apps.g12f.usernames import username_status
+
+    assert username_status(name)[1] == "invalid"
+    with pytest.raises(ValidationError) as denied:
+        RegistrationSerializer().validate_username(name)
+    assert "invalid" in str(denied.value)
+    rename = CreatorProfileUpdateSerializer(
+        instance=creator_factory(), data={"username": name}, partial=True)
+    assert not rename.is_valid()
+    assert "username" in rename.errors
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", [".album", "album."])
+def test_existing_names_retain_profile_and_sign_in_routing(name, creator_factory):
+    from dj.apps.g12f.usernames import username_status
+    from dj.apps.social.views import handle_clashes_existing_account
+
+    creator = creator_factory(username=name)
+    assert username_status(name) == (name, "taken")
+    assert handle_clashes_existing_account(name)
+    update = CreatorProfileUpdateSerializer(
+        instance=creator, data={"username": name}, partial=True,
+        context={"request": SimpleNamespace(user=creator)})
+    assert update.is_valid(), update.errors
+    assert update.save().username == name
+
+
+@pytest.mark.django_db
+def test_internal_dots_and_generated_display_names(creator_factory):
+    from dj.apps.g12f.usernames import username_status
+    from dj.apps.social.views import handle_clashes_existing_account, username_for_identity
+    from dj.apps.twitter.views import available_username
+
+    assert username_status("photo.album") == ("photo.album", "available")
+    creator_factory(username="photo.album")
+    assert handle_clashes_existing_account(".photo.album.")
+    assert username_for_identity("example", "42", ".photo.album.") == "photo.album1"
+    assert available_username(".photo.album.") == "photo.album1"
