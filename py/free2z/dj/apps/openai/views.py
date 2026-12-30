@@ -1294,7 +1294,12 @@ class ConversationViewSet(viewsets.ModelViewSet):
             return Conversation.objects.filter(user=user)
         return Conversation.objects.none()
 
-    @action(detail=False, url_path='public')
+    # `operation_id` keeps the name the published clients already use.
+    @extend_schema(
+        operation_id='ai_conversations_public_retrieve',
+        responses=ConversationSerializer(many=True),
+    )
+    @action(detail=False, url_path='public', filter_backends=[])
     def public(self, request):
         # Security: same subscriber-only gate as the public viewset --
         # this action is another path that serves public conversations, so a
@@ -1307,8 +1312,13 @@ class ConversationViewSet(viewsets.ModelViewSet):
         public_conversations = exclude_blocked(
             public_conversations, request.user, 'user',
         )
-        serializer = self.get_serializer(public_conversations, many=True)
-        return Response(serializer.data)
+        # `-id` breaks ties, so a page boundary neither repeats nor skips a row.
+        page = self.paginate_queryset(
+            public_conversations.order_by('-updated_at', '-id'),
+        )
+        return self.get_paginated_response(
+            self.get_serializer(page, many=True).data,
+        )
 
     def create(self, request, *args, **kwargs):
         ai_model_id = request.data.get('ai_model')

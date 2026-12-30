@@ -232,8 +232,8 @@
       "summary": "This is to get your own conversations and fork others.",
       "supported": false,
       "keywords": "AI conversations history chats transcripts",
-      "reason": "This native alias serializes the entire public conversation catalog without pagination.",
-      "next_step": "Use ai_public_conversations_list with its page parameter for bounded public conversation discovery.",
+      "reason": "This native alias lists the same public conversations as ai_public_conversations_list.",
+      "next_step": "Use ai_public_conversations_list with its page parameter for public conversation discovery.",
       "available_via_operations": [
         "ai_public_conversations_list"
       ]

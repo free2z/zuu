@@ -375,7 +375,7 @@ def test_public_action_excludes_subscriber_only_for_non_subscriber(
     api_client.force_authenticate(user=outsider)
     resp = api_client.get("/api/ai/conversations/public/")
     assert resp.status_code == 200, resp.content
-    ids = {str(row["id"]) for row in resp.json()}
+    ids = {str(row["id"]) for row in resp.json()["results"]}
     assert str(subonly_convo.id) not in ids
 
 
@@ -387,8 +387,36 @@ def test_public_action_includes_subscriber_only_for_subscriber(
     api_client.force_authenticate(user=subscriber)
     resp = api_client.get("/api/ai/conversations/public/")
     assert resp.status_code == 200, resp.content
-    ids = {str(row["id"]) for row in resp.json()}
+    ids = {str(row["id"]) for row in resp.json()["results"]}
     assert str(subonly_convo.id) in ids
+
+
+@pytest.mark.django_db
+def test_public_action_serves_stable_pages(api_client, outsider, creator, subonly_convo):
+    """Rows that share an `updated_at` still land on exactly one page."""
+    rows = Conversation.objects.bulk_create([
+        Conversation(
+            user=creator, ai_model=subonly_convo.ai_model,
+            display_name=f"public {n}", is_public=True,
+        )
+        for n in range(50)
+    ])
+    Conversation.objects.filter(pk__in=[row.pk for row in rows]).update(
+        updated_at=timezone.now(),
+    )
+    api_client.force_authenticate(user=outsider)
+    url = "/api/ai/conversations/public/"
+
+    default = api_client.get(url).json()
+    assert (default["count"], len(default["results"])) == (50, 12)
+
+    # `page_size` is capped at the project's maximum.
+    first = api_client.get(f"{url}?page_size=5000").json()
+    second = api_client.get(f"{url}?page_size=5000&page=2").json()
+    assert (len(first["results"]), len(second["results"])) == (48, 2)
+    assert first["next"] and second["next"] is None
+    seen = [row["id"] for row in first["results"] + second["results"]]
+    assert sorted(seen) == sorted(str(row.pk) for row in rows)
 
 
 # ---------------------------------------------------------------------------
