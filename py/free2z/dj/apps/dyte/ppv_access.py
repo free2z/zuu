@@ -139,8 +139,8 @@ def maintain_access(*, deadline):
     """Use a small part of the live sweep's probe budget for due participants."""
     # The lease and retirement claim must commit before provider I/O. An
     # enclosing transaction would also expose its socket to our watchdog.
-    if connection.in_atomic_block:
-        logger.warning('PPV access maintenance deferred inside a transaction')
+    if connection.in_atomic_block or not connection.get_autocommit():
+        logger.warning('PPV access maintenance deferred without autocommit')
         return
     for _ in range(BATCH_SIZE):
         if time.monotonic() >= deadline:

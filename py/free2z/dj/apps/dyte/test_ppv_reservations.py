@@ -5,10 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
 from threading import Barrier
+from unittest.mock import patch
 
 import pytest
 import requests
-from django.db import close_old_connections, connection, transaction
+from django.db import close_old_connections, connection, connections, transaction
 from django.utils import timezone
 
 from dj.apps.dyte import ppv_access
@@ -305,6 +306,13 @@ def test_maintenance_requires_a_committed_claim_before_retirement(creator_factor
         access.refresh_from_db()
         assert access.next_attempt_at == due
         retire.assert_not_called()
+    # A manually managed transaction has no enclosing atomic() block.
+    assert not connection.in_atomic_block
+    with patch.object(connections['default'], 'get_autocommit', return_value=False):
+        sweep()
+    access.refresh_from_db()
+    assert access.next_attempt_at == due
+    retire.assert_not_called()
     sweep()
     retire.assert_called_once_with(cm.meeting_id, access.binding.participant_id)
     access.refresh_from_db()
