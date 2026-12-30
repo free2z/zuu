@@ -45,6 +45,7 @@ from dj.apps.identity.auth_context import current_auth_context
 from dj.apps.ktauth.epoch import account_epoch_for
 from dj.apps.ktauth.signing import AuthorityUnavailable
 from dj.free2z.throttling import (
+    INTERNAL_EPOCH_THROTTLES,
     OIDC_AUTHORIZE_THROTTLES,
     OIDC_TOKEN_THROTTLES,
     POLLING_THROTTLES,
@@ -1271,6 +1272,24 @@ class InternalEpochView(APIView):
 
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = INTERNAL_EPOCH_THROTTLES
+
+    @staticmethod
+    def is_gateway_request(request) -> bool:
+        """Whether ``request`` carries the configured internal bearer.
+
+        The one comparison both the throttle and the handler use, in constant
+        time. False while the endpoint is unconfigured.
+        """
+        expected = getattr(settings, "OIDC_INTERNAL_API_TOKEN", "") or ""
+        if not expected:
+            return False
+        try:
+            presented = _bearer_token(request)
+        except exceptions.AuthenticationFailed:
+            return False
+        return presented is not None and hmac.compare_digest(
+            presented.encode(), expected.encode())
 
     @extend_schema(operation_id="oidc_internal_epoch",
                    summary="Current account epoch and grant generations (internal)",
@@ -1279,12 +1298,10 @@ class InternalEpochView(APIView):
                               404: OpenApiResponse(description="Unknown subject."),
                               503: OpenApiResponse(description="Endpoint not configured, or the epoch is unusable.")})
     def get(self, request, subject):
-        expected = getattr(settings, "OIDC_INTERNAL_API_TOKEN", "") or ""
-        if not expected:
+        if not getattr(settings, "OIDC_INTERNAL_API_TOKEN", ""):
             return Response({"detail": "internal epoch endpoint is not configured"},
                             status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        presented = _bearer_token(request)
-        if presented is None or not hmac.compare_digest(presented, expected):
+        if not self.is_gateway_request(request):
             response = Response({"detail": "unauthorized"}, status=status.HTTP_401_UNAUTHORIZED)
             response["WWW-Authenticate"] = 'Bearer realm="f2z-internal"'
             return response

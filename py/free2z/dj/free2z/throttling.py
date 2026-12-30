@@ -1166,11 +1166,6 @@ DEFAULT_ANON_EXEMPT_VIEWS = frozenset({
     # not retry, so throttling them loses recordings.
     "dj.apps.dyte.views.webhook",
     "dj.apps.dyte.views.webhook_recording_status_update",
-    # Answers only the AI gateway's shared-secret bearer, and is what the
-    # gateway falls back to when the Redis publication is missing -- a
-    # per-address bucket on the gateway's few egress addresses would turn a
-    # Redis blip into a gateway outage. The secret is the admission control.
-    "dj.apps.oidc.views.InternalEpochView",
     # Crawlers must not be rate-limited.
     "dj.apps.g12f.views.sitemap.SitemapIndexView",
     "dj.apps.g12f.views.sitemap.SitemapChunkView",
@@ -1206,6 +1201,27 @@ class DefaultAnonRateThrottle(PublicAnonRateThrottle):
         if request.user and request.user.is_authenticated:
             return None
         if view is not None and view_label(type(view)) in DEFAULT_ANON_EXEMPT_VIEWS:
+            return None
+        ident = anonymous_client_ident(request)
+        if ident is None:
+            return None
+        return self.cache_format % {'scope': self.scope, 'ident': ident}
+
+
+class InternalEpochRateThrottle(PublicAnonRateThrottle):
+    """Requests to the internal epoch endpoint that are not the AI gateway's.
+
+    The gateway falls back to that endpoint when the Redis publication is
+    missing, for every user at once and from a few egress addresses, so a
+    request carrying its bearer is never counted: a per-address bucket would
+    turn a Redis blip into a gateway outage. Everything else is refused by the
+    view anyway and is paced here, per public client.
+    """
+
+    scope = 'internal-epoch'
+
+    def get_cache_key(self, request, view):
+        if view is not None and view.is_gateway_request(request):
             return None
         ident = anonymous_client_ident(request)
         if ident is None:
@@ -1410,6 +1426,9 @@ OIDC_AUTHORIZE_THROTTLES = _public(OIDCAuthorizeAnonRateThrottle)
 #The OIDC provider's token, revocation and introspection endpoints.
 #Machine-paced; isolated from the consent step.
 OIDC_TOKEN_THROTTLES = _public(OIDCTokenAnonRateThrottle)
+
+#The AI gateway's epoch lookup. Counts only callers that are not the gateway.
+INTERNAL_EPOCH_THROTTLES = _public(InternalEpochRateThrottle)
 
 #Stateless Zcash challenge issuance needs a bounded admission brake. The
 #first custom throttle atomically charges the authoritative client and parses

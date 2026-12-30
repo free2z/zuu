@@ -1207,10 +1207,10 @@ ANON_SCOPE_INVENTORY = {
     # the AI gateway (503 while unconfigured, 401 otherwise) and is what a
     # resource server falls back to when the Redis publication is missing
     # -- exactly the moment a per-IP bucket on the gateway's few egress
-    # addresses would turn a Redis blip into a gateway outage. Unthrottled
-    # on purpose, including by the global default (DEFAULT_ANON_EXEMPT_VIEWS);
-    # the secret is the admission control.
-    "dj.apps.oidc.views.InternalEpochView": set(),
+    # addresses would turn a Redis blip into a gateway outage. So this scope
+    # never counts a request that carries the secret
+    # (dj/apps/oidc/tests/test_epoch_and_ledger.py), only the ones that do not.
+    "dj.apps.oidc.views.InternalEpochView": {"internal-epoch"},
 
     # -- anon-default: developer/browsable surface -------------------------
     "dj.free2z.routers.PublicAPIRootView": {"anon-default"},

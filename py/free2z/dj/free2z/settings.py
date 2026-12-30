@@ -1352,6 +1352,10 @@ REST_FRAMEWORK = {
         # human-paced and the machine-paced traffic must not share a bucket.
         'anon-oidc-authorize': '120/minute',
         'anon-oidc-token': '600/minute',
+        # /api/oauth/internal/epoch/<sub>/ without the AI gateway's bearer.
+        # The gateway itself is never counted, so nothing legitimate is paced
+        # here; the number only leaves room for an operator's curl.
+        'internal-epoch': '30/minute',
         'mcp-registration': '10/hour',
         # Signed Checkout return URLs are replayable for their bounded lifetime
         # and success performs one Stripe lookup with five-second network-
