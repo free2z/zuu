@@ -1013,6 +1013,7 @@ dependencies = [
  "bytes",
  "f2z-ai-proto",
  "f2z-ai-testkit",
+ "f2z-client-addr",
  "http-body",
  "http-body-util",
  "httpdate",
@@ -1070,6 +1071,10 @@ dependencies = [
  "f2z-codec",
  "tls_codec",
 ]
+
+[[package]]
+name = "f2z-client-addr"
+version = "0.1.0"
 
 [[package]]
 name = "f2z-codec"
@@ -1254,6 +1259,7 @@ dependencies = [
 name = "f2z-relay"
 version = "0.1.0"
 dependencies = [
+ "f2z-client-addr",
  "f2z-codec",
  "f2z-relay",
  "f2z-relay-proto",

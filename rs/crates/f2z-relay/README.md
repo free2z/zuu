@@ -85,6 +85,30 @@ signed capability document. §5.3 is honest about the cost of the middle row —
 a relay behind a TLS-terminating proxy has no exporter, so every transcript
 carries 32 zero bytes and clients may refuse it.
 
+### Per-source limits behind a proxy
+
+§13.1's per-source limits count the peer address, and behind a proxy the peer is
+the proxy. List the proxy's networks in `[listen] trusted_proxies`
+(`F2Z_RELAY_LISTEN_TRUSTED_PROXIES`, comma-separated CIDRs) and the limits count
+the client it reports instead:
+
+```toml
+[listen]
+# Google's external Application Load Balancer (its "GFE proxy ranges"):
+# https://docs.cloud.google.com/load-balancing/docs/firewall-rules
+trusted_proxies = ["35.191.0.0/16", "130.211.0.0/22", "2600:2d00:1:1::/64"]
+```
+
+The list is **empty by default**, and `X-Forwarded-For` from a peer that is not
+on it is never read. From a listed peer the client is the second entry from the
+right, which is where that load balancer
+[documents it](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header);
+list only proxies that append to the header the same way. A missing or unusable
+header counts as the proxy's own address. IPv6 clients are counted by /64. The
+address is read once, from the upgrade request, and holds for the life of the
+connection. The rule is shared with the AI gateway in
+[`f2z-client-addr`](../f2z-client-addr).
+
 ## The admin listener is loopback-only, and refuses to be anything else
 
 `/healthz` is constant, cheap, carries **no numbers**, and touches no storage: a

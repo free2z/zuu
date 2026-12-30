@@ -264,6 +264,7 @@ impl Server {
         };
 
         let listen_addr = config.listen_addr().map_err(StartError::Config)?;
+        let trusted_proxies = config.trusted_proxies().map_err(StartError::Config)?;
         let admin_enabled = config.admin.enabled;
         let admin_configured = config.admin_addr().map_err(StartError::Config)?;
 
@@ -357,6 +358,7 @@ impl Server {
                 Arc::clone(&relay),
                 listener,
                 acceptor,
+                trusted_proxies,
                 watcher.clone(),
             )),
         );
