@@ -427,6 +427,8 @@ class AuthorizeView(OAuthLibMixin, APIView):
             return _fatal("invalid_request", f"redirect_uri: {exc}")
         if application.frozen:
             return refuse("access_denied", "this app is frozen")
+        if application.self_registered and redirects.destination(redirect_uri, kind) is None:
+            return _fatal("invalid_request", "redirect_uri: write the host in plain ASCII, as a browser sends it")
 
         from .scopes import MCP_SCOPES, mcp_resource
         if set(scopes).intersection(MCP_SCOPES) and params.get("resource") != mcp_resource():
@@ -656,10 +658,13 @@ class AuthorizeView(OAuthLibMixin, APIView):
                     "privacy_url": application.privacy_url,
                     "terms_url": application.terms_url,
                     "first_party": application.first_party,
+                    "self_registered": application.self_registered,
                     "child_directed": application.child_directed,
                     "markup_bps": application.effective_markup_bps,
                     "markup_approval": application.markup_approval,
                 },
+                "redirect_kind": evaluated.kind,
+                "redirect_host": redirects.destination(redirect_uri, evaluated.kind),
                 "scopes": evaluated.scopes,
                 "scope_descriptions": {s: descriptions.get(s, s) for s in evaluated.scopes},
                 "already_granted": existing.scope_list if existing is not None else [],

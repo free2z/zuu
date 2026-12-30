@@ -40,6 +40,37 @@ export function takeAgentLinkIntent(
   return null;
 }
 
+/**
+ * The permissions the person kept, beside the request they belong to: a
+ * sign-in on the way must not select the others again.
+ */
+export function keepAgentLinkScopes(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  scopes: readonly string[],
+) {
+  try {
+    const value = JSON.parse(storage.getItem(STORAGE_KEY) || "null");
+    if (value && typeof value.intent === "string")
+      storage.setItem(STORAGE_KEY, JSON.stringify({ ...value, scopes }));
+  } catch {
+    /* Nothing can be retained. */
+  }
+}
+
+/** The kept permissions this request still offers, or all it offers. */
+export function agentLinkSelection(
+  storage: Pick<Storage, "getItem">,
+  offered: readonly string[],
+): string[] {
+  try {
+    const kept = JSON.parse(storage.getItem(STORAGE_KEY) || "null")?.scopes;
+    if (Array.isArray(kept)) return offered.filter((s) => kept.includes(s));
+  } catch {
+    /* Nothing was retained. */
+  }
+  return [...offered];
+}
+
 export function clearAgentLinkIntent(storage: Pick<Storage, "removeItem">) {
   try {
     storage.removeItem(STORAGE_KEY);

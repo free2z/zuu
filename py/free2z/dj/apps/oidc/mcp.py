@@ -20,9 +20,12 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
 
+from dj.apps.identity.auth_context import RecentAuthenticationRequired, current_auth_context, require_recent_auth
+from dj.apps.otp.utils import context_proves_factor, lock_factor
+
 from .authentication import OAuthAccessToken, verify_bearer
 from .models import AccessToken, AppAuthorization, F2ZApplication, MCPAccountGrant, MCPConnection, MCPLinkIntent
-from .scopes import MCP_SCOPES, SCOPE_OFFLINE_ACCESS, mcp_resource, scope_list, scope_string
+from .scopes import MCP_RECENT_SIGN_IN_SCOPES, MCP_SCOPES, SCOPE_OFFLINE_ACCESS, mcp_resource, scope_list, scope_string
 from .tokens import InvalidAccessToken
 
 MCP_ALLOWED_SCOPES = (*MCP_SCOPES, SCOPE_OFFLINE_ACCESS)
@@ -269,7 +272,24 @@ def validate_connection_record(connection):
         raise _invalid()
 
 
-def approve_link(opaque, session_user, *, allow, scopes=None):
+def _require_link_proof(request, factor, scopes):
+    """What the approving session must have proved before a grant is written.
+
+    An account grant is a new credential for the account, so it follows the
+    rule of the other exchanges (the Knox exchange, the authorization code):
+    the session verified the account's CURRENT second factor, if it has one.
+    Permissions in ``MCP_RECENT_SIGN_IN_SCOPES`` also need a recent sign-in.
+    Both refusals are the same 401 step-up answer: signing in again satisfies
+    either one, and the request itself stays open for the retry.
+    """
+    if not context_proves_factor(current_auth_context(request), factor):
+        raise RecentAuthenticationRequired("Sign in again with your second factor before connecting this account.")
+    if MCP_RECENT_SIGN_IN_SCOPES.intersection(scopes):
+        require_recent_auth(request, detail="Sign in again before granting these permissions.")
+
+
+def approve_link(opaque, request, *, allow, scopes=None):
+    session_user = request.user
     initial = find_intent(opaque)
     if session_user.username != initial.expected_username:
         raise PermissionDenied("Sign in as the exact account named in this request.")
@@ -280,6 +300,10 @@ def approve_link(opaque, session_user, *, allow, scopes=None):
         target = users.get(session_user.pk)
         if target is None or not target.is_active or target.kt_account_epoch != session_epoch or target.username != initial.expected_username:
             raise _invalid()
+        # After both accounts (pk order), before the app: held until the grant
+        # is written, so an enrolment cannot land in between. Not FOR UPDATE:
+        # see _locked_connection.
+        factor = lock_factor(target, no_key=True)
         F2ZApplication.objects.select_for_update().get(pk=initial.connection.application_id)
         AppAuthorization.objects.select_for_update().filter(user_id=initial.connection.primary_user_id, application_id=initial.connection.application_id).first()
         connection = MCPConnection.objects.select_for_update(of=("self",)).select_related("primary_user", "application").get(pk=initial.connection_id)
@@ -291,6 +315,7 @@ def approve_link(opaque, session_user, *, allow, scopes=None):
         if allow and (not wanted or not set(wanted) <= set(scope_list(intent.scope)) or not set(wanted) <= set(scope_list(connection.scope))):
             raise PermissionDenied("The granted permissions exceed this account-link request.")
         if allow:
+            _require_link_proof(request, factor, wanted)
             if connection.account_grants.filter(revoked_at__isnull=True).exclude(user=target).count() >= MAX_ACCOUNTS:
                 raise ValidationError("This connection has reached its account limit.")
             grant = MCPAccountGrant.objects.select_for_update().filter(connection=connection, user=target).first()

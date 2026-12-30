@@ -52,6 +52,11 @@
           "auth.signedOut.deleteAccount",
           "Deleting your account needs a recent sign-in. Sign in again to continue.",
         );
+      case "confirm-link":
+        return $t(
+          "auth.signedOut.confirmLink",
+          "Connecting your account to an assistant needs a fresh sign-in. Sign in again to continue.",
+        );
       default:
         return "";
     }

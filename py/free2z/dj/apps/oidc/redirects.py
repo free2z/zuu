@@ -22,6 +22,8 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
+from .registration_policy import serialized_host
+
 KIND_LOOPBACK = "loopback"
 KIND_PRIVATE_SCHEME = "private_scheme"
 KIND_HTTPS = "https"
@@ -122,6 +124,29 @@ def classify(uri: str, *, allow_localhost: bool = False) -> str:
             f"{scheme}:/oauth/callback"
         )
     return KIND_PRIVATE_SCHEME
+
+
+def destination(uri: str, kind: str) -> str | None:
+    """Where an authorization response sent to ``uri`` goes, to show a person.
+
+    The host as a browser serializes it, with any non-default port; for a
+    private-use scheme, the scheme. ``None`` when the host is not one this
+    server can vouch for (non-ASCII, or a shape a browser would rewrite): the
+    caller must not show a guess.
+    """
+    try:
+        parts = urlsplit(uri)
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return None
+    if kind == KIND_PRIVATE_SCHEME:
+        return parts.scheme
+    if not parts.netloc.isascii():
+        return None
+    shown = serialized_host(host)
+    if shown is None:
+        return None
+    return shown if port in (None, 443 if kind == KIND_HTTPS else 80) else f"{shown}:{port}"
 
 
 def is_interactive_only(kind: str) -> bool:

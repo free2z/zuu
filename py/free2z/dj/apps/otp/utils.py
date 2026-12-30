@@ -151,14 +151,18 @@ def factor_binding(factor):
     ).hexdigest()
 
 
-def lock_factor(user):
+def lock_factor(user, *, no_key=False):
     """Account first, then existing factor, including pending enrolment.
 
     The account lock closes the absent-row gap. Call inside the issuer's
     transaction and retain it until credential issuance has completed.
     All enrolment mutations use this same order.
+
+    ``no_key`` takes the account FOR NO KEY UPDATE. That still excludes every
+    enrolment mutation (they take FOR UPDATE) but admits the KEY SHARE of a
+    foreign-key check, for an issuer that goes on to wait for another row.
     """
-    get_user_model().objects.select_for_update().only('pk').get(pk=user.pk)
+    get_user_model().objects.select_for_update(no_key=no_key).only('pk').get(pk=user.pk)
     return OTPSecret.objects.select_for_update().filter(user_id=user.pk).first()
 
 

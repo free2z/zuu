@@ -6625,6 +6625,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/MCPLinkResult'
           description: ''
+        '401':
+          description: 'Not signed in, or `insufficient_user_authentication`: approving
+            needs a sign-in that verified the account''s current second factor, if
+            it has one, and a recent sign-in for `mcp:transfer`, `mcp:spend`, `mcp:renew`
+            or `mcp:delete`. The request stays open; sign in again and repeat it.'
   /api/oauth/mcp/link/evaluate/:
     post:
       operationId: mcp_link_evaluate
@@ -13012,6 +13017,10 @@ components:
           type: string
         first_party:
           type: boolean
+        self_registered:
+          type: boolean
+          description: 'The app registered itself through `/api/oauth/register` and
+            no account owns it: nobody has verified its name or who made it.'
         child_directed:
           type: boolean
           description: 'The developer registered the app as directed to children or
@@ -13032,6 +13041,7 @@ components:
       - markup_bps
       - name
       - privacy_url
+      - self_registered
       - terms_url
     ConsentDecision:
       type: object
@@ -13070,6 +13080,22 @@ components:
           type: string
         application:
           $ref: '#/components/schemas/ConsentApplication'
+        redirect_kind:
+          allOf:
+          - $ref: '#/components/schemas/RedirectKindEnum'
+          description: |-
+            Where the authorization code goes: an `https` site, or an app on this device (`loopback`, `private_scheme`).
+
+            * `https` - https
+            * `loopback` - loopback
+            * `private_scheme` - private_scheme
+        redirect_host:
+          type: string
+          nullable: true
+          description: The host (with any non-default port) this request's redirect
+            goes to, as a browser writes it; the scheme for `private_scheme`. Null
+            when it is not a plain ASCII host, which a self-registered app may not
+            use.
         scopes:
           type: array
           items:
@@ -13124,6 +13150,8 @@ components:
       - cap_required
       - current_spend_cap
       - is_raise_step_up_required
+      - redirect_host
+      - redirect_kind
       - scope_descriptions
       - scopes
       - signed_in_username
@@ -16178,6 +16206,21 @@ components:
           minLength: 43
       required:
       - intent
+    MCPLinkApplication:
+      type: object
+      properties:
+        name:
+          type: string
+        client_id:
+          type: string
+        self_registered:
+          type: boolean
+          description: 'The app registered itself through `/api/oauth/register` and
+            no account owns it: nobody has verified its name or who made it.'
+      required:
+      - client_id
+      - name
+      - self_registered
     MCPLinkConnection:
       type: object
       properties:
@@ -16216,7 +16259,7 @@ components:
         account_matches:
           type: boolean
         application:
-          $ref: '#/components/schemas/MCPApplication'
+          $ref: '#/components/schemas/MCPLinkApplication'
         connection:
           $ref: '#/components/schemas/MCPLinkConnection'
         scopes:
@@ -18782,6 +18825,16 @@ components:
       - next_step
       - password_set
       - risk
+    RedirectKindEnum:
+      enum:
+      - https
+      - loopback
+      - private_scheme
+      type: string
+      description: |-
+        * `https` - https
+        * `loopback` - loopback
+        * `private_scheme` - private_scheme
     Registration:
       type: object
       properties:

@@ -7,13 +7,16 @@
   import { apiFetch } from "$lib/api/config";
   import { loginDestination } from "$lib/login-destination";
   import { scopeLabel } from "$lib/oidc/labels";
+  import SelfRegisteredNotice from "$lib/components/oidc/SelfRegisteredNotice.svelte";
   import {
     agentRequest,
     AgentRequestError,
     type AgentLinkPrompt,
   } from "$lib/oidc/mcp";
   import {
+    agentLinkSelection,
     clearAgentLinkIntent,
+    keepAgentLinkScopes,
     takeAgentLinkIntent,
   } from "$lib/oidc/agent-link-intent";
 
@@ -31,6 +34,7 @@
     | "error" = "loading";
   let message = "";
   let switching = false;
+  let needsSignIn = false;
 
   function clearIntent() {
     try {
@@ -41,8 +45,30 @@
     intent = null;
   }
 
+  // Reaching `window.sessionStorage` can itself throw when it is disabled.
+  function keptSelection(offered: string[]): string[] {
+    try {
+      return agentLinkSelection(window.sessionStorage, offered);
+    } catch {
+      return [...offered];
+    }
+  }
+
+  function keepSelection() {
+    try {
+      keepAgentLinkScopes(window.sessionStorage, selected);
+    } catch {
+      /* Storage unavailable. */
+    }
+  }
+
   function signIn() {
-    window.location.assign(loginDestination("/account/agent-link"));
+    window.location.assign(
+      loginDestination(
+        "/account/agent-link",
+        needsSignIn ? "confirm-link" : null,
+      ),
+    );
   }
 
   async function load() {
@@ -61,7 +87,7 @@
           body: JSON.stringify({ intent }),
         },
       );
-      selected = [...prompt.scopes];
+      selected = keptSelection(prompt.scopes);
       phase = "consent";
     } catch (error) {
       if (error instanceof AgentRequestError && error.status === 401)
@@ -76,8 +102,13 @@
     }
   }
 
+  /**
+   * Sign out, then sign in and come back to this request. Continues only on a
+   * confirmed sign-out: a surviving session would return here unchanged.
+   */
   async function switchAccount() {
     switching = true;
+    if (needsSignIn) keepSelection();
     message = "";
     try {
       const response = await apiFetch("/api/auth/logout/", {
@@ -87,10 +118,15 @@
       if (!response.ok && response.status !== 401) throw new Error();
       signIn();
     } catch {
-      message = $t(
-        "oauth.agent.switchFailed",
-        "Could not sign out. Try again before switching accounts.",
-      );
+      message = needsSignIn
+        ? $t(
+            "oauth.consent.reauth.logoutFailed",
+            "Free2Z could not sign you out to confirm it's you. Please try again.",
+          )
+        : $t(
+            "oauth.agent.switchFailed",
+            "Could not sign out. Try again before switching accounts.",
+          );
       switching = false;
     }
   }
@@ -100,6 +136,8 @@
       return;
     phase = "submitting";
     message = "";
+    needsSignIn = false;
+    if (allow) keepSelection();
     try {
       const result = await agentRequest<{ linked: boolean }>(
         "/api/oauth/mcp/link/",
@@ -117,7 +155,12 @@
       clearIntent();
       phase = allow ? "complete" : "denied";
     } catch (error) {
-      if (error instanceof AgentRequestError && error.status === 401)
+      if (error instanceof AgentRequestError && error.needsSignIn) {
+        // Nothing was granted and the request is still open. Keep the review
+        // on screen: fewer permissions may not need the fresh sign-in.
+        needsSignIn = true;
+        phase = "consent";
+      } else if (error instanceof AgentRequestError && error.status === 401)
         phase = "signin";
       else if (
         error instanceof AgentRequestError &&
@@ -223,6 +266,9 @@
     </div>
   {:else if prompt}
     <div class="space-y-4 rounded-lg border bg-card p-5">
+      {#if prompt.application.self_registered}
+        <SelfRegisteredNotice />
+      {/if}
       <dl class="space-y-3 text-sm">
         <div>
           <dt class="text-muted-foreground">
@@ -311,6 +357,27 @@
             "You can remove this access later in Connected apps.",
           )}
         </p>
+        {#if needsSignIn}
+          <div
+            class="space-y-3 rounded-md border p-3 text-sm"
+            role="alert"
+            data-testid="agent-link-reauth"
+          >
+            <p>
+              {$t(
+                "oauth.agent.reauth",
+                "To approve these permissions, sign in again. If your account uses two-factor authentication, you will need your code. You will be signed out of Free2Z and brought back to this request.",
+              )}
+            </p>
+            <Button
+              variant="outline"
+              disabled={switching}
+              onclick={switchAccount}
+            >
+              {$t("oauth.consent.reauth.button", "Sign in again")}
+            </Button>
+          </div>
+        {/if}
         <div class="flex flex-wrap gap-2">
           <Button
             disabled={phase === "submitting" || selected.length === 0}

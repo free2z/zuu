@@ -8,6 +8,8 @@ Free2Z MCP connects an assistant to accounts you authorize. The hosted server su
 
 Add your deployment's `/api/mcp` URL as a **Streamable HTTP** MCP server with OAuth authentication. Open the client's authorization link, sign in to Free2Z, check the displayed username and permissions, and approve. Use **Switch account** if the browser is signed into a different account. Free2Z sign-in stays in the browser; the MCP client receives access and refresh tokens.
 
+MCP clients register themselves, so Free2Z cannot vouch for the name they choose. The consent page marks such a client **Unverified app** and shows where the access is sent: a site's host, or an app on your device such as `127.0.0.1:49152` for a terminal client. Continue only if you started the connection and recognize the destination.
+
 ### Codex
 
 ```sh
@@ -70,6 +72,8 @@ For example, connect the assistant as `foobar`, then ask:
 You can also open **Connected apps → Agent connections → Add account** on the connection you own, enter `baz` and choose the requested permissions. Creating the consent link grants no access. Continue to account consent, switch to `baz` when prompted and approve; then ask the assistant to list accounts again. Links expire after ten minutes, and the connection must still be authorized when the account approves.
 
 The assistant calls `free2z_connect_account` with the exact username and gives you a browser link. Open it, sign in as `baz`, and review the application, connection owner `foobar`, requested account `baz` and permissions. The page states that `foobar`'s connection will be able to act as `baz`. The accounts can belong to different people; whoever owns `baz` must approve that delegation. A browser signed in as `foobar` cannot approve the request for `baz`.
+
+If `baz` uses two-factor authentication, the approving browser session must have signed in with the current authenticator code. Granting `mcp:spend`, `mcp:transfer`, `mcp:renew` or `mcp:delete` also needs a sign-in within the last five minutes. When either is missing, the page asks you to sign in again and returns to the same request with your choices kept. Leaving those four permissions unchecked removes the five-minute requirement.
 
 After approval, ask the assistant to list accounts again and select `baz` explicitly:
 

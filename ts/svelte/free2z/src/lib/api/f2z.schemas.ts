@@ -629,12 +629,28 @@ export interface ConsentApplication {
   privacy_url: string;
   terms_url: string;
   first_party: boolean;
+  /** The app registered itself through `/api/oauth/register` and no account owns it: nobody has verified its name or who made it. */
+  self_registered: boolean;
   /** The developer registered the app as directed to children or to all ages: the screen addresses the adult account holder. */
   child_directed: boolean;
   /** The app's EFFECTIVE markup right now (min of requested and approved). */
   markup_bps: number;
   markup_approval: MarkupApprovalEnum;
 }
+
+/**
+ * * `https` - https
+ * * `loopback` - loopback
+ * * `private_scheme` - private_scheme
+ */
+export type RedirectKindEnum = typeof RedirectKindEnum[keyof typeof RedirectKindEnum];
+
+
+export const RedirectKindEnum = {
+  https: 'https',
+  loopback: 'loopback',
+  private_scheme: 'private_scheme',
+} as const;
 
 /**
  * * `day` - per day
@@ -685,6 +701,19 @@ export type ConsentPromptScopeDescriptions = {[key: string]: string};
 export interface ConsentPrompt {
   signed_in_username: string;
   application: ConsentApplication;
+  /**
+     * Where the authorization code goes: an `https` site, or an app on this device (`loopback`, `private_scheme`).
+     *
+     * * `https` - https
+     * * `loopback` - loopback
+     * * `private_scheme` - private_scheme
+     */
+  redirect_kind: RedirectKindEnum;
+  /**
+     * The host (with any non-default port) this request's redirect goes to, as a browser writes it; the scheme for `private_scheme`. Null when it is not a plain ASCII host, which a self-registered app may not use.
+     * @nullable
+     */
+  redirect_host: string | null;
   /** The requested scopes, in request order. */
   scopes: string[];
   scope_descriptions: ConsentPromptScopeDescriptions;
@@ -3701,6 +3730,13 @@ export interface MCPIntent {
   intent: string;
 }
 
+export interface MCPLinkApplication {
+  name: string;
+  client_id: string;
+  /** The app registered itself through `/api/oauth/register` and no account owns it: nobody has verified its name or who made it. */
+  self_registered: boolean;
+}
+
 export interface MCPLinkConnection {
   id: string;
   primary_username: string;
@@ -3722,7 +3758,7 @@ export interface MCPLinkEvaluation {
   expected_username: string;
   signed_in_username: string;
   account_matches: boolean;
-  application: MCPApplication;
+  application: MCPLinkApplication;
   connection: MCPLinkConnection;
   scopes: string[];
   scope_descriptions: MCPLinkEvaluationScopeDescriptions;

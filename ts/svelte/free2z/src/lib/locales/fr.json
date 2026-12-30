@@ -395,7 +395,8 @@
       "sessionExpired": "Votre session est terminée. Reconnectez-vous pour continuer.",
       "reauthenticate": "L'app que vous connectez vous demande de confirmer qu'il s'agit bien de vous. Reconnectez-vous pour continuer.",
       "confirmLimit": "Augmenter la limite de dépense d’une app nécessite une connexion récente. Reconnectez-vous pour continuer.",
-      "deleteAccount": "La suppression de votre compte nécessite une connexion récente. Reconnectez-vous pour continuer."
+      "deleteAccount": "La suppression de votre compte nécessite une connexion récente. Reconnectez-vous pour continuer.",
+      "confirmLink": "Pour connecter votre compte à un assistant, une nouvelle connexion est nécessaire. Reconnectez-vous pour continuer."
     },
     "signInAgain": "Reconnectez-vous"
   },
@@ -3222,7 +3223,15 @@
       "createLink": "Créer un lien de consentement",
       "reviewLink": "Continuer vers le consentement du compte",
       "linkExpiry": "Ce lien expire dans 10 minutes. Après approbation, demandez à votre assistant de lister à nouveau les comptes.",
-      "addFailed": "La demande de liaison du compte n’a pas pu être confirmée. Aucun accès n’est accordé tant que le compte indiqué ne l’a pas approuvé. Vérifiez les applications connectées avant de réessayer."
+      "addFailed": "La demande de liaison du compte n’a pas pu être confirmée. Aucun accès n’est accordé tant que le compte indiqué ne l’a pas approuvé. Vérifiez les applications connectées avant de réessayer.",
+      "reauth": "Pour approuver ces autorisations, reconnectez-vous. Si votre compte utilise l’authentification à deux facteurs, vous aurez besoin de votre code. Vous serez déconnecté de Free2Z puis ramené à cette demande."
+    },
+    "selfRegistered": {
+      "title": "App non vérifiée",
+      "body": "Cette app s’est enregistrée elle-même. Free2Z n’a vérifié ni son nom ni son créateur.",
+      "site": "Si vous autorisez l’accès, il sera envoyé à ce site :",
+      "device": "Si vous autorisez l’accès, il sera envoyé à une app de cet appareil :",
+      "check": "Ne continuez que si vous avez lancé cette connexion vous-même et reconnaissez sa destination."
     }
   },
   "translationJobs": {

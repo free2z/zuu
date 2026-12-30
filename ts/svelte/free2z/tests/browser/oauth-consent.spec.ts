@@ -606,6 +606,53 @@ test("a third-party app gets no badge and says it is not made by Free2Z", async 
   );
 });
 
+for (const { kind, host, sentence } of [
+  {
+    kind: "https",
+    host: "assistant.example.test:8443",
+    sentence: "it is sent to this site:",
+  },
+  {
+    kind: "loopback",
+    host: "127.0.0.1:49152",
+    sentence: "it is sent to an app on this device:",
+  },
+]) {
+  test(`a self-registered app is marked unverified and shows its ${kind} destination`, async ({
+    page,
+  }) => {
+    const answer = consentAnswer({ redirect_kind: kind, redirect_host: host });
+    Object.assign(answer.consent.application, {
+      self_registered: true,
+      developer: null,
+    });
+    await mockAuthorize(page, {
+      evaluate: () => ({ status: 200, body: answer }),
+    });
+    await openConsent(page);
+    const notice = page.getByTestId("oauth-self-registered");
+    await expect(notice).toContainText("Unverified app");
+    await expect(notice).toContainText("Free2Z has not checked its name");
+    await expect(notice).toContainText(sentence);
+    await expect(page.getByTestId("oauth-self-registered-host")).toHaveText(
+      host,
+    );
+  });
+}
+
+test("an app with an owner carries no unverified marker", async ({ page }) => {
+  const answer = consentAnswer({
+    redirect_kind: "https",
+    redirect_host: "tutor.example.test",
+  });
+  Object.assign(answer.consent.application, { self_registered: false });
+  await mockAuthorize(page, {
+    evaluate: () => ({ status: 200, body: answer }),
+  });
+  await openConsent(page);
+  await expect(page.getByTestId("oauth-self-registered")).toHaveCount(0);
+});
+
 test("a second step-up after the fresh sign-in stops instead of looping", async ({
   page,
 }) => {
