@@ -437,12 +437,7 @@ async fn a_large_head_through_a_trusted_proxy_is_counted_the_same_way() {
         (17_000, "203.0.113.11", UPGRADED),
         (58_000, "203.0.113.12", UPGRADED),
         (58_000, "203.0.113.11", REFUSED),
-        // Larger than a load balancer forwards: answered, and not served.
-        (
-            70_000,
-            "203.0.113.13",
-            "HTTP/1.1 431 Request Header Fields Too Large",
-        ),
+        (70_000, "203.0.113.13", TOO_LARGE),
     ] {
         let mut stream = tokio::net::TcpStream::connect(protocol)
             .await
@@ -457,6 +452,52 @@ async fn a_large_head_through_a_trusted_proxy_is_counted_the_same_way() {
     }
 
     drop(held);
+    server.shutdown().await;
+}
+
+/// Larger than a load balancer forwards: answered, and not served.
+const TOO_LARGE: &str = "HTTP/1.1 431 Request Header Fields Too Large";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_head_just_over_the_proxied_limit_is_answered_however_it_is_split() {
+    let mut config = base();
+    config.listen.trusted_proxies = vec!["127.0.0.0/8".to_owned()];
+    let server = Server::start(config).await.expect("the relay starts");
+    let protocol = server.protocol_addr();
+
+    let sized = |total: usize| {
+        let build = |cookie: usize| {
+            with_forwarded_for(
+                &with_field(
+                    &handshake_for(protocol, "/relay/v1"),
+                    &format!("Cookie: {}", "c".repeat(cookie)),
+                ),
+                "203.0.113.10,198.51.100.5",
+            )
+        };
+        let request = build(total - build(0).len());
+        assert_eq!(request.len(), total);
+        request
+    };
+    for (total, wanted) in [
+        (65_536, UPGRADED),
+        (65_537, TOO_LARGE),
+        (65_600, TOO_LARGE),
+        (67_000, TOO_LARGE),
+    ] {
+        // Off the listener's own read boundaries, so the last read is short.
+        let request = sized(total);
+        let (first, rest) = request.as_bytes().split_at(1_000);
+        let mut stream = tokio::net::TcpStream::connect(protocol)
+            .await
+            .expect("the protocol listener accepts");
+        stream.set_nodelay(true).expect("nodelay is settable");
+        stream.write_all(first).await.expect("the start is written");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stream.write_all(rest).await.expect("the rest is written");
+        let head = response_head(&mut stream).await;
+        assert_eq!(head.lines().next(), Some(wanted), "{total}");
+    }
     server.shutdown().await;
 }
 

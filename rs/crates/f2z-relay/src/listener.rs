@@ -674,7 +674,15 @@ where
             if buffer.len() >= bound {
                 return Some(false);
             }
-            match stream.read(&mut chunk).await {
+            // A proxied head may not end past the bound, or it would be handed to
+            // a parser that drops it without an answer.
+            let room = if scan.whole {
+                READ_CHUNK.min(bound.saturating_sub(buffer.len()))
+            } else {
+                READ_CHUNK
+            };
+            let window = chunk.get_mut(..room).unwrap_or_default();
+            match stream.read(window).await {
                 Ok(0) | Err(_) => return None,
                 Ok(read) => buffer.extend_from_slice(chunk.get(..read).unwrap_or_default()),
             }
