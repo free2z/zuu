@@ -194,8 +194,7 @@
     // the price this dialog RENDERED, captured here rather than re-read
     // later. The confirmed route binds the debit to it under the creator's
     // row lock and answers 409 price_changed instead of charging anything
-    // else. The legacy POST /subscribe/ sends no price at all and
-    // charges whatever the creator's price is by the time it runs.
+    // else.
     const expectedPrice = price;
     const submittedCreatorId = creator.id;
     const submittedCreatorUsername = creator.username;

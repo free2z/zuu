@@ -232,8 +232,8 @@ def test_an_unchargeable_creator_keeps_its_own_answers(pair):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_a_price_edit_that_wins_the_lock_is_refused(pair, monkeypatch):
-    """The comparison happens under the creator's row lock."""
+def test_a_price_edited_while_the_request_runs_is_refused(pair, monkeypatch):
+    """The price in force at the charge counts, not the one first read."""
     fan, star = pair
     read_price = threading.Event()
     price_edited = threading.Event()

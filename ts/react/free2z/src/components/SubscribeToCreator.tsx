@@ -45,14 +45,9 @@ export const CreatorSubscribeContent = (props: SubscribeToCreatorProps) => {
 
   const isXS = useMediaQuery("(max-width: 310px)");
 
-  //. The legacy POST /api/tuzis/subscribe/{username} sends no price at
-  // all, so a creator who raises member_price between this dialog rendering
-  // and the fan clicking SUBSCRIBE is paid the NEW amount while the fan
-  // confirmed the old one -- with every server-side check passing, because
-  // by then the request itself resolves the new price. member_price allows
-  // six digits, so there is no upper bound on the gap. The confirmed route
-  // binds the debit to the price we RENDERED, under the creator's row lock,
-  // and refuses (409 price_changed) rather than charge anything else.
+  // The confirmed route binds the debit to the price we RENDERED, under the
+  // creator's row lock, and refuses (409 price_changed) rather than charge
+  // anything else.
   //
   // `price` is that rendered number: star.member_price until the server
   // tells us it moved, then the new one -- which the fan has to confirm

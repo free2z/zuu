@@ -1653,10 +1653,9 @@ class ConfirmedSubscribeView(APIView):
             "intent from that route to this one without paying twice. "
             "That replay is the ONE 200 on this route that expected_price "
             "does not constrain, and it cannot be: the legacy route records "
-            "no price, and did not always require one, so the amount it "
-            "debited is not recoverable from its receipt. Read it as 'this key already "
-            "bought this membership, on a route that charged whatever the "
-            "price was then' -- nothing is charged now, and `balance` is the "
+            "no price, so the amount it debited is not recoverable from its "
+            "receipt. Read it as 'this key already bought this membership' "
+            "-- nothing is charged now, and `balance` is the "
             "fan's real balance either way. The same applies to a receipt "
             "reached through X-Superseded-Idempotency-Key. That carry-over "
             "replay only happens while the membership it bought is still "
@@ -2137,10 +2136,12 @@ class CreatorSubscribeView(APIView):
                                 'purchase. '
                                 '`price_changed` means the creator\'s price is '
                                 'no longer expected_price (`current_price` '
-                                'carries it), and `creator_changed` that '
-                                'creator_id is not the creator in the URL. '
-                                'Nothing was charged and the key is not spent '
-                                'in either case.'
+                                'carries it); nothing was charged and the key '
+                                'is not spent. `creator_changed` means '
+                                'creator_id is not the creator in the URL; '
+                                'this request charged nothing, but the key was '
+                                'not looked up, so check my-subscriptions '
+                                'before retiring it.'
                             ),
                         },
                         'current_price': {

@@ -48,8 +48,9 @@ def comment_cost(comment):
 
     ``Comment.tuzis`` starts at the price but moves with every vote and score,
     so it cannot answer this later. The ``MADE_COMMENT`` event is written once,
-    in the transaction that debits the author, and is never changed. A comment
-    without one (older than the event) has no known price and counts as 0.
+    in the transaction that debits the author, and is never changed, so it can
+    be read before any lock is taken. A comment without one (older than the
+    event) has no known price and counts as 0.
     """
     amount = (
         Event.objects.filter(
@@ -65,12 +66,12 @@ def comment_cost(comment):
     return max(amount or Decimal("0"), Decimal("0"))
 
 
-def reward_amount(comment, author, score):
+def reward_amount(comment, author, score, cost):
     """How much of a positive ``score`` is paid to the author, in 2Z.
 
-    Never more than the comment cost, never more than what is left of the
-    author's rolling 24-hour allowance, and nothing for a comment that has
-    already been paid for.
+    Never more than the comment cost (:func:`comment_cost`), never more than
+    what is left of the author's rolling 24-hour allowance, and nothing for a
+    comment that has already been paid for.
 
     The caller holds the author's Creator row lock. Every credit to that
     account takes the same lock first, so two workers scoring two comments by
@@ -85,8 +86,7 @@ def reward_amount(comment, author, score):
         timezone.now() - REWARD_WINDOW,
     ))
     remaining = Decimal(settings.COMMENT_REWARD_DAILY_LIMIT_2Z) - paid
-    return max(
-        min(Decimal(score), comment_cost(comment), remaining), Decimal("0"))
+    return max(min(Decimal(score), cost, remaining), Decimal("0"))
 
 
 def catch_errors(callback):
@@ -169,6 +169,8 @@ def callback(message):
         raise RetryableScoringFailure() from exc
     print("score", score)
 
+    cost = comment_cost(comment) if score > 0 else None
+
     try:
         claim = idempotency.claim(**claim_kwargs)
     except idempotency.DuplicateRequest as duplicate:
@@ -199,7 +201,7 @@ def callback(message):
                 # keyed on the same identity as the idempotency claim above.
                 # The comment's score below still moves by the full value;
                 # only the 2Z paid to the author is limited.
-                moved = reward_amount(comment, user, score)
+                moved = reward_amount(comment, user, score, cost)
                 ledger.credit(
                     user, moved,
                     source=REWARD_SOURCE,
