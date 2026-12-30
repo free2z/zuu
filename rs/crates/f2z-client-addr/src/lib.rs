@@ -40,6 +40,10 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 /// The leading bits of an IPv6 address that name one client.
 const IPV6_CLIENT_PREFIX: u32 = 64;
 
+/// The widest network a list may name. No proxy fleet fills more than a /8, so
+/// a shorter prefix is taken for a typing mistake.
+const WIDEST_PREFIX: u32 = 8;
+
 /// The networks whose `X-Forwarded-For` is believed.
 ///
 /// For Google's external Application Load Balancer these are the "GFE proxy
@@ -63,7 +67,7 @@ impl fmt::Display for InvalidNetwork {
         write!(
             f,
             "{:?} is not a proxy network; write an address or a CIDR such as \
-             \"192.0.2.0/24\", with no host bits set and a prefix of at least 1",
+             \"192.0.2.0/24\", with no host bits set and a prefix of at least {WIDEST_PREFIX}",
             self.0
         )
     }
@@ -77,8 +81,8 @@ impl TrustedProxies {
     /// # Errors
     ///
     /// [`InvalidNetwork`], naming the first entry that is not an address or
-    /// CIDR, has host bits set, has a zero prefix (every address), or is an
-    /// IPv4-mapped IPv6 network (write the IPv4 one).
+    /// CIDR, has host bits set, is wider than a /8, or is an IPv4-mapped IPv6
+    /// network (write the IPv4 one).
     pub fn parse<I>(networks: I) -> Result<Self, InvalidNetwork>
     where
         I: IntoIterator,
@@ -129,7 +133,7 @@ impl Network {
             Some(digits) => digits.parse().ok()?,
             None => width,
         };
-        let usable = (1..=width).contains(&prefix)
+        let usable = (WIDEST_PREFIX..=width).contains(&prefix)
             && address.to_canonical() == address
             && network_address(address, prefix) == address;
         usable.then_some(Self { address, prefix })
@@ -391,7 +395,10 @@ mod tests {
             "35.191.0.1/16",
             "2600:2d00:1:1::1/64",
             "0.0.0.0/0",
+            "0.0.0.0/1",
+            "128.0.0.0/7",
             "::/0",
+            "2000::/3",
             "::ffff:35.191.0.0/112",
             "35.191.0.0/16,130.211.0.0/22",
         ] {

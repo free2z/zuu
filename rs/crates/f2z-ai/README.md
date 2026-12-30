@@ -569,7 +569,7 @@ right, which is where Google's external Application Load Balancer
 [documents it](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header);
 a missing or unusable header counts as the proxy's own address. `Forwarded` is
 never read, and `X-Forwarded-For` from an unlisted peer is ignored. IPv6 clients
-are counted by /64. The rule is shared with the relay in
+are counted by /64, with or without a list. The rule is shared with the relay in
 [`f2z-client-addr`](../f2z-client-addr). Behind Google's load balancer, list its
 [GFE proxy ranges](https://docs.cloud.google.com/load-balancing/docs/firewall-rules).
 

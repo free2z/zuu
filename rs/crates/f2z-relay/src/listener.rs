@@ -81,7 +81,9 @@
 //! For a peer that is its own source, §13.1's per-source connection and
 //! connection-rate limits run before the transport is spoken. A trusted proxy's
 //! connection is admitted against the relay-wide ceiling first and charged to
-//! its source when its head has been read, which [`HEAD_TIMEOUT`] bounds. Once
+//! its source when its whole head has been read. One that has not ended by
+//! [`MAX_PROXIED_HEAD`] is answered **431**, and one that has not ended by
+//! [`HEAD_TIMEOUT`] is closed: neither is served without a source. Once
 //! either limit refuses, the listener sends the same
 //! content-free **429 Too Many Requests** over the configured transport (TLS
 //! first when enabled). The answer does not depend on request bytes. A
@@ -130,6 +132,16 @@ const HEADER_FORWARDED_FOR: &[u8] = b"x-forwarded-for";
 /// connection before anything has been authenticated.
 const MAX_HEAD: usize = 16 * 1024;
 
+/// The same bound for a trusted proxy's connection, whose whole head is needed
+/// to know its source.
+///
+/// Google's classic Application Load Balancer documents 64 KiB as the most a
+/// request's URL and headers may total
+/// (<https://docs.cloud.google.com/load-balancing/docs/quotas>), and
+/// `tungstenite` accepts no larger handshake, so a head that has not ended by
+/// here is not one this relay could have served.
+const MAX_PROXIED_HEAD: usize = 64 * 1024;
+
 /// How much is read from the socket at a time while collecting the head.
 const READ_CHUNK: usize = 2048;
 
@@ -139,7 +151,8 @@ const READ_CHUNK: usize = 2048;
 /// There was no deadline on this phase at all before: `accept_hdr_async` would
 /// wait on a peer indefinitely, and it still does after the hand-off, so this
 /// bounds only how long the 426 path is willing to wait — it is not a security
-/// control. Ten seconds is §2.5's handshake budget, which is the figure this
+/// control. For a trusted proxy's connection it is a real deadline: there is no
+/// hand-off without a source, so the connection closes. Ten seconds is §2.5's handshake budget, which is the figure this
 /// connection is already judged against a moment later.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -232,6 +245,16 @@ const RATE_LIMITED: &str = concat!(
     "\r\n",
 );
 
+/// The constant answer to a trusted proxy's request whose head is larger than
+/// [`MAX_PROXIED_HEAD`]. The status is the load balancer's own for that case.
+const HEAD_TOO_LARGE: &str = concat!(
+    "HTTP/1.1 431 Request Header Fields Too Large\r\n",
+    "Connection: close\r\n",
+    "Content-Length: 0\r\n",
+    "Cache-Control: no-store\r\n",
+    "\r\n",
+);
+
 /// Why a listener could not be created.
 #[derive(Debug)]
 pub enum ListenError {
@@ -286,6 +309,17 @@ impl Gate {
     fn refused(&self, reason: Refusal) {
         Metrics::inc(&self.metrics.connections_refused);
         crate::log_debug!("connection refused", "reason" = refusal_code(reason));
+    }
+
+    /// Write a refusal if one of the response slots is free. The caller has
+    /// released its relay-wide claim, so the slots are what bound this.
+    async fn answer<S>(&self, stream: &mut S, response: &str)
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        if let Ok(_slot) = self.rate_limit_responses.try_acquire() {
+            write_refusal(stream, response).await;
+        }
     }
 }
 
@@ -400,12 +434,12 @@ async fn answer_rate_limit(stream: TcpStream, acceptor: Option<&TlsAcceptor>) {
             if let Ok(Ok(mut tls)) =
                 tokio::time::timeout(RATE_LIMIT_TLS_TIMEOUT, acceptor.accept(stream)).await
             {
-                write_rate_limit_response(&mut tls).await;
+                write_refusal(&mut tls, RATE_LIMITED).await;
             }
         }
         None => {
             let mut stream = stream;
-            write_rate_limit_response(&mut stream).await;
+            write_refusal(&mut stream, RATE_LIMITED).await;
         }
     }
 }
@@ -413,12 +447,12 @@ async fn answer_rate_limit(stream: TcpStream, acceptor: Option<&TlsAcceptor>) {
 /// Write the static response, close the write side, then drain a bounded
 /// amount of client input so unread bytes cannot make TCP discard the reply
 /// with a reset. Both the write and drain have fixed deadlines.
-async fn write_rate_limit_response<S>(stream: &mut S)
+async fn write_refusal<S>(stream: &mut S, response: &str)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let sent = tokio::time::timeout(RATE_LIMIT_WRITE_TIMEOUT, async {
-        stream.write_all(RATE_LIMITED.as_bytes()).await?;
+        stream.write_all(response.as_bytes()).await?;
         stream.flush().await?;
         stream.shutdown().await
     })
@@ -535,6 +569,13 @@ where
     let head = read_head(stream, &mut scan).await;
     let read = match &head {
         Head::Gone => return None,
+        Head::TooLarge => {
+            // Never charged, so never served; the claim goes first, as below.
+            drop(arrival);
+            Metrics::inc(&gate.metrics.connections_refused);
+            gate.answer(stream, HEAD_TOO_LARGE).await;
+            return None;
+        }
         Head::HandOver(prefix) | Head::NotAnUpgrade(prefix) => prefix,
     };
     let permit = match arrival {
@@ -551,16 +592,14 @@ where
                     // The same bounded answer the accept loop gives. The
                     // relay-wide claim is already released, so a refused source
                     // does not hold it while the response is written.
-                    if let Ok(_slot) = gate.rate_limit_responses.try_acquire() {
-                        write_rate_limit_response(stream).await;
-                    }
+                    gate.answer(stream, RATE_LIMITED).await;
                     return None;
                 }
             }
         }
     };
     match head {
-        Head::Gone => None,
+        Head::Gone | Head::TooLarge => None,
         Head::HandOver(prefix) => Some((prefix, permit)),
         Head::NotAnUpgrade(prefix) => {
             // Every step is best-effort: a peer that has already hung up is not
@@ -583,8 +622,12 @@ enum Head {
     NotAnUpgrade(Vec<u8>),
     /// Hand the stream to `accept_hdr_async`, replaying these bytes first.
     HandOver(Vec<u8>),
-    /// The peer went away before it said anything usable.
+    /// The peer went away before it said anything usable, or a trusted proxy's
+    /// connection ran out of time.
     Gone,
+    /// A trusted proxy's request whose head did not end within
+    /// [`MAX_PROXIED_HEAD`]. Answer it with a 431.
+    TooLarge,
 }
 
 // A derived `Debug` renders a `Vec<u8>` as a list of decimal integers, and
@@ -600,6 +643,7 @@ impl core::fmt::Debug for Head {
             }
             Self::HandOver(bytes) => write!(f, "HandOver(<redacted; {} bytes>)", bytes.len()),
             Self::Gone => f.write_str("Gone"),
+            Self::TooLarge => f.write_str("TooLarge"),
         }
     }
 }
@@ -611,6 +655,11 @@ where
 {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; READ_CHUNK];
+    let bound = if scan.whole {
+        MAX_PROXIED_HEAD
+    } else {
+        MAX_HEAD
+    };
     let verdict = tokio::time::timeout(HEAD_TIMEOUT, async {
         loop {
             match scan.feed(&buffer) {
@@ -622,7 +671,7 @@ where
             // field could still be past the bound, and refusing a working
             // client is far worse than leaving an exotic request on the old
             // behaviour.
-            if buffer.len() >= MAX_HEAD {
+            if buffer.len() >= bound {
                 return Some(false);
             }
             match stream.read(&mut chunk).await {
@@ -634,6 +683,9 @@ where
     .await;
 
     match verdict {
+        // The source is in the part that did not arrive.
+        Ok(Some(false)) if scan.whole && !scan.ended => Head::TooLarge,
+        Err(_) if scan.whole => Head::Gone,
         Ok(Some(true)) => Head::NotAnUpgrade(buffer),
         // Handing over, or out of time. Either way the bytes already read are
         // the start of the request and must go back.
@@ -649,7 +701,8 @@ enum Sniff {
     Answer,
     /// It is a handshake. Hand the stream over now, without waiting for the
     /// rest of the head — this is the path a real client takes, and it must
-    /// never wait on anything here.
+    /// never wait on anything here. (A [`HeadScan::whole`] scan reports it once
+    /// the head has ended, which the handshake parser waits for anyway.)
     HandOver,
     /// Not enough has arrived to say.
     Wait,
@@ -658,9 +711,9 @@ enum Sniff {
 /// An incremental, line-at-a-time scan of the request head.
 ///
 /// **This is not an HTTP parser and must not become one.** It reads no method,
-/// no target and no version, it interprets no header but one, and its entire
-/// output is the three-way choice above between code paths that already
-/// existed. RFC 6455 §4.1 requires `Upgrade: websocket` on every handshake, so
+/// no target and no version, it interprets no header but `Upgrade` — a
+/// [`Self::whole`] scan also notes where `X-Forwarded-For` values are, without
+/// reading them — and its output is the three-way choice above. RFC 6455 §4.1 requires `Upgrade: websocket` on every handshake, so
 /// a completed head without one is not a handshake — including the malformed
 /// near-miss that sends `Sec-WebSocket-Key` and forgets to ask for the
 /// upgrade, which never reaches [`reject`]'s 400 anyway because it never
@@ -1021,7 +1074,7 @@ mod tests {
         let started = tokio::time::Instant::now();
         tokio::time::timeout(
             RATE_LIMIT_WRITE_TIMEOUT + Duration::from_millis(10),
-            write_rate_limit_response(&mut stream),
+            write_refusal(&mut stream, RATE_LIMITED),
         )
         .await
         .expect("the response write/shutdown has its own deadline");
@@ -1162,21 +1215,22 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_proxied_connection_that_never_finishes_its_head_is_charged_to_the_proxy() {
+    async fn a_proxied_connection_that_never_finishes_its_head_is_closed_at_the_deadline() {
         let gate = gate(&["10.0.0.0/8"]);
-        let peer = IpAddr::from([10, 0, 0, 9]);
         let (mut client, mut server) = tokio::io::duplex(1024);
         client
-            .write_all(b"GET /relay/v1 HTTP/1.1\r\nX-Forwarded-For: 203.0.113.10,198.51.100.5\r\n")
+            .write_all(b"GET /relay/v1 HTTP/1.1\r\nUpgrade: websocket\r\n")
             .await
             .unwrap();
-        let arrival = Arrival::Proxied(gate.abuse.admit().unwrap(), peer);
+        let arrival = Arrival::Proxied(gate.abuse.admit().unwrap(), IpAddr::from([10, 0, 0, 9]));
         let started = tokio::time::Instant::now();
-        let (_, permit) = upgrade_or_answer(&mut server, arrival, &gate)
-            .await
-            .unwrap();
+        assert!(
+            upgrade_or_answer(&mut server, arrival, &gate)
+                .await
+                .is_none()
+        );
         assert_eq!(started.elapsed(), HEAD_TIMEOUT);
-        assert!(permit.source() == gate.abuse.key_for(peer));
+        assert_eq!(gate.abuse.open_connections(), 0);
     }
 
     #[test]

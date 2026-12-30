@@ -196,8 +196,7 @@ impl AbuseGuard {
     /// is not known until its request head has been read.
     ///
     /// The caller owes the result an [`Admission::attribute`] before serving
-    /// the connection, and a deadline on whatever it waits for first: until
-    /// then only the relay-wide ceiling bounds it.
+    /// the connection, and a deadline on whatever it waits for first.
     ///
     /// # Errors
     ///

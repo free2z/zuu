@@ -332,13 +332,13 @@ async fn per_source_rate_limit_returns_a_constant_http_429() {
     server.shutdown().await;
 }
 
-/// `request` with one more header line.
+/// `request` with one more header line at the end of its head.
+fn with_field(request: &str, field: &str) -> String {
+    request.replacen("\r\n\r\n", &format!("\r\n{field}\r\n\r\n"), 1)
+}
+
 fn with_forwarded_for(request: &str, value: &str) -> String {
-    request.replacen(
-        "\r\n\r\n",
-        &format!("\r\nX-Forwarded-For: {value}\r\n\r\n"),
-        1,
-    )
+    with_field(request, &format!("X-Forwarded-For: {value}"))
 }
 
 /// Open a WebSocket through `stream` for the client `value` names, and return
@@ -406,6 +406,58 @@ async fn behind_a_trusted_proxy_the_per_source_limit_counts_the_reported_client(
         drop(held);
         server.shutdown().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_head_through_a_trusted_proxy_is_counted_the_same_way() {
+    let mut config = base();
+    config.antiabuse.per_source_limits = true;
+    config.limits.max_connections_per_source = 1;
+    config.limits.new_connections_per_source_per_second = 100;
+    config.listen.trusted_proxies = vec!["127.0.0.0/8".to_owned()];
+    let server = Server::start(config).await.expect("the relay starts");
+    let protocol = server.protocol_addr();
+
+    // The proxy appends its field last, so it follows whatever made the head
+    // large.
+    let request = |cookie: usize, client: &str| {
+        with_forwarded_for(
+            &with_field(
+                &handshake_for(protocol, "/relay/v1"),
+                &format!("Cookie: {}", "c".repeat(cookie)),
+            ),
+            &format!("{client},198.51.100.5"),
+        )
+    };
+    let mut held = Vec::new();
+    for (cookie, client, wanted) in [
+        (0, "203.0.113.10", UPGRADED),
+        (17_000, "203.0.113.10", REFUSED),
+        (58_000, "203.0.113.10", REFUSED),
+        (17_000, "203.0.113.11", UPGRADED),
+        (58_000, "203.0.113.12", UPGRADED),
+        (58_000, "203.0.113.11", REFUSED),
+        // Larger than a load balancer forwards: answered, and not served.
+        (
+            70_000,
+            "203.0.113.13",
+            "HTTP/1.1 431 Request Header Fields Too Large",
+        ),
+    ] {
+        let mut stream = tokio::net::TcpStream::connect(protocol)
+            .await
+            .expect("the protocol listener accepts");
+        stream
+            .write_all(request(cookie, client).as_bytes())
+            .await
+            .expect("the request is written");
+        let head = response_head(&mut stream).await;
+        assert_eq!(head.lines().next(), Some(wanted), "{client} {cookie}");
+        held.push(stream);
+    }
+
+    drop(held);
+    server.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
