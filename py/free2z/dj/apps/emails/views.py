@@ -2103,7 +2103,7 @@ def _current_password_refusal(user, old_password):
             status=status.HTTP_429_TOO_MANY_REQUESTS,
         )
         response['Retry-After'] = str(
-            password_admission.CURRENT_PASSWORD_WINDOW_SECONDS
+            password_admission.ACCOUNT_WINDOW_SECONDS
         )
         return response
     if checked is password_admission.CurrentPassword.UNAVAILABLE:

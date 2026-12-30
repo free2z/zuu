@@ -293,7 +293,7 @@ class DisableOTPView(APIView):
                 if checked is password_admission.CurrentPassword.EXHAUSTED:
                     refusal = _attempts_exhausted(
                         password_admission.CURRENT_PASSWORD_EXHAUSTED_MESSAGE,
-                        password_admission.CURRENT_PASSWORD_WINDOW_SECONDS,
+                        password_admission.ACCOUNT_WINDOW_SECONDS,
                     )
                 elif checked is password_admission.CurrentPassword.UNAVAILABLE:
                     refusal = Response(

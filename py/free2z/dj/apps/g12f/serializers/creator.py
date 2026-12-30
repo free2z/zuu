@@ -67,7 +67,7 @@ class CurrentPasswordAttemptsExhausted(APIException):
     default_detail = password_admission.CURRENT_PASSWORD_EXHAUSTED_MESSAGE
     default_code = 'password_attempts_exhausted'
     # DRF's exception handler turns `wait` into Retry-After.
-    wait = password_admission.CURRENT_PASSWORD_WINDOW_SECONDS
+    wait = password_admission.ACCOUNT_WINDOW_SECONDS
 
 
 class CaptchaServiceUnavailable(APIException):

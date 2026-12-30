@@ -72,8 +72,8 @@ logger = logging.getLogger(__name__)
 USERNAME_FAILURE_LIMIT = 10
 USERNAME_WINDOW_SECONDS = 15 * 60
 
-CURRENT_PASSWORD_FAILURE_LIMIT = USERNAME_FAILURE_LIMIT
-CURRENT_PASSWORD_WINDOW_SECONDS = USERNAME_WINDOW_SECONDS
+ACCOUNT_FAILURE_LIMIT = USERNAME_FAILURE_LIMIT
+ACCOUNT_WINDOW_SECONDS = USERNAME_WINDOW_SECONDS
 CURRENT_PASSWORD_EXHAUSTED_MESSAGE = (
     "Too many incorrect passwords. Wait 15 minutes and try again."
 )
@@ -225,11 +225,11 @@ def check_current_password(user, password) -> CurrentPassword:
         logger.error("current-password counter namespace is not configured")
         return CurrentPassword.UNAVAILABLE
     try:
-        attempt = _claim(key, CURRENT_PASSWORD_WINDOW_SECONDS)
+        attempt = _claim(key, ACCOUNT_WINDOW_SECONDS)
     except _Unavailable:
         logger.exception("current-password counter unavailable")
         return CurrentPassword.UNAVAILABLE
-    if attempt > CURRENT_PASSWORD_FAILURE_LIMIT:
+    if attempt > ACCOUNT_FAILURE_LIMIT:
         return CurrentPassword.EXHAUSTED
     if not isinstance(password, str) or not check_password(password, user.password):
         return CurrentPassword.INCORRECT

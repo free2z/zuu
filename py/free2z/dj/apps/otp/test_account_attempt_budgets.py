@@ -40,7 +40,7 @@ EMAILS_CHANGE = "/api/emails/change-password"
 AUTH_CHANGE = "/api/auth/password/change/"
 
 CODE_LIMIT = utils.TOTP_ATTEMPT_LIMIT
-PASSWORD_LIMIT = password_admission.CURRENT_PASSWORD_FAILURE_LIMIT
+PASSWORD_LIMIT = password_admission.ACCOUNT_FAILURE_LIMIT
 
 _addresses = (f"198.51.100.{i % 250 + 1}" for i in itertools.count())
 
@@ -245,7 +245,7 @@ def test_no_password_is_checked_once_the_budget_is_spent(
 
     assert refused.status_code == 429, refused.content
     assert refused["Retry-After"] == str(
-        password_admission.CURRENT_PASSWORD_WINDOW_SECONDS)
+        password_admission.ACCOUNT_WINDOW_SECONDS)
     assert password_admission.CURRENT_PASSWORD_EXHAUSTED_MESSAGE in (
         refused.content.decode())
     compare.assert_not_called()
