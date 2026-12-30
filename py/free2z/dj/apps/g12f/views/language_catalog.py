@@ -287,7 +287,7 @@ class LanguageCatalogView(APIView):
         response["ETag"] = etag
         response["Cache-Control"] = CACHE_CONTROL
         # `Accept-Language` selects the naming locale; `Accept` selects the
-        # representation, and DRF still has the browsable renderer wired up, so
-        # the same URL really can answer two different byte streams.
+        # representation, and local development has the browsable renderer
+        # wired up, so the same URL really can answer two byte streams there.
         patch_vary_headers(response, ("Accept-Language", "Accept"))
         return response
