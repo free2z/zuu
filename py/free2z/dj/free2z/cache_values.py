@@ -23,8 +23,10 @@ logger = logging.getLogger(__name__)
 #: The ``VERSION`` of every shared alias: part of each Redis key, and changed
 #: whenever the stored format changes. Pods of two releases then never read
 #: each other's values during a rolling deploy. Version 1 was the format before
-#: JSON. A change starts every alias empty, so throttle counts restart and an
-#: OAuth sign-in that spans the two releases has to be started again.
+#: JSON. A change starts every alias empty, and an OAuth sign-in cannot span the
+#: two releases. The mobile callback runs in its own Deployment, which rolls
+#: before the web pods that store the state. While mobile social sign-in is
+#: enabled, a change therefore interrupts it until the web pods have rolled.
 CACHE_FORMAT_VERSION = 2
 
 #: Cloud Logging ``jsonPayload.event`` for a stored value that is not JSON.
