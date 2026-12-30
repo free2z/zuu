@@ -323,7 +323,7 @@ def test_subscription_lock_timeout_releases_claim_and_returns_retryable_409(
         body = {"creator_id": star.pk, "expected_price": "10"}
     else:
         path = f"/api/tuzis/subscribe/{star.username}"
-        body = {}
+        body = {"expected_price": "10"}
 
     with patch.object(
         tuzis_views,
@@ -353,7 +353,9 @@ def test_purchase_times_out_while_creator_lock_is_held_then_retries(
     key = make_key("creator-lock-timeout")
     confirmed = route == "confirmed"
     path = f"/api/tuzis/{'subscribe-confirmed' if confirmed else 'subscribe'}/{star.username}"
-    body = {"creator_id": star.pk, "expected_price": "10"} if confirmed else {}
+    body = {"expected_price": "10"}
+    if confirmed:
+        body["creator_id"] = star.pk
     headers = {} if route == "legacy_without_key" else {"HTTP_IDEMPOTENCY_KEY": key}
     transfers_before = Transfer.objects.count()
     connected = threading.Event()
@@ -806,7 +808,7 @@ def test_legacy_charge_then_recovery_replays_own_receipt_without_double_charge(
     b_client.force_authenticate(user=payer_b)
     charged = b_client.post(
         f"/api/tuzis/subscribe/{star.username}",
-        {},
+        {"expected_price": "10"},
         HTTP_IDEMPOTENCY_KEY=key,
         format="json",
     )

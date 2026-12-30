@@ -286,11 +286,11 @@ IDEMPOTENCY_KEY_PARAMETER = OpenApiParameter(
         "Omit the header entirely and every POST is an independent request, "
         "protected only by a coarse 60-second server-side debounce -- a retry "
         "after that window charges another month. "
-        "This endpoint also binds no price: it charges the creator's price "
-        "as of the request. Interactive clients that showed the fan a price "
-        "should use POST /api/tuzis/subscribe-confirmed/{username}/ with "
-        "expected_price instead, which refuses (409 `price_changed`) rather "
-        "than charge an amount the fan never saw."
+        "A new charge is always bound to expected_price, exactly as on POST "
+        "/api/tuzis/subscribe-confirmed/{username}/: 409 `price_changed` when "
+        "the creator's current price differs, 400 `invalid_request` when no "
+        "price was sent. A key that already completed still replays without "
+        "one, because a replay charges nothing."
     ),
 )
 
@@ -299,6 +299,33 @@ def _credit_error(code, message, http_status, **fields):
     return Response(
         {"code": code, "error": message, **fields},
         status=http_status,
+    )
+
+
+def _expected_price_required():
+    return _credit_error(
+        "invalid_request",
+        "expected_price must be a non-negative whole 2Z amount.",
+        status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _creator_changed():
+    return _credit_error(
+        "creator_changed",
+        "The creator changed before this purchase completed.",
+        status.HTTP_409_CONFLICT,
+    )
+
+
+def _price_changed(mismatch):
+    return _credit_error(
+        "price_changed",
+        "The creator's current membership price differs from the confirmed price.",
+        status.HTTP_409_CONFLICT,
+        current_price=(
+            str(mismatch.current) if mismatch.current is not None else None
+        ),
     )
 
 
@@ -778,10 +805,9 @@ def _spent_on_a_membership_that_ended():
     CHARGE IT -- fall through to a normal claim, which an earlier revision of
     this branch did -- is a debit under a key the CLIENT still considers
     unresolved. Expiry proves the entitlement ended; it does not prove the
-    fan asked for another month under that same key, and on the legacy route
-    the debit is not even price-bound (codex adversarial review, round 4:
-    "`return None` converts a known completed purchase into permission for
-    another debit on the price-unbound legacy route").
+    fan asked for another month under that same key (codex adversarial
+    review, round 4: "`return None` converts a known completed purchase into
+    permission for another debit").
 
     So: 409 `idempotency_mismatch` with `key_resolved: true`, which both
     bundles already act on -- retire the key, tell the fan the attempt was
@@ -1091,10 +1117,9 @@ def _confirmed_subscribe_receipt(
         )
     if _replay_would_report_a_lapsed_membership(sub):
         # Same rule as the other direction, and note it is NOT "fall through
-        # and charge": this route binds no price at all, so a debit here on
-        # the strength of an expired receipt is a charge at whatever the
-        # creator's price happens to be, under a key the client still
-        # considers unresolved.
+        # and charge": a debit here on the strength of an expired receipt
+        # would be a second purchase under a key the client still considers
+        # unresolved.
         return _spent_on_a_membership_that_ended()
     fan.refresh_from_db(fields=["tuzis"])
     subscription = body.get("subscription")
@@ -1627,9 +1652,9 @@ class ConfirmedSubscribeView(APIView):
             "claimed anew, so a client may move an outstanding purchase "
             "intent from that route to this one without paying twice. "
             "That replay is the ONE 200 on this route that expected_price "
-            "does not constrain, and it cannot be: the legacy route binds no "
-            "price and records none, so the amount it debited is not "
-            "recoverable from its receipt. Read it as 'this key already "
+            "does not constrain, and it cannot be: the legacy route records "
+            "no price, and did not always require one, so the amount it "
+            "debited is not recoverable from its receipt. Read it as 'this key already "
             "bought this membership, on a route that charged whatever the "
             "price was then' -- nothing is charged now, and `balance` is the "
             "fan's real balance either way. The same applies to a receipt "
@@ -1676,11 +1701,7 @@ class ConfirmedSubscribeView(APIView):
             )
         serializer = ConfirmedSubscriptionRequestSerializer(data=request.data)
         if not serializer.is_valid():
-            return _credit_error(
-                "invalid_request",
-                "expected_price must be a non-negative whole 2Z amount.",
-                status.HTTP_400_BAD_REQUEST,
-            )
+            return _expected_price_required()
         expected_price = serializer.validated_data["expected_price"]
         requested_creator_id = serializer.validated_data.get("creator_id")
         target_username = kwargs.get("username")
@@ -1732,11 +1753,7 @@ class ConfirmedSubscribeView(APIView):
             requested_creator_id is not None
             and requested_creator_id != star.pk
         ):
-            return _credit_error(
-                "creator_changed",
-                "The creator changed before this purchase completed.",
-                status.HTTP_409_CONFLICT,
-            )
+            return _creator_changed()
 
         compatibility_request_hash = idempotency.fingerprint({
             "creator": star.pk,
@@ -1882,16 +1899,7 @@ class ConfirmedSubscribeView(APIView):
                 return _credit_error(str(exc), "This utility sharing transfer is temporarily unavailable.", status.HTTP_409_CONFLICT)
             except ledger.ExpectedPriceMismatch as mismatch:
                 idempotency.release(claim)
-                return _credit_error(
-                    "price_changed",
-                    "The creator's current membership price differs from the confirmed price.",
-                    status.HTTP_409_CONFLICT,
-                    current_price=(
-                        str(mismatch.current)
-                        if mismatch.current is not None
-                        else None
-                    ),
-                )
+                return _price_changed(mismatch)
             except ledger.InactiveCreator:
                 idempotency.release(claim)
                 return _credit_error(
@@ -1969,8 +1977,6 @@ class SubscriptionStatusView(APIView):
 class CreatorSubscribeView(APIView):
     """
     Subscribe the request.user as a fan to the star in the urls.
-
-    Add another 30 days if repeated... hrm...
     """
 
     permission_classes = [IsAuthenticated]
@@ -1996,6 +2002,15 @@ class CreatorSubscribeView(APIView):
 
     @extend_schema(
         parameters=[IDEMPOTENCY_KEY_PARAMETER],
+        request=ConfirmedSubscriptionRequestSerializer,
+        description=(
+            "Buy 30 days of the creator's membership at the price the fan "
+            "agreed to. expected_price is required for a new charge, exactly "
+            "as on POST /api/tuzis/subscribe-confirmed/{username}, which new "
+            "clients should use: it also returns the fan's balance and the "
+            "subscription. A key that already completed replays here with or "
+            "without expected_price and charges nothing."
+        ),
         # A retry protocol a client cannot type against is a retry protocol it
         # will not follow. The spec previously said "No response body" for the
         # 200 and did not mention 409 at all, so a generated client saw `void`
@@ -2065,14 +2080,18 @@ class CreatorSubscribeView(APIView):
                                 'charged; do NOT discard the key and mint '
                                 'another on a retry -- check '
                                 'my-subscriptions first, because the original '
-                                'request under that key may have completed.'
+                                'request under that key may have completed. '
+                                '`invalid_request` when a new purchase has no '
+                                'valid expected_price; nothing was charged '
+                                'and the key is not spent.'
                             ),
                         },
                     },
                 },
                 description=(
                     'Not chargeable: subscribing to yourself, the creator '
-                    'set no member price, or the Idempotency-Key header is '
+                    'set no member price, expected_price is missing or '
+                    'invalid, or the Idempotency-Key header is '
                     'present but is not a UUIDv4 (`code` says which).'
                 ),
             ),
@@ -2115,7 +2134,22 @@ class CreatorSubscribeView(APIView):
                                 '`subscription_intent_abandoned` means '
                                 'authenticated recovery fenced this key; retire '
                                 'it and use a fresh key for a deliberate new '
-                                'purchase.'
+                                'purchase. '
+                                '`price_changed` means the creator\'s price is '
+                                'no longer expected_price (`current_price` '
+                                'carries it), and `creator_changed` that '
+                                'creator_id is not the creator in the URL. '
+                                'Nothing was charged and the key is not spent '
+                                'in either case.'
+                            ),
+                        },
+                        'current_price': {
+                            'type': 'string',
+                            'format': 'decimal',
+                            'nullable': True,
+                            'description': (
+                                'Only on `price_changed`: the price to show '
+                                'the fan before asking again.'
                             ),
                         },
                         # Published because it is the ONLY escape from a
@@ -2182,6 +2216,17 @@ class CreatorSubscribeView(APIView):
                 data={'error': "Don't subscribe to yourself, lol"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        # The price the fan agreed to. Without a valid one nothing new is
+        # charged; the refusal waits until after the receipt lookups below, so
+        # a key that already paid still replays for a client that sends none.
+        terms = ConfirmedSubscriptionRequestSerializer(data=request.data)
+        expected_price = None
+        if terms.is_valid():
+            expected_price = terms.validated_data["expected_price"]
+            creator_id = terms.validated_data.get("creator_id")
+            if creator_id is not None and creator_id != star.pk:
+                return _creator_changed()
 
         raw_idem_key = request.headers.get(self.IDEMPOTENCY_HEADER)
         idem_key = _idempotency_key(request)
@@ -2326,6 +2371,11 @@ class CreatorSubscribeView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            if expected_price is None:
+                if claim is not None:
+                    idempotency.release(claim)
+                return _expected_price_required()
+
             try:
                 # ONE transaction covering the charge AND the recording of the
                 # idempotency result. This is what makes an unfinished claim mean
@@ -2343,7 +2393,7 @@ class CreatorSubscribeView(APIView):
                         star=star,
                         fan=fan,
                         defaults={
-                            'max_price': star.member_price,
+                            'max_price': expected_price,
                         },
                     )
                     # extend() is idempotent within SUBSCRIBE_DEBOUNCE and returns
@@ -2357,7 +2407,10 @@ class CreatorSubscribeView(APIView):
                     # an incident — unable to tell whether 2Z moved on a 2Z
                     # endpoint. `expires` rides along so the client can show the
                     # real membership end date instead of assuming +30 days.
-                    charged = sub.extend(_debounce_at=debounce_at)
+                    charged = sub.extend(
+                        expected_price=expected_price,
+                        _debounce_at=debounce_at,
+                    )
                     body = {
                         'charged': charged,
                         'expires': sub.expires.isoformat(),
@@ -2378,6 +2431,9 @@ class CreatorSubscribeView(APIView):
             except ledger.SubscriptionRetryRequired:
                 idempotency.release(claim)
                 return _credit_error("subscription_retryable", "Membership changed; retry with the same key.", status.HTTP_409_CONFLICT)
+            except ledger.ExpectedPriceMismatch as mismatch:
+                idempotency.release(claim)
+                return _price_changed(mismatch)
             except _SubscriptionIntentAbandoned:
                 if claim is not None:
                     idempotency.release(claim)

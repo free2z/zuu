@@ -70,16 +70,17 @@ def balance(user):
     return Creator.objects.values_list('tuzis', flat=True).get(pk=user.pk)
 
 
-def make_comment(creator_factory, **creator_fields):
+def make_comment(creator_factory, *, price=1, **creator_fields):
     author = creator_factory(**creator_fields)
-    comment = Comment.objects.create(author=author, content='hello', tuzis=1)
+    comment = Comment.objects.create(
+        author=author, content='hello', tuzis=price)
     return author, comment
 
 
 @pytest.mark.django_db(transaction=True)
 def test_replayed_score_credits_once(creator_factory, monkeypatch):
     author, comment = make_comment(
-        creator_factory, tuzis=Decimal('10'), username='author')
+        creator_factory, price=5, tuzis=Decimal('10'), username='author')
     monkeypatch.setattr(aiscore_comments, 'score_content', lambda _content: 5)
 
     first = Message(comment)
@@ -89,7 +90,7 @@ def test_replayed_score_credits_once(creator_factory, monkeypatch):
 
     comment.refresh_from_db()
     assert balance(author) == Decimal('15')
-    assert comment.tuzis == 6
+    assert comment.tuzis == 10
     assert Event.objects.filter(
         type='AISCORE_COMMENT', object_id=str(comment.uuid)).count() == 1
     claim = IdempotencyKey.objects.get(
@@ -103,7 +104,7 @@ def test_replayed_score_credits_once(creator_factory, monkeypatch):
 def test_concurrent_first_deliveries_commit_effects_once(
         creator_factory, monkeypatch):
     author, comment = make_comment(
-        creator_factory, tuzis=Decimal('10'), username='concurrent')
+        creator_factory, price=5, tuzis=Decimal('10'), username='concurrent')
     scoring_barrier = threading.Barrier(2)
     score_calls = 0
     score_calls_lock = threading.Lock()
@@ -134,7 +135,7 @@ def test_concurrent_first_deliveries_commit_effects_once(
     comment.refresh_from_db()
     assert score_calls == 2
     assert balance(author) == Decimal('15')
-    assert comment.tuzis == 6
+    assert comment.tuzis == 10
     assert Event.objects.filter(
         type='AISCORE_COMMENT', object_id=str(comment.uuid)).count() == 1
     assert IdempotencyKey.objects.filter(
@@ -317,7 +318,7 @@ def test_permanently_missing_comment_is_acked_without_provider_call(
 def test_stale_in_flight_claim_is_taken_over_after_scoring(
         creator_factory, monkeypatch):
     author, comment = make_comment(
-        creator_factory, tuzis=Decimal('10'), username='stale')
+        creator_factory, price=5, tuzis=Decimal('10'), username='stale')
     original = IdempotencyKey.objects.create(
         scope='aiscore_comment', user=author, key=str(comment.uuid))
     IdempotencyKey.objects.filter(pk=original.pk).update(
@@ -475,7 +476,7 @@ def test_stringified_score_is_coerced_and_acked_once(
     """A numeric string score ("5") is coerced to an int and applied once,
     never crashing the transaction into a NACK/redelivery loop."""
     author, comment = make_comment(
-        creator_factory, tuzis=Decimal('10'), username='string-score')
+        creator_factory, price=5, tuzis=Decimal('10'), username='string-score')
     client = _FakeOpenAIClient(json.dumps({'score': '5'}))
     monkeypatch.setattr(openai_util, 'oai_client', client)
     message = Message(comment)
@@ -486,7 +487,7 @@ def test_stringified_score_is_coerced_and_acked_once(
     assert (message.acks, message.nacks) == (1, 0)
     assert client.calls == 1
     assert balance(author) == Decimal('15')
-    assert comment.tuzis == 6
+    assert comment.tuzis == 10
     assert Event.objects.filter(
         type='AISCORE_COMMENT', object_id=str(comment.uuid)).count() == 1
     assert IdempotencyKey.objects.get(
@@ -504,7 +505,8 @@ def test_out_of_range_score_is_clamped_before_crediting(
     documented max of 5 at the provider boundary, never credited in full.
     """
     author, comment = make_comment(
-        creator_factory, tuzis=Decimal('10'), username='huge-score')
+        creator_factory, price=50, tuzis=Decimal('10'),
+        username='huge-score')
     client = _FakeOpenAIClient(json.dumps({'score': '100000000000000'}))
     monkeypatch.setattr(openai_util, 'oai_client', client)
     message = Message(comment)
@@ -514,6 +516,6 @@ def test_out_of_range_score_is_clamped_before_crediting(
     comment.refresh_from_db()
     assert (message.acks, message.nacks) == (1, 0)
     assert client.calls == 1
-    # Clamped to MAX_SCORE (5), not the raw magnitude.
+    # Clamped to MAX_SCORE (5), not the raw magnitude or the price (50).
     assert balance(author) == Decimal('15')
-    assert comment.tuzis == 6
+    assert comment.tuzis == 55

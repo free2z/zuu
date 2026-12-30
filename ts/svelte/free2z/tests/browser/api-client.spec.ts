@@ -198,13 +198,17 @@ test("the subscribe POST carries a stable Idempotency-Key (#1003)", async ({
     // Exactly what ProfileSubscribe/SubscribeToCreator do, twice: the first
     // attempt, then the retry after the 15s abort the user is told to make.
     const first = idem.subscribeIdempotencyKey("astar");
-    await tuzis.tuzisSubscribeCreate("astar", {
-      headers: { "Idempotency-Key": first },
-    });
+    await tuzis.tuzisSubscribeCreate(
+      "astar",
+      { expected_price: "10" },
+      { headers: { "Idempotency-Key": first } },
+    );
     const second = idem.subscribeIdempotencyKey("astar");
-    await tuzis.tuzisSubscribeCreate("astar", {
-      headers: { "Idempotency-Key": second },
-    });
+    await tuzis.tuzisSubscribeCreate(
+      "astar",
+      { expected_price: "10" },
+      { headers: { "Idempotency-Key": second } },
+    );
 
     return { first, second };
   });

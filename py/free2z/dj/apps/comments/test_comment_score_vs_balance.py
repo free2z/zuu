@@ -8,7 +8,8 @@ drops the ledger call) shows up as a wrong number rather than a quiet change:
 
 * upvote / downvote: voter -1 2Z, author balance unchanged, score +/-1
 * vote with no balance: 402, nothing moves (balance, score, events)
-* AI score > 0: author +score 2Z, score +score
+* AI score > 0: author +score 2Z up to the comment's price, score +score
+  (test_comment_reward_limits.py covers the limits)
 * AI score < 0 with a smaller balance: author clamped to 0 (debit_up_to),
   Event records what actually moved, score still moves by the full score
 """
@@ -82,13 +83,13 @@ def test_vote_without_balance_moves_nothing(api_client, creator_factory):
 @pytest.mark.django_db(transaction=True)
 def test_positive_ai_score_credits_author_and_score(creator_factory, monkeypatch):
     author = creator_factory(username="sv-ai-pos", tuzis=Decimal("10.250"))
-    comment = Comment.objects.create(author=author, content="hello", tuzis=1)
+    comment = Comment.objects.create(author=author, content="hello", tuzis=4)
     monkeypatch.setattr(aiscore_comments, "score_content", lambda _c: 4)
 
     aiscore_comments.callback(Message(comment))
 
     assert balance(author) == Decimal("14.250")
-    assert score(comment) == 5
+    assert score(comment) == 8
     assert Event.objects.get(
         type="AISCORE_COMMENT", object_id=str(comment.uuid)
     ).amount == 4
