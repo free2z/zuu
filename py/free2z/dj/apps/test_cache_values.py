@@ -213,6 +213,34 @@ def test_counters_stay_atomic_redis_integers(shared):
         shared.incr("absent")
 
 
+@needs_redis
+def test_callers_that_use_the_raw_client_read_their_own_values(shared):
+    """These encode or decode around a script instead of through ``get``."""
+    from dj.apps.dyte import client as dyte
+    from dj.apps.search.drf_filters import (
+        cached_query_embedding,
+        store_query_embedding,
+    )
+    from dj.apps.social.state import pop_state, store_state
+
+    store_query_embedding("privacy", [0.5, -1.25, 3.0])
+    assert cached_query_embedding("privacy") == [0.5, -1.25, 3.0]
+
+    store_state("state-1", {"provider": "x", "mobile": False})
+    assert pop_state("state-1") == {"provider": "x", "mobile": False}
+    assert pop_state("state-1") is None
+
+    shared.client.get_client(write=True).set(
+        shared.make_key("socialstate:state-2"), UNREADABLE["earlier format"],
+    )
+    assert pop_state("state-2") is None
+
+    generation = dyte._count_generation("room")
+    dyte._write_count_if_current("room", generation, 3, {"version": 1, "count": 3})
+    assert shared.get(dyte._count_snapshot_key("room")) == {"version": 1, "count": 3}
+    assert shared.get(dyte._count_cache_keys("room")[0]) == 3
+
+
 # ----------------------------------------------------------------- settings
 
 
