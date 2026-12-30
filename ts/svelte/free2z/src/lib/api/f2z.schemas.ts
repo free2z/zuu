@@ -1835,6 +1835,24 @@ export interface ConversationDetail {
   readonly tags: string;
 }
 
+export interface ConversationReply {
+  readonly id: number;
+  readonly ai_model: AIModel;
+  readonly personality: AIPersonality;
+  readonly user: CreatorList;
+  /** An estimate counts visible tokens when final usage is missing. */
+  usage_source?: string;
+  /** admitted_ceiling indicates a completed reasoning answer without final usage. The charge equals the authorized maximum. */
+  settlement_basis?: string;
+  tuzis_charged?: number;
+  user_input: string;
+  readonly response: string;
+  readonly created_at: string;
+  readonly updated_at: string;
+  /** @nullable */
+  conversation?: string | null;
+}
+
 /**
  * * `fixed` - fixed
  * * `metered` - metered
@@ -3816,6 +3834,10 @@ export interface MeteredPromptRequest {
  * The reply and exactly what it cost.
  */
 export interface MeteredPromptResponse {
+  /** An estimate counts visible tokens when final usage is missing. */
+  usage_source?: string;
+  /** admitted_ceiling indicates a completed reasoning answer without final usage. The charge equals the authorized maximum. */
+  settlement_basis?: string;
   /** The model's reply. */
   response: string;
   /** The provider that received the prompt. */
@@ -3828,7 +3850,7 @@ export interface MeteredPromptResponse {
   tuzis_charged: number;
   /** Total prompt tokens reported by the provider, including cached and cache-write input; falls back to the model tokenizer when usage is unavailable. */
   input_tokens: number;
-  /** Output tokens billed for the reply, including any hidden reasoning tokens the provider bills as output. */
+  /** Provider output tokens, including reported reasoning, or an estimate of visible reply tokens when final usage is unavailable. */
   output_tokens: number;
 }
 

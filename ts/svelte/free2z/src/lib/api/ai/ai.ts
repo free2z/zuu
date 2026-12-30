@@ -34,6 +34,7 @@ import type {
   AiPublicConversationsPromptresponsesListParams,
   Conversation,
   ConversationDetail,
+  ConversationReply,
   CreatorAIOptionsResponse,
   CreatorPromptQuote,
   CreatorPromptQuoteResponse,
@@ -485,7 +486,7 @@ export const aiConversationsPromptresponsesCreate = (
 ) => {
 
 
-      return customInstance<PromptResponse>(
+      return customInstance<ConversationReply>(
       {url: `/api/ai/conversations/${conversationId}/promptresponses/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: promptRequest, signal

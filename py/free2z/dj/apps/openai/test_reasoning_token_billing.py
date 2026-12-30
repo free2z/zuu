@@ -592,20 +592,24 @@ def test_terminal_adapter_stream_without_usage_remains_successful(monkeypatch):
     assert result.settlement_output_tokens == result.output_tokens
 
 
+@pytest.mark.parametrize("model", ["openai_reasoning", "xai_reasoning"])
 def test_deadline_during_hidden_reasoning_uses_visible_estimate(
-        monkeypatch):
+        monkeypatch, model):
     """Empty adapter deltas keep the deadline live while reasoning is hidden."""
-    client = FakeOpenAIClient([_openai_chunks("openai_reasoning")[0]] * 3)
+    heartbeat = _openai_chunks(model)[0]
+    heartbeat.choices[0].delta.content = ""
+    client = FakeOpenAIClient([heartbeat] * 3)
     monkeypatch.setattr(providers, "get_client", lambda provider: client)
     readings = iter((0, 0, 171))
     monkeypatch.setattr(
         "dj.apps.openai.models.time",
         SimpleNamespace(monotonic=lambda: next(readings)))
-    ai_model = AIModel(**_row("openai_reasoning"))
+    ai_model = AIModel(**_row(model))
 
     result = generate_reply(
         ai_model, [{"role": "user", "content": "q"}], 10, 4096)
 
+    assert not result.settle_at_admission
     assert result.response_text == ""
     assert result.output_tokens == 0
     assert result.settlement_output_tokens == 0
@@ -1055,3 +1059,73 @@ def test_terminal_answer_without_usage_survives_disconnect_and_replays(
     assert replay.data == response.data
     assert balance(user) == charged_balance
     assert calls == [1]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("endpoint", ["conversation", "prompt", "fractional"])
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_finished_unmetered_reasoning_settles_its_original_hold_and_replays(
+        endpoint, disconnect, creator_factory, monkeypatch):
+    """Replay the same SDK terminal chunk with and without a clean EOF."""
+    from dj.apps.ledger import api
+    from dj.apps.openai.views import MeteredPromptView
+
+    ai_model = AIModel.objects.create(**_row("xai_reasoning"))
+    user, conversation = _conversation(creator_factory, ai_model, tuzis="10000")
+    key = str(uuid.uuid4())
+    client = _client(user)
+    held = []
+    quantum = Decimal("0.001") if endpoint == "fractional" else None
+    if quantum:
+        monkeypatch.setattr(MeteredPromptView, "pricing_quantum", quantum)
+
+    def completed(**_):
+        held.append(api.from_m2z(api.read_balance(user.pk).held))
+        yield from _openai_chunks("xai_reasoning")[:-1]
+        if disconnect:
+            raise TimeoutError("fixture disconnect after finish")
+
+    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=completed)))
+    sdk.with_options = lambda **_: sdk
+    monkeypatch.setattr(providers, "get_client", lambda _: sdk)
+    if endpoint == "conversation":
+        path = f"/api/ai/conversations/{conversation.pk}/promptresponses/"
+        body = {"user_input": "q", "max_output_tokens": 256}
+        _, estimated_input = conversation.build_messages("q")
+    else:
+        path = "/api/ai/prompt/"
+        body = {"model": str(ai_model.pk), "prompt": "q", "max_output_tokens": 256}
+        estimated_input = num_tokens_from_messages([
+            {"role": "system", "content": ai_model.system_message},
+            {"role": "user", "content": "q"},
+        ], ai_model.model)
+
+    def post():
+        return client.post(path, body, format="json", HTTP_IDEMPOTENCY_KEY=key)
+
+    ceiling = ai_model.get_admission_price(estimated_input, 256, quantum=quantum)
+    first = post()
+    assert first.status_code == 200, first.content
+    text = RECORDINGS["xai_reasoning"]["visible_text"]
+    visible = num_tokens_from_text(text, ai_model.model)
+    assert first.data["response"] == text
+    assert first.data["usage_source"] == "estimate"
+    assert first.data["settlement_basis"] == "admitted_ceiling"
+    assert Decimal(first.data["tuzis_charged"]) == ceiling
+    assert ceiling > ai_model.get_tuzi_price(estimated_input, visible, quantum=quantum)
+    if endpoint != "conversation":
+        assert first.data["input_tokens"] == estimated_input
+        assert first.data["output_tokens"] == visible
+    if quantum:
+        assert ceiling != int(ceiling)
+        assert first.data["max_charge_tuzis"] == str(ceiling)
+        assert first.data["charge_status"] == "settled"
+        assert "provider_usage_cost_usd" not in first.data
+        assert "cache_usage" not in first.data
+    replay = post()
+    assert replay.status_code == 200 and replay.data == first.data
+    assert held == [ceiling]
+    assert api.read_balance(user.pk).held == 0
+    assert balance(user) == Decimal("10000") - ceiling
+    assert Event.objects.get(type="CHAT2Z", receiving_user=user).amount == ceiling
+    assert conversation.prompt_response_set.count() == int(endpoint == "conversation")

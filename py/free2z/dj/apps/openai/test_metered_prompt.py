@@ -19,7 +19,7 @@ Money-path tests, in the order the money moves:
 * the ceiling is HELD (``ledger.reserve``) while the provider generates, so a
   concurrent request cannot spend the same balance into a second provider
   bill, and the difference is returned once the reply is priced;
-* the legacy endpoint keeps working, flat 1 2Z, untouched.
+* the flat endpoint reserves 1 2Z before generation.
 
 Real Postgres throughout; only the provider SDK boundary is faked. Nothing
 here mocks ``ledger.debit`` -- the debit is the thing under test.
@@ -893,7 +893,7 @@ def test_disclosed_stale_prompt_claim_never_dispatches_again(
 
 
 # --------------------------------------------------------------------------- #
-# 7. The legacy endpoint is untouched.
+# 7. Flat-price compatibility.
 # --------------------------------------------------------------------------- #
 class _LegacyCompletion:
     """A Chat Completions reply: the legacy endpoint's wire shape since."""
@@ -1149,3 +1149,130 @@ def test_stale_prompt_takeover_releases_hold_and_fences_late_worker(
     assert not LedgerHold.objects.filter(logical_key=f"ai_prompt:{key}").exists()
     assert balance(user) == Decimal("1000")
     assert ledger.release_reservation(other_reservation) is True
+
+
+@pytest.mark.django_db(transaction=True)
+def test_flat_prompt_reserves_across_concurrent_requests_and_replays(
+        creator_factory, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from django.db import connection, connections
+    from dj.apps.ledger import api
+    from dj.apps.openai import views
+
+    user = creator_factory(tuzis=Decimal("1"))
+    key = str(uuid.uuid4())
+    other_key = str(uuid.uuid4())
+    seen = []
+
+    def post(operation_key):
+        return _client(user).post(
+            LEGACY_URL, {"prompt": "hello"}, format="json",
+            HTTP_IDEMPOTENCY_KEY=operation_key,
+        )
+
+    def concurrent_requests():
+        try:
+            return post(key).status_code, post(other_key).status_code
+        finally:
+            connections.close_all()
+
+    def complete(*args, **kwargs):
+        if seen:
+            pytest.fail("A duplicate or unfunded request reached the provider")
+        seen.append((connection.in_atomic_block, api.read_balance(user.pk).held))
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            seen.append(executor.submit(concurrent_requests).result(timeout=10))
+        return "one answer"
+
+    monkeypatch.setattr(views, "oai_client", object())
+    monkeypatch.setattr(views, "complete_prompt", complete)
+    first = post(key)
+    assert first.status_code == 200, first.content
+    assert post(key).data == first.data == "one answer"
+    assert seen == [(False, 1000), (409, 402)]
+    assert not IdempotencyKey.objects.filter(user=user, key=other_key).exists()
+    assert balance(user) == 0
+    assert api.read_balance(user.pk).held == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("failure", ["refused", "uncertain", "receipt"])
+def test_flat_prompt_failure_rolls_back_and_returns_hold(
+        creator_factory, monkeypatch, failure):
+    from dj.apps.ledger import api
+    from dj.apps.openai import views
+
+    user = creator_factory(tuzis=Decimal("1"))
+    key = str(uuid.uuid4())
+    calls = []
+
+    def post():
+        return _client(user).post(
+            LEGACY_URL, {"prompt": "hello"}, format="json",
+            HTTP_IDEMPOTENCY_KEY=key,
+        )
+
+    def complete(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            if failure == "refused":
+                error = RuntimeError("fixture refusal")
+                error.status_code = 429
+                raise error
+            if failure == "uncertain":
+                raise TimeoutError("fixture disconnect")
+        return "one answer"
+
+    monkeypatch.setattr(views, "oai_client", object())
+    monkeypatch.setattr(views, "complete_prompt", complete)
+    if failure == "receipt":
+        def failed_receipt(*args):
+            raise RuntimeError("fixture receipt failure")
+        monkeypatch.setattr(IdempotencyKey, "finish", failed_receipt)
+        with pytest.raises(RuntimeError, match="fixture receipt failure"):
+            post()
+    else:
+        assert post().status_code == 503
+    assert balance(user) == 1
+    assert api.read_balance(user.pk).held == 0
+    if failure == "refused":
+        assert post().status_code == 200
+        assert balance(user) == 0
+        assert len(calls) == 2
+    else:
+        assert post().status_code == 409
+        assert calls == [1]
+        assert balance(user) == 1
+
+
+@pytest.mark.django_db
+def test_flat_prompt_stale_claim_returns_only_its_hold_without_redispatch(
+        creator_factory, monkeypatch):
+    from dj.apps.ledger import api
+    from dj.apps.openai import views
+    from dj.apps.tuzis import ledger
+
+    user = creator_factory(tuzis=Decimal("2"))
+    key = str(uuid.uuid4())
+    ledger.reserve(user, 1, scope="ai_completion", operation_key=key)
+    unrelated = ledger.reserve(user, 1, scope="ai_prompt", operation_key=key)
+    claim = IdempotencyKey.objects.create(
+        user=user, key=key, scope="ai_completion",
+        request_hash=fingerprint({
+            "action": "ai_completion", "intent": "openai_completion", "prompt": "hello",
+        }),
+    )
+    IdempotencyKey.objects.filter(pk=claim.pk).update(
+        created_at=timezone.now() - STALE_CLAIM - timedelta(seconds=1),
+    )
+    monkeypatch.setattr(views, "oai_client", object())
+    monkeypatch.setattr(views, "complete_prompt", lambda *a, **k: pytest.fail("duplicate call"))
+    for _ in range(2):
+        response = _client(user).post(
+            LEGACY_URL, {"prompt": "hello"}, format="json", HTTP_IDEMPOTENCY_KEY=key,
+        )
+        assert response.status_code == 409
+        assert response.data["code"] == "provider_outcome_unknown"
+        assert api.read_balance(user.pk).held == 1000
+        assert balance(user) == 2
+    ledger.release_reservation(unrelated)
