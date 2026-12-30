@@ -155,7 +155,7 @@ async function billingInitialActorBarrier(page: Page, username: string) {
     .poll(
       () =>
         page.evaluate(async (loader) => {
-          const { authStore } = await new Function(loader)();
+          const { authStore } = (await import(loader)).source;
           const accepted = await authStore.checkAuth({ silent: true });
           let actor: { status: string; username?: string } | undefined;
           authStore.subscribe((value: any) => {
@@ -179,7 +179,7 @@ async function billingFreshActorBarrier(page: Page, username: string) {
     .poll(
       () =>
         page.evaluate(async (loader) => {
-          const { authStore } = await new Function(loader)();
+          const { authStore } = (await import(loader)).source;
           const accepted = await authStore.checkAuth({
             force: true,
             fresh: true,
@@ -538,7 +538,7 @@ test("loading and promise notifications finish programmatically and routine outc
     page.getByRole("img", { name: "Zcash payment QR code" }),
   ).toBeVisible();
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     toast.loading("Preparing receipt", { id: "progress-fixture" });
   }, SONNER_LOADER);
   const progress = page
@@ -547,7 +547,7 @@ test("loading and promise notifications finish programmatically and routine outc
   await expect(progress).toBeVisible();
   await expect(progress.getByRole("button")).toHaveCount(0);
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     toast.success("Receipt prepared", { id: "progress-fixture" });
     toast.promise(
       new Promise<void>((resolve) => {
@@ -574,7 +574,7 @@ test("loading and promise notifications finish programmatically and routine outc
   await expect(saved).toHaveCount(0, { timeout: 8000 });
   await expect(prepared).toHaveCount(0);
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     toast.dismiss("progress-fixture");
   }, SONNER_LOADER);
   await expect(prepared).toHaveCount(0);
@@ -621,7 +621,7 @@ test("billing QR waits beyond its five-second assertion budget for authoritative
   await expect
     .poll(() =>
       page.evaluate(async (loader) => {
-        const { authStore } = await new Function(loader)();
+        const { authStore } = (await import(loader)).source;
         let state: any;
         authStore.subscribe((value: any) => (state = value))();
         return {
@@ -683,7 +683,7 @@ for (const switchAccount of [false, true]) {
     });
     await expect(accountToasts).toHaveCount(2);
     await page.evaluate(async (loader) => {
-      const { toast } = await new Function(loader)();
+      const { toast } = (await import(loader)).source;
       toast.success("Private operation receipt: donated 25 2Z", {
         id: "private-operation-receipt",
       });
@@ -727,7 +727,7 @@ test("explicitly persistent promise outcomes preserve their options without load
     page.getByRole("img", { name: "Zcash payment QR code" }),
   ).toBeVisible();
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     (window as any).promiseCallbacks = [];
     const callbacks = (name: string) => ({
       duration: Infinity,
@@ -1760,11 +1760,11 @@ test("recovery rejects another recipient's records and counts before local logou
     holdMode = "none";
   }
   await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     eventNotifications.clearForLogout();
   }, EVENT_NOTIFICATIONS_LOADER);
   const loggedOut = await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     let state: any;
     eventNotifications.subscribe((value: any) => (state = value))();
     return state;
@@ -1825,21 +1825,21 @@ test("unread metadata retries after a long mixed-version rollout", async ({
   });
   countRouteArmed = true;
   const initialCount = await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     let count = -1;
     eventNotifications.subscribe((state: any) => (count = state.unreadCount))();
     return count;
   }, EVENT_NOTIFICATIONS_LOADER);
   const validBefore = validReads;
   await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     await eventNotifications.refreshMeta("fixtureowner");
   }, EVENT_NOTIFICATIONS_LOADER);
   await expect.poll(() => validReads).toBeGreaterThan(validBefore);
   await new Promise((resolve) => setTimeout(resolve, 50));
   legacyResponse = true;
   await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     await eventNotifications.refreshMeta("fixtureowner");
   }, EVENT_NOTIFICATIONS_LOADER);
   await expect.poll(() => retryReads).toBe(1);
@@ -1856,7 +1856,7 @@ test("unread metadata retries after a long mixed-version rollout", async ({
   );
   expect(pendingRetryDelays).toContain(60_000);
   const whileLegacy = await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     let count = -1;
     eventNotifications.subscribe((state: any) => (count = state.unreadCount))();
     return count;
@@ -1867,7 +1867,7 @@ test("unread metadata retries after a long mixed-version rollout", async ({
   await page.clock.runFor(60_001);
   await expect.poll(() => validReads).toBe(priorToRecoveryReads + 1);
   const recovered = await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     let count = -1;
     eventNotifications.subscribe((state: any) => (count = state.unreadCount))();
     return count;
@@ -1919,13 +1919,13 @@ test("a stale foreign unread response cannot cancel the new account retry", asyn
   });
 
   await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     (window as any).staleAliceMeta = eventNotifications.refreshMeta("alice");
   }, EVENT_NOTIFICATIONS_LOADER);
   await expect.poll(() => Boolean(staleAliceRequest)).toBe(true);
 
   await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     eventNotifications.clearForLogout();
     (window as any).bobMeta = eventNotifications.refreshMeta("bob");
   }, EVENT_NOTIFICATIONS_LOADER);
@@ -1944,7 +1944,7 @@ test("a stale foreign unread response cannot cancel the new account retry", asyn
   await page.clock.runFor(1_001);
   await expect.poll(() => bobUnreadReads).toBe(2);
   await page.evaluate(async (loader) => {
-    const { eventNotifications } = await new Function(loader)();
+    const { eventNotifications } = (await import(loader)).source;
     eventNotifications.clearForLogout();
   }, EVENT_NOTIFICATIONS_LOADER);
 });
@@ -4178,7 +4178,7 @@ test("legacy cached database snapshot cannot block a fresh read after database r
   );
   await page.goto("/healthz");
   const observed = await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     const baseline = (window as any).restoredAuthBaseline;
     const accepted = await authStore.checkAuth({
       fresh: true,
@@ -4544,7 +4544,7 @@ test("sustained upload and event outcomes bound mounted notices and retain urgen
     .poll(() =>
       page.evaluate(async (loader) => {
         let ready = false;
-        const { toastPresentation } = await new Function(loader)();
+        const { toastPresentation } = (await import(loader)).source;
         toastPresentation.subscribe(
           (value: { ready: boolean }) => (ready = value.ready),
         )();
@@ -4591,8 +4591,8 @@ test("sustained upload and event outcomes bound mounted notices and retain urgen
     async ({ toastLoader, eventsLoader }) => {
       const started = performance.now();
       const [{ toast }, { eventNotifications }] = await Promise.all([
-        new Function(toastLoader)(),
-        new Function(eventsLoader)(),
+        import(toastLoader).then((module) => module.source),
+        import(eventsLoader).then((module) => module.source),
       ]);
       for (let index = 0; index < 400; index++) {
         const id = `retention-event-${index}`;
@@ -4621,8 +4621,8 @@ test("sustained upload and event outcomes bound mounted notices and retain urgen
   await page.evaluate(
     async ({ svelteLoader, uploaderLoader }) => {
       const [{ mount }, { default: MediaUploader }] = await Promise.all([
-        new Function(svelteLoader)(),
-        new Function(uploaderLoader)(),
+        import(svelteLoader).then((module) => module.source),
+        import(uploaderLoader).then((module) => module.source),
       ]);
       const target = document.createElement("div");
       target.id = "notification-retention-uploader";
@@ -4645,7 +4645,7 @@ test("sustained upload and event outcomes bound mounted notices and retain urgen
     () => performance.now() - (window as any).uploadBurstStarted,
   );
   const retention = await page.evaluate(async (loader) => {
-    const { toast, toastQueueStatus } = await new Function(loader)();
+    const { toast, toastQueueStatus } = (await import(loader)).source;
     return {
       vendorActive: toast.getActiveToasts().length,
       queue: toastQueueStatus(),
@@ -4658,7 +4658,7 @@ test("sustained upload and event outcomes bound mounted notices and retain urgen
   }));
   const eventCount = await page.evaluate(async (loader) => {
     let count = 0;
-    (await new Function(loader)()).eventNotifications.subscribe(
+    (await import(loader)).source.eventNotifications.subscribe(
       (state: { events: unknown[] }) => (count = state.events.length),
     )();
     return count;
@@ -4692,14 +4692,14 @@ test("sustained upload and event outcomes bound mounted notices and retain urgen
   // A distinct urgent outcome beyond the old 50-item cap remains queued,
   // rather than being represented only by the routine-overflow count.
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     toast.error("Final upload outcome remains queued", {
       id: "final-upload-outcome",
     });
   }, TOAST_LOADER);
   expect(
     await page.evaluate(async (loader) => {
-      return (await new Function(loader)()).toastQueueStatus().queued;
+      return (await import(loader)).source.toastQueueStatus().queued;
     }, TOAST_LOADER),
   ).toBeGreaterThanOrEqual(76);
   await session.detach();
@@ -4713,7 +4713,7 @@ test("routine overflow exposes an accessible link to durable notification histor
     page.getByRole("img", { name: "Zcash payment QR code" }),
   ).toBeVisible();
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     for (let index = 0; index < 58; index++)
       toast.info(`Routine overflow ${index}`, {
         id: `routine-overflow-${index}`,
@@ -5286,7 +5286,7 @@ test("identical urgent repeats coalesce while distinct outcomes and account isol
     page.getByRole("img", { name: "Zcash payment QR code" }),
   ).toBeVisible();
   await page.evaluate(async (loader) => {
-    const { setToastAccount, toast } = await new Function(loader)();
+    const { setToastAccount, toast } = (await import(loader)).source;
     setToastAccount("urgent-repeat-account", "repeat-owner");
     await new Promise((resolve) => setTimeout(resolve, 300));
     for (let index = 0; index < 20; index++)
@@ -5311,13 +5311,13 @@ test("identical urgent repeats coalesce while distinct outcomes and account isol
   ).toBeVisible();
   expect(
     await page.evaluate(async (loader) => {
-      const { toastQueueStatus } = await new Function(loader)();
+      const { toastQueueStatus } = (await import(loader)).source;
       return toastQueueStatus();
     }, TOAST_LOADER),
   ).toMatchObject({ rendered: 2, queued: 2, urgentQueued: 2 });
 
   await page.evaluate(async (loader) => {
-    const { setToastAccount, toast } = await new Function(loader)();
+    const { setToastAccount, toast } = (await import(loader)).source;
     setToastAccount("different-account", "other-owner");
     await new Promise((resolve) => setTimeout(resolve, 300));
     toast.error("Upload failed while offline");
@@ -5330,7 +5330,7 @@ test("identical urgent repeats coalesce while distinct outcomes and account isol
   await expect(repeated).toHaveCount(0);
   expect(
     await page.evaluate(async (loader) => {
-      const { toastQueueStatus } = await new Function(loader)();
+      const { toastQueueStatus } = (await import(loader)).source;
       return toastQueueStatus();
     }, TOAST_LOADER),
   ).toMatchObject({ rendered: 1, queued: 0, urgentQueued: 0, overflow: 0 });
@@ -5345,7 +5345,7 @@ test("explicit urgent IDs stay separate from no-ID repeats in either call order"
   ).toBeVisible();
 
   const noIdFirst = await page.evaluate(async (loader) => {
-    const { setToastAccount, toast } = await new Function(loader)();
+    const { setToastAccount, toast } = (await import(loader)).source;
     setToastAccount("explicit-id-after-no-id", "repeat-owner");
     await new Promise((resolve) => setTimeout(resolve, 300));
     const implicit = toast.error("Same urgent message");
@@ -5369,7 +5369,7 @@ test("explicit urgent IDs stay separate from no-ID repeats in either call order"
   await expect
     .poll(() =>
       page.evaluate(async (loader) => {
-        const { toastQueueStatus } = await new Function(loader)();
+        const { toastQueueStatus } = (await import(loader)).source;
         return toastQueueStatus();
       }, TOAST_LOADER),
     )
@@ -5386,7 +5386,7 @@ test("explicit urgent IDs stay separate from no-ID repeats in either call order"
   ).toHaveCount(2);
 
   const explicitFirst = await page.evaluate(async (loader) => {
-    const { setToastAccount, toast } = await new Function(loader)();
+    const { setToastAccount, toast } = (await import(loader)).source;
     setToastAccount("explicit-id-before-no-id", "repeat-owner");
     await new Promise((resolve) => setTimeout(resolve, 300));
     const zero = toast.error("Zero-ID outcome", { id: 0 });
@@ -5413,7 +5413,7 @@ test("explicit urgent IDs stay separate from no-ID repeats in either call order"
   await expect
     .poll(() =>
       page.evaluate(async (loader) => {
-        const { toastQueueStatus } = await new Function(loader)();
+        const { toastQueueStatus } = (await import(loader)).source;
         return toastQueueStatus();
       }, TOAST_LOADER),
     )
@@ -5428,7 +5428,7 @@ test("reclaiming a rendered routine overflow notice preserves its aggregate coun
     page.getByRole("img", { name: "Zcash payment QR code" }),
   ).toBeVisible();
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     for (let index = 0; index < 1000; index++)
       toast.info(`Initial notice ${index}`, { id: `initial-${index}` });
     for (let index = 0; index < 1000; index++)
@@ -5445,17 +5445,17 @@ test("reclaiming a rendered routine overflow notice preserves its aggregate coun
   ).toBeVisible();
   expect(
     await page.evaluate(async (loader) => {
-      const { toastQueueStatus } = await new Function(loader)();
+      const { toastQueueStatus } = (await import(loader)).source;
       return toastQueueStatus();
     }, TOAST_LOADER),
   ).toMatchObject({ rendered: 1, queued: 50, overflow: 1 });
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     toast.error("First actionable outcome");
     toast.error("New actionable outcome");
   }, TOAST_LOADER);
   const status = await page.evaluate(async (loader) => {
-    const { toastQueueStatus } = await new Function(loader)();
+    const { toastQueueStatus } = (await import(loader)).source;
     return toastQueueStatus();
   }, TOAST_LOADER);
   expect(status).toMatchObject({ queued: 51, urgentQueued: 1 });
@@ -7340,7 +7340,7 @@ async function paidExpirySetup(page: Page, component: ScopedPaidComponent) {
   await expect
     .poll(() =>
       page.evaluate(async (loader) => {
-        const { toastPresentation } = await new Function(loader)();
+        const { toastPresentation } = (await import(loader)).source;
         let ready = false;
         toastPresentation.subscribe((value: any) => (ready = value.ready))();
         return ready;
@@ -7348,7 +7348,7 @@ async function paidExpirySetup(page: Page, component: ScopedPaidComponent) {
     )
     .toBe(true);
   const original = await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     let value: any;
     authStore.subscribe((state: any) => (value = state.creator))();
     return value;
@@ -7369,7 +7369,7 @@ async function paidReplayStorage(page: Page) {
 async function expiryActorState(page: Page) {
   return page.evaluate(async (loader) => {
     let value: any;
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     authStore.subscribe((state: any) => (value = state))();
     return { status: value.status, username: value.creator?.username ?? null };
   }, AUTH_STORE_LOADER);
@@ -7392,7 +7392,7 @@ async function changeExpiryOwner(
   if (transition === "logout") {
     authRoute.setActor(null);
     await page.evaluate(async (loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       (window as any).expiryServerActor = null;
       authStore.clear();
     }, AUTH_STORE_LOADER);
@@ -7402,7 +7402,7 @@ async function changeExpiryOwner(
   authRoute.setActor(other);
   await page.evaluate(
     async ({ other, loader }) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       (window as any).expiryServerActor = other;
       if (
         !(await authStore.loginOnly("other-account", "fixture-password"))
@@ -7417,7 +7417,7 @@ async function changeExpiryOwner(
     await page.evaluate(
       async ({ original, loader }) => {
         (window as any).expiryServerActor = original;
-        const { authStore } = await new Function(loader)();
+        const { authStore } = (await import(loader)).source;
         if (
           !(await authStore.loginOnly(original.username, "fixture-password"))
             .success
@@ -7488,7 +7488,7 @@ async function installOwnedExpiryPreflight(page: Page, original: any) {
   await page.evaluate(
     async ({ original, loader }) => {
       (window as any).expiryServerActor = original;
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       const native = window.fetch;
       window.fetch = (input, options) => {
         if (
@@ -7565,7 +7565,7 @@ for (const component of Object.keys(
     await expect(button).toBeVisible();
     await expect(button).toBeEnabled();
     await button.evaluate(async (control, loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       (window as any).ownedExpiryDiagnostic =
         authStore.captureRequestOwnership();
       // Establish the held authoritative lookup after the route is installed.
@@ -7591,7 +7591,7 @@ for (const component of Object.keys(
     await expect.poll(() => Boolean(authRoute.held())).toBe(true);
     if (component === "vote") {
       await page.evaluate(async (loader) => {
-        const { authStore } = await new Function(loader)();
+        const { authStore } = (await import(loader)).source;
         void authStore.checkAuth({ force: true, fresh: true, silent: true });
       }, AUTH_STORE_LOADER);
       await expect.poll(() => replacements.length).toBeGreaterThan(0);
@@ -7630,7 +7630,7 @@ for (const component of Object.keys(
     await expect
       .poll(() =>
         page.evaluate(async (loader) => {
-          const { toastPresentation } = await new Function(loader)();
+          const { toastPresentation } = (await import(loader)).source;
           let ready = false;
           toastPresentation.subscribe((value: any) => (ready = value.ready))();
           return ready;
@@ -7714,7 +7714,7 @@ for (const transition of [
     // billing page's debounced /api/auth/user/ read, which then signs the
     // owner out and unmounts the vote control before the click lands.
     await button.evaluate(async (control, loader) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       (window as any).expiryLookupPending = true;
       try {
         void authStore.checkAuth({ force: true, fresh: true, silent: true });
@@ -8305,7 +8305,7 @@ test("a native comment preflight retains its draft until the owned replacement c
   await button.click();
   await expect.poll(() => Boolean(authRoute.held())).toBe(true);
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     void authStore.checkAuth({ force: true, fresh: true, silent: true });
   }, AUTH_STORE_LOADER);
   await expect.poll(() => replacements.length).toBeGreaterThan(0);
@@ -8362,7 +8362,7 @@ test("notification metadata refuses a stale recipient until an explicit account 
   const metadata = (username: string, reset: boolean) =>
     page.evaluate(
       async ({ loader, username, reset }) => {
-        const { eventNotifications } = await new Function(loader)();
+        const { eventNotifications } = (await import(loader)).source;
         if (reset) eventNotifications.clearForLogout();
         await eventNotifications.refreshMeta(username);
         let count = -1;

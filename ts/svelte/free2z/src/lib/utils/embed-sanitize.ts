@@ -1,6 +1,6 @@
 import DOMPurify from "isomorphic-dompurify";
-import { isExternalEmbedDomain } from "./embed-domains";
-import { isCrossOriginHttpUrl } from "./safe-url";
+import { EMBED_FRAME_ORIGINS } from "../csp-policy.js";
+import { getSafeHttpUrl } from "./safe-url";
 
 /**
  * Sanitizer for third-party embed HTML — today, whatever `cdn.iframe.ly`
@@ -60,13 +60,7 @@ const EMBED_ALLOWED_ATTRIBUTES = [
  *   allow-pointer-lock, allow-orientation-lock, allow-storage-access-by-user-
  *   activation                       nothing we host needs them
  *
- * These tokens are a superset of what the direct-provider `<iframe>` in
- * ExternalEmbed.svelte already ships (production-proven against
- * YouTube/Vimeo/Spotify/SoundCloud) plus `allow-modals` and
- * `allow-presentation`, because Iframely fronts a far wider provider set —
- * Google Docs/Drive viewers, Figma, CodePen, Scribd.
- *
- * `allow-same-origin` is NOT here. See EMBED_STORAGE_SANDBOX_TOKENS.
+ * Each provider keeps an opaque origin, including after navigation.
  */
 export const EMBED_SANDBOX_TOKENS = [
   "allow-scripts",
@@ -76,35 +70,6 @@ export const EMBED_SANDBOX_TOKENS = [
   "allow-modals",
   "allow-presentation",
 ].join(" ");
-
-/**
- * The same sandbox plus `allow-same-origin`, granted only to hosts on the app's
- * own embed-provider list.
- *
- * `allow-scripts` + `allow-same-origin` is "no sandbox at all" whenever the
- * framed document ends up SAME-ORIGIN with the embedder: it can then reach
- * `parent.document` and delete its own `sandbox` attribute. Checking the `src`
- * is NOT enough to rule that out, because the check happens before the frame
- * navigates — a cross-origin URL is free to answer
- * `302 Location: https://free2z.cash/...`, and if anything on our origin can be
- * made to serve executable content, the frame lands there scripted and
- * same-origin. We cannot observe a frame's final origin from here, so the grant
- * is made on trust in the HOST rather than on a check we cannot perform.
- *
- * Real players do need it — Spotify, Twitter and YouTube all use storage — so
- * the known-provider list (which includes iframe.ly's own CDN, where Iframely's
- * `iframe=1` responses point) keeps working exactly as before. An unrecognized
- * host still renders and still runs scripts; it just gets an opaque origin, so
- * a redirect back to free2z.cash gains it nothing.
- *
- * Residual risk, stated rather than hidden: an OPEN REDIRECT on a listed
- * provider would still land a same-origin scripted frame. That needs an open
- * redirector on youtube.com / spotify.com / iframe.ly AND attacker-controlled
- * executable content on free2z.cash. The durable fix for the second half is a
- * `frame-ancestors` / `X-Frame-Options` policy on our own responses, which
- * lives in nginx, not here.
- */
-export const EMBED_STORAGE_SANDBOX_TOKENS = `${EMBED_SANDBOX_TOKENS} allow-same-origin`;
 
 /**
  * Permissions-Policy features an embed may be delegated through `allow=`.
@@ -132,29 +97,7 @@ const EMBED_ALLOWED_PERMISSIONS = new Set([
   "web-share",
 ]);
 
-/**
- * Iframely hosts frames on `iframely.net` as well as `iframe.ly`, and
- * EXTERNAL_EMBED_DOMAINS (shared with the consent gate) only lists the latter.
- * Adding it there would change which URLs are treated as "external" for consent
- * purposes, so the storage-trust list is widened here instead. Production CSP
- * already allows `*.iframely.net`.
- */
-const EXTRA_STORAGE_TRUSTED_HOSTS = ["iframely.net"];
-
-function isStorageTrustedHost(src: string): boolean {
-  if (isExternalEmbedDomain(src)) {
-    return true;
-  }
-
-  try {
-    const hostname = new URL(src).hostname.toLowerCase();
-    return EXTRA_STORAGE_TRUSTED_HOSTS.some(
-      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
-    );
-  } catch {
-    return false;
-  }
-}
+const playerOrigins = new Set<string>(EMBED_FRAME_ORIGINS);
 
 function filterAllowAttribute(value: string): string {
   return value
@@ -219,26 +162,23 @@ export function sanitizeEmbedHtml(html: string, pageOrigin: string): string {
   }) as unknown as HTMLElement;
 
   for (const iframe of Array.from(body.querySelectorAll("iframe"))) {
-    // `srcdoc` runs in a document that INHERITS our origin, which would make
-    // `allow-same-origin` below a real sandbox escape. There is no legitimate
-    // Iframely response that needs it.
     iframe.removeAttribute("srcdoc");
-
-    const src = iframe.getAttribute("src");
-    if (!src || !isCrossOriginHttpUrl(src, pageOrigin)) {
-      // No src, a non-http(s) scheme, or a frame pointing back at free2z.cash.
-      // The last is the one that matters: same-origin + allow-same-origin +
-      // allow-scripts lets the frame delete its own sandbox attribute.
+    const src = getSafeHttpUrl(iframe.getAttribute("src"));
+    const url = src ? new URL(src) : null;
+    if (
+      !url ||
+      url.origin === pageOrigin ||
+      !playerOrigins.has(url.origin) ||
+      url.username ||
+      url.password
+    ) {
       iframe.remove();
       continue;
     }
 
-    iframe.setAttribute(
-      "sandbox",
-      isStorageTrustedHost(src)
-        ? EMBED_STORAGE_SANDBOX_TOKENS
-        : EMBED_SANDBOX_TOKENS,
-    );
+    iframe.setAttribute("src", url.href);
+    iframe.setAttribute("sandbox", EMBED_SANDBOX_TOKENS);
+    iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
 
     const allow = iframe.getAttribute("allow");
     if (allow) {

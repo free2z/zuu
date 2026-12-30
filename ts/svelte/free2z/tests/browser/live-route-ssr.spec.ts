@@ -348,7 +348,7 @@ test.describe("#2420 paid-stream links unfurl as the creator's card", () => {
             .poll(
               async () =>
                 page.evaluate(async (loader) => {
-                  const { authStore } = await new Function(loader)();
+                  const { authStore } = (await import(loader)).source;
                   let state: any;
                   authStore.subscribe((value: any) => (state = value))();
                   return {
@@ -405,7 +405,7 @@ test.describe("#2420 paid-stream links unfurl as the creator's card", () => {
           await expect
             .poll(async () =>
               page.evaluate(async (loader) => {
-                const { authStore } = await new Function(loader)();
+                const { authStore } = (await import(loader)).source;
                 let status = "unknown";
                 authStore.subscribe((value: any) => (status = value.status))();
                 return status;

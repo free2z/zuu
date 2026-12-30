@@ -204,15 +204,8 @@ async function mountBrowserFixture(
         // dependency chunk, loading Svelte concurrently can capture the stale
         // runtime while the component resolves against the new one.
         const { default: CursorFixture } = await import(fixtureModule);
-        const loadSvelteMount = new Function(
-          "specifier",
-          "return import(specifier)",
-        ) as (
-          specifier: string,
-        ) => Promise<{ mount: typeof import("svelte").mount }>;
-        const { mount } = await loadSvelteMount(
-          "/tests/browser/svelte-mount.ts",
-        );
+        const runtime = "/tests/browser/svelte-mount.ts";
+        const { mount } = await import(runtime);
         mount(CursorFixture, {
           target: document.querySelector("#component-harness")!,
           props,

@@ -23,7 +23,10 @@ def test_deployment_cookie_transport(localdev, secure_request, monkeypatch):
     else:
         monkeypatch.delenv("LOCALDEV", raising=False)
     deployed = runpy.run_module("dj.free2z.prod_settings")
-    names = ("SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE")
+    names = (
+        "SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE", "CSRF_COOKIE_NAME",
+        "CSRF_COOKIE_DOMAIN", "CSRF_COOKIE_PATH",
+    )
     cookie_settings = {
         name: deployed.get(name, getattr(global_settings, name))
         for name in names
@@ -46,7 +49,10 @@ def test_deployment_cookie_transport(localdev, secure_request, monkeypatch):
         )
 
     session = response.cookies["sessionid"]
-    csrf = response.cookies["csrftoken"]
+    name = "csrftoken" if localdev else "__Host-csrftoken"
+    assert set(response.cookies) == {"sessionid", name}
+    csrf = response.cookies[name]
+    assert csrf["path"] == "/"
     assert bool(session["secure"]) is not localdev
     assert bool(csrf["secure"]) is not localdev
     assert session["httponly"]

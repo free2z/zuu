@@ -5,6 +5,7 @@ import { fetchPricing } from "$lib/pricing";
 import { ACCOUNT_BALANCE_DEPENDENCY } from "$lib/account-balance";
 import { isSubscriptionUsername } from "$lib/subscription-username";
 import { usableClientId } from "$lib/sdk-flow";
+import { createCSRFToken, csrfCookieName } from "$lib/csrf-cookie.js";
 import {
   authenticatedBackendMutation,
   BackendBridgeError,
@@ -302,6 +303,18 @@ export const load: PageServerLoad = async ({
       url.pathname + url.search,
     );
 
+    // Existing signed-in browsers can reach these server-rendered forms
+    // before their first API write. Only prepare a missing cookie on load.
+    if (!getCsrfCookie(cookies, url.origin)) {
+      const name = csrfCookieName(url.hostname);
+      cookies.set(name, createCSRFToken(), {
+        path: "/",
+        secure: name.startsWith("__Host-") || url.protocol === "https:",
+        httpOnly: false,
+        sameSite: "lax",
+      });
+    }
+
     const subscriptionsQuery = new URLSearchParams({
       page: String(subscriptionsPage),
       ordering: subscriptionOrdering,
@@ -378,7 +391,7 @@ export const load: PageServerLoad = async ({
 export const actions: Actions = {
   checkout: async ({ params, request, cookies, fetch, url }) => {
     const sessionId = getSessionCookie(cookies);
-    const csrfToken = getCsrfCookie(cookies);
+    const csrfToken = getCsrfCookie(cookies, url.origin);
 
     if (!sessionId) {
       throw redirect(302, loginDestination(url.pathname));
@@ -559,7 +572,7 @@ export const actions: Actions = {
 
   updateSubscription: async ({ params, request, cookies, fetch, url }) => {
     const sessionId = getSessionCookie(cookies);
-    const csrfToken = getCsrfCookie(cookies);
+    const csrfToken = getCsrfCookie(cookies, url.origin);
 
     if (!sessionId) {
       throw redirect(302, loginDestination(url.pathname));
@@ -704,7 +717,7 @@ export const actions: Actions = {
 
   unsubscribe: async ({ params, request, cookies, fetch, url }) => {
     const sessionId = getSessionCookie(cookies);
-    const csrfToken = getCsrfCookie(cookies);
+    const csrfToken = getCsrfCookie(cookies, url.origin);
 
     if (!sessionId) {
       throw redirect(302, loginDestination(url.pathname));

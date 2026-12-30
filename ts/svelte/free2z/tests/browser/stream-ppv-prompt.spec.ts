@@ -83,7 +83,7 @@ test("payment action waits for dismissal and clears when leaving its stream", as
       .filter({ hasText: "Routine copy completed" }),
   ).toHaveCount(0);
   await page.evaluate(async (loader) => {
-    const { toast } = await new Function(loader)();
+    const { toast } = (await import(loader)).source;
     toast.loading("Export keeps running", { id: "stream-unrelated-progress" });
     (window as any).streamNavigationMarker = true;
   }, SONNER_LOADER);

@@ -38,7 +38,7 @@ async function mountNotice(page: Page) {
       '<main id="harness" style="position:relative;width:100%;height:640px;background:#060f06"></main>';
     const svelteModule = "/tests/browser/svelte-runtime.ts";
     const [{ default: MeetingRecordingNotice }, { mount }] = await Promise.all([
-      new Function(loader)(),
+      import(loader).then((module) => module.source),
       import(/* @vite-ignore */ svelteModule),
     ]);
     mount(MeetingRecordingNotice, {

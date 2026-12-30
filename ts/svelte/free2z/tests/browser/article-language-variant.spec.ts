@@ -389,7 +389,7 @@ test("the immutable route keeps the document language after hydration", async ({
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
 
   await page.evaluate(async (loader) => {
-    const { setLocale } = await new Function(loader)();
+    const { setLocale } = (await import(loader)).source;
     setLocale("es");
   }, I18N_LOADER);
 
@@ -409,7 +409,7 @@ test("changing the UI language does not relabel the article's language", async (
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
 
   await page.evaluate(async (loader) => {
-    const { setLocale } = await new Function(loader)();
+    const { setLocale } = (await import(loader)).source;
     setLocale("es");
   }, I18N_LOADER);
 

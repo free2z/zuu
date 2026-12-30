@@ -5,7 +5,7 @@ import test from "node:test";
 
 import {
   DEV_DEFINES_TIMEOUT_MS,
-  devDefinesReadySource,
+  waitForDevDefines,
   devSourceModuleLoader,
 } from "./browser/dev-source-module.ts";
 
@@ -18,47 +18,26 @@ import {
 
 const browserDir = fileURLToPath(new URL("./browser/", import.meta.url));
 
-/**
- * Execute the REAL wait source with its clock under our control.
- *
- * `setTimeout` and `Date` are passed as parameters, so inside the generated
- * function they shadow the globals: virtual time advances by exactly the delay
- * the code asks for, and the whole wait completes in zero real time.
- *
- * `maxPolls` is what makes a broken wait FAIL rather than HANG. A wait whose
- * deadline check was removed would otherwise park the node:test process
- * forever -- red for an unrelated reason, with no message, which is the exact
- * shape this change exists to eliminate.
- */
-function runWait(
+// Advance only the requested delay. A missing deadline must fail the test
+// instead of leaving the test runner waiting forever.
+async function runWait(
   timeoutMs,
   { installAfterPolls = null, maxPolls = 10_000 } = {},
 ) {
-  let now = 0;
+  let elapsed = 0;
   let polls = 0;
-  const clock = { now: () => now };
-  const timer = (callback, delay) => {
-    polls += 1;
-    if (polls > maxPolls) {
-      throw new Error(
-        `the dev-defines wait polled ${polls} times without terminating: it is not bounded`,
-      );
-    }
-    now += delay;
-    if (installAfterPolls !== null && polls >= installAfterPolls) {
-      globalThis.__SVELTEKIT_APP_VERSION__ = "installed-late";
-    }
-    queueMicrotask(callback);
-  };
-  const body = `${devDefinesReadySource(timeoutMs)}
-    return { defines: typeof __SVELTEKIT_APP_VERSION__, elapsed: Date.now() };`;
-  // eslint-disable-next-line no-new-func
-  const run = new Function(
-    "setTimeout",
-    "Date",
-    `return (async () => {${body}})()`,
+  await waitForDevDefines(
+    timeoutMs,
+    () => elapsed,
+    async (delay) => {
+      assert.ok(++polls <= maxPolls, "dev define wait exceeded the poll limit");
+      elapsed += delay;
+      if (installAfterPolls !== null && polls >= installAfterPolls) {
+        globalThis.__SVELTEKIT_APP_VERSION__ = "installed-late";
+      }
+    },
   );
-  return run(timer, clock);
+  return { defines: typeof globalThis.__SVELTEKIT_APP_VERSION__, elapsed };
 }
 
 test("the wait resolves immediately once the dev defines are installed", async () => {
@@ -97,18 +76,23 @@ test("the wait is bounded, so a missing global stays a ReferenceError and never 
   assert.ok(elapsed < 1_000, `overshot its deadline: ${elapsed}ms`);
 });
 
-test("the loader waits BEFORE it imports, not after", async () => {
-  const source = devSourceModuleLoader("/src/lib/stores/privacy.ts");
-  const waitAt = source.indexOf("__SVELTEKIT_APP_VERSION__");
-  const importAt = source.indexOf("import(");
-  assert.ok(waitAt >= 0, "the loader does not wait for the dev defines at all");
-  assert.ok(importAt >= 0, "the loader does not import anything");
-  assert.ok(
-    waitAt < importAt,
-    "the loader imports the module before waiting for the dev defines",
-  );
-  assert.ok(source.includes('"/src/lib/stores/privacy.ts"'));
-  assert.equal(typeof DEV_DEFINES_TIMEOUT_MS, "number");
+test("the native loader waits for Vite before importing the requested source", async () => {
+  // Return a value only after the first read. A premature module evaluation
+  // would capture undefined for the lifetime of the import.
+  let reads = 0;
+  Object.defineProperty(globalThis, "__SVELTEKIT_APP_VERSION__", {
+    configurable: true,
+    get: () => (++reads > 1 ? "ready" : undefined),
+  });
+  const specifier =
+    "data:text/javascript,export default globalThis.__SVELTEKIT_APP_VERSION__";
+  const url = new URL(".." + devSourceModuleLoader(specifier), import.meta.url);
+  try {
+    assert.equal((await import(url)).source.default, "ready");
+    assert.equal(typeof DEV_DEFINES_TIMEOUT_MS, "number");
+  } finally {
+    delete globalThis.__SVELTEKIT_APP_VERSION__;
+  }
 });
 
 test("no browser spec imports an app source module the unguarded way", async () => {
@@ -127,7 +111,11 @@ test("no browser spec imports an app source module the unguarded way", async () 
       new URL(name, `file://${browserDir}`),
       "utf8",
     );
-    if (/import\s*\(\s*['"`]\/src\//.test(source)) offenders.push(name);
+    if (
+      /import\s*\(\s*['"`]\/src\//.test(source) ||
+      source.includes("new Function(")
+    )
+      offenders.push(name);
   }
   assert.deepEqual(
     offenders,

@@ -44,6 +44,11 @@ function positive(value: string | undefined, fallback: number): number {
     throw new Error("Limits must be positive safe integers.");
   return n;
 }
+const loopbackHosts = ["127.0.0.1", "[::1]", "localhost"];
+export function csrfCookieName(hostname: string) {
+  return loopbackHosts.includes(hostname) ? "csrftoken" : "__Host-csrftoken";
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const url = new URL(env.FREE2Z_BASE_URL ?? "https://free2z.cash");
   if (
@@ -53,10 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     url.search ||
     url.hash ||
     (url.protocol !== "https:" &&
-      !(
-        url.protocol === "http:" &&
-        ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)
-      ))
+      !(url.protocol === "http:" && loopbackHosts.includes(url.hostname)))
   )
     throw new Error(
       "FREE2Z_BASE_URL must be an HTTPS origin (or HTTP loopback for local development), with no path or credentials.",
@@ -260,7 +262,7 @@ export function redact(value: unknown, config: Config): unknown {
       return Object.fromEntries(
         Object.entries(item).map(([key, val]) => [
           key,
-          /^(?:token|auth_token|access_token|refresh_token|id_token|password|old_password|new_password[12]?|secret|client_secret|code_verifier|sessionid|csrftoken|authorization|cookie|set-cookie|otp_token|recovery_codes|keep_token)$/i.test(
+          /^(?:token|auth_token|access_token|refresh_token|id_token|password|old_password|new_password[12]?|secret|client_secret|code_verifier|sessionid|(?:__Host-)?csrftoken|authorization|cookie|set-cookie|otp_token|recovery_codes|keep_token)$/i.test(
             key,
           )
             ? "[REDACTED]"

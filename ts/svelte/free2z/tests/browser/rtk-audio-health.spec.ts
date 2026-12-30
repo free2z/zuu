@@ -105,7 +105,7 @@ async function mountHealth(page: Page, mode: "host" | "viewer") {
         '<main id="harness" style="position:relative;height:600px"></main>';
       const svelteModule = "/tests/browser/svelte-runtime.ts";
       const [{ default: RtkAudioHealth }, { mount }] = await Promise.all([
-        new Function(loader)(),
+        import(loader).then((module) => module.source),
         import(/* @vite-ignore */ svelteModule),
       ]);
       mount(RtkAudioHealth, {

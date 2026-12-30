@@ -7,21 +7,6 @@ const TWEET_FRAME =
   "https://platform.twitter.com/embed/Tweet.html?id=1234567890123456789&dnt=true";
 const DARK_TWEET_FRAME = `${TWEET_FRAME}&theme=dark`;
 
-// Mirrors the production policy's relevant contract: X is absent from
-// script-src while frame-src permits the consent-gated iframe.
-const ENFORCED_CSP = [
-  "default-src 'self' blob:",
-  "connect-src 'self' ws: wss:",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src * data: blob:",
-  "frame-src *",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-].join("; ");
-
 test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", async ({
   page,
 }) => {
@@ -35,22 +20,8 @@ test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", 
     }
   });
 
-  // Apply an enforced page policy to the rendered app response. The routed
-  // frame uses the real platform origin, but a local document that behaves
-  // like the X embed and emits its documented JSON-RPC resize messages.
-  await page.route(
-    "**/tweet-embed-user/tweet-embed-fixture*",
-    async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({
-        response,
-        headers: {
-          ...response.headers(),
-          "content-security-policy": ENFORCED_CSP,
-        },
-      });
-    },
-  );
+  // Keep the document policy emitted by SvelteKit. Fulfill the player's
+  // requests locally with the provider's resize message format.
   await page.route(`${TWEET_FRAME}*`, async (route) => {
     await route.fulfill({
       status: 200,
@@ -67,9 +38,8 @@ test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", 
 
   const response = await page.goto(ARTICLE);
   const csp = response?.headers()["content-security-policy"] || "";
-  expect(csp).toContain("frame-src *");
-  expect(csp).toContain("script-src 'self'");
-  expect(csp).not.toContain("platform.twitter.com");
+  expect(csp).toMatch(/frame-src [^;]*https:\/\/platform\.twitter\.com/);
+  expect(csp).not.toMatch(/script-src [^;]*platform\.twitter\.com/);
   await expect(page.locator("iframe.tweet-embed-frame")).toHaveCount(0);
   expect(tweetRequests).toEqual([]);
 
@@ -79,7 +49,7 @@ test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", 
   await expect(tweetFrame).toHaveAttribute("src", TWEET_FRAME);
   await expect(tweetFrame).toHaveAttribute(
     "sandbox",
-    "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox",
+    "allow-scripts allow-popups allow-popups-to-escape-sandbox",
   );
   await expect(
     tweetFrame.contentFrame().getByText("Tweet fixture body"),
@@ -159,7 +129,7 @@ test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", 
     )
     .toBe("1100px");
 
-  // A same-origin iframe message using the obsolete wrapper is ignored too.
+  // A player message using the obsolete wrapper is ignored too.
   await tweetFrame.contentFrame().locator("#old-format").click();
   await expect
     .poll(() =>
@@ -204,7 +174,7 @@ test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", 
     .toBe("auto");
 
   await page.evaluate(async (loader) => {
-    const { privacyStore } = await new Function(loader)();
+    const { privacyStore } = (await import(loader)).source;
     privacyStore.revokeDomain("x.com");
   }, PRIVACY_STORE_LOADER);
   await expect(tweetFrame).toHaveCount(0);

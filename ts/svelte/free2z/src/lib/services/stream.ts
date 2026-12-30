@@ -31,7 +31,7 @@ import {
   ppvJoinKey,
 } from "$lib/ppv-admission-key.js";
 export { clearPpvJoinKey } from "$lib/ppv-admission-key.js";
-import { z } from "zod";
+import { z } from "$lib/schema";
 
 /**
  * The stream types `/api/dyte/{username}/{type}` actually serves. The generated

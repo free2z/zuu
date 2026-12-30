@@ -51,85 +51,30 @@ export function getSafeHttpUrl(url: unknown): string | null {
  * `renderUploadEmbed` legitimately emits `/uploadz/...` with no origin, and a
  * strict absolute-URL check would silently drop every same-origin audio embed.
  *
- * A leading `/` puts the WHATWG parser in a relative state it can never leave,
- * so the scheme is always the page's own and `javascript:` is unreachable. The
- * one exception is `/\` (and `//`), which the parser treats as an authority
- * delimiter for special schemes — `new URL("/\\evil.example/x", "https://a.b")`
- * is `https://evil.example/x`, not a path. Those go through the absolute check
- * instead of being trusted as same-origin.
+ * The browser strips ASCII tab and line breaks before parsing. Disallow
+ * those anywhere and classify the normalized path before returning it.
  */
 export function getSafeMediaUrl(url: unknown): string | null {
-  if (typeof url !== "string") {
-    return null;
-  }
-
+  if (typeof url !== "string" || /[\t\r\n]/.test(url)) return null;
   const value = url.trim();
-  if (!value) {
+  if (!value.startsWith("/")) return getSafeHttpUrl(value);
+  if (/^\/[/\\]/.test(value)) return null;
+
+  // Root-relative paths can be normalized identically on the server and
+  // client. Keep exactly one leading slash even after resolving dot segments.
+  const base = "https://media.invalid";
+  try {
+    const parsed = new URL(value, base);
+    if (parsed.origin !== base || parsed.pathname.startsWith("//")) return null;
+    return parsed.pathname + parsed.search + parsed.hash;
+  } catch {
     return null;
   }
-
-  if (value.startsWith("/") && !/^\/[/\\]/.test(value)) {
-    return value;
-  }
-
-  return getSafeHttpUrl(value);
 }
 
 /**
- * True when `url` resolves to an origin OTHER than `pageOrigin`.
- *
- * Used to keep a third-party embed out of our own origin: a `sandbox` carrying
- * both `allow-scripts` and `allow-same-origin` is no sandbox at all when the
- * framed document is same-origin with the embedder, because the frame can then
- * reach `parent.document` and simply delete its own `sandbox` attribute. Those
- * two tokens are unavoidable for real embeds (YouTube, Spotify and Twitter all
- * need storage plus scripts), so the containment has to come from the frame
- * being cross-origin — which we verify here rather than assume.
- */
-export function isCrossOriginHttpUrl(
-  url: unknown,
-  pageOrigin: string,
-): boolean {
-  if (typeof url !== "string" || url === "") {
-    return false;
-  }
-
-  let parsed: URL;
-  try {
-    // Resolved against the page so a relative src is correctly seen as
-    // same-origin rather than as an unparseable string we might wave through.
-    parsed = new URL(url, pageOrigin);
-  } catch {
-    return false;
-  }
-
-  return (
-    SAFE_URL_PROTOCOLS.has(parsed.protocol) && parsed.origin !== pageOrigin
-  );
-}
-
-/**
- * True when fetching `url` would tell a THIRD PARTY that this reader is here.
- *
- * Deliberately not `isCrossOriginHttpUrl` with the arguments flipped around,
- * because the two answer different questions and the difference is the whole
- * point:
- *
- *   - It admits the root-relative form. `getSafeMediaUrl` already emits
- *     `/uploadz/...` for every hosted upload whenever `PUBLIC_API_BASE_URL` is
- *     empty — which is what PRODUCTION runs (`k8s/new-ui/deployment.yaml`), not
- *     just dev — and has already rejected the `//host` and `/\host` forms that
- *     a bare `startsWith("/")` would otherwise read as a path. So a leading `/`
- *     here really is our own origin.
- *
- *   - It FAILS CLOSED. `isCrossOriginHttpUrl` returns `false` for anything it
- *     cannot parse, which is the right default when the question is "may I drop
- *     `allow-same-origin`" and exactly the wrong one when the question is "may
- *     I contact this host before the reader asked me to". `pageOrigin` is null
- *     under SSR (`location` is undefined there), and `new URL(x, "")` throws
- *     even for an absolute `x` — so routing that case through
- *     `isCrossOriginHttpUrl` would quietly answer "first party" for
- *     `https://tracker.example/probe.mp3` and reinstate the beacon.
+ * Only validated root-relative media is first-party without a page origin
+ * during server rendering. Other URLs need an explicit origin comparison.
  */
 export function isThirdPartyMediaUrl(
   url: unknown,
@@ -139,17 +84,8 @@ export function isThirdPartyMediaUrl(
     return false;
   }
 
-  // The same `//host` / `/\host` guard `getSafeMediaUrl` uses. Callers are
-  // supposed to have passed its output, but "third party?" answered wrong is a
-  // silent privacy failure and the check costs one regexp — a bare
-  // `startsWith("/")` would read `//tracker.example/probe.mp3` as our own path.
-  if (url.startsWith("/") && !/^\/[/\\]/.test(url)) {
-    return false;
-  }
-
-  if (!pageOrigin) {
-    return true;
-  }
-
-  return isCrossOriginHttpUrl(url, pageOrigin);
+  const safe = getSafeMediaUrl(url);
+  if (!safe) return true;
+  if (safe.startsWith("/")) return false;
+  return !pageOrigin || new URL(safe).origin !== pageOrigin;
 }

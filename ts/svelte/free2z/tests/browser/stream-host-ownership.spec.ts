@@ -77,7 +77,7 @@ async function openDashboard(page: Page) {
 async function changeAccount(page: Page, returnToA = false) {
   await page.evaluate(
     async ({ loader, returnToA }) => {
-      const { authStore } = await new Function(loader)();
+      const { authStore } = (await import(loader)).source;
       let original: any;
       authStore.subscribe((state: any) => {
         original = state.creator;
@@ -610,7 +610,7 @@ for (const status of [404, 503]) {
 
     const rejection = await page.evaluate(
       async ({ loader, username }) => {
-        const { StreamService } = await new Function(loader)();
+        const { StreamService } = (await import(loader)).source;
         try {
           await StreamService.initStream(username, "broadcast", {
             role: "host",
@@ -1068,7 +1068,7 @@ test("a granted public seat arriving after logout neither throws nor joins nor r
   await page.getByTestId("stream-start").click();
   await expect.poll(() => held.bodies.length).toBe(1);
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     authStore.clear();
   }, AUTH_STORE_LOADER);
   await finishResponse(page, held.finish, "broadcast");
@@ -1687,7 +1687,7 @@ test("a private meeting stays mounted through offline and reconnecting overlays"
   await recordButton.focus();
   await expect(recordButton).toBeFocused();
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     (window as any).__privateMeetingBeforeRecovery =
       document.querySelector("rtk-meeting");
     liveStreamStore.setOffline(true);
@@ -1715,13 +1715,13 @@ test("a private meeting stays mounted through offline and reconnecting overlays"
   ).toBe(true);
 
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setConnectionStatus("disconnected");
     liveStreamStore.setOffline(false);
   }, LIVE_STREAM_STORE_LOADER);
   await expect(header.locator("..")).toHaveAttribute("inert", "");
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setConnectionStatus("connected");
   }, LIVE_STREAM_STORE_LOADER);
   await expect(recordButton).toBeFocused();
@@ -1730,19 +1730,19 @@ test("a private meeting stays mounted through offline and reconnecting overlays"
     const external = document.createElement("button");
     external.id = "external-focus-target";
     document.body.append(external);
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setOffline(true);
   }, LIVE_STREAM_STORE_LOADER);
   await expect(page.getByTestId("private-call-reconnect")).toBeFocused();
   await page.locator("#external-focus-target").focus();
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setOffline(false);
   }, LIVE_STREAM_STORE_LOADER);
   await expect(page.locator("#external-focus-target")).toBeFocused();
 
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setConnectionStatus("disconnected");
   }, LIVE_STREAM_STORE_LOADER);
   const reconnecting = page
@@ -1768,7 +1768,7 @@ test("a private meeting stays mounted through offline and reconnecting overlays"
   ).toBe(true);
 
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setConnectionStatus("connected");
   }, LIVE_STREAM_STORE_LOADER);
   await expect(
@@ -1826,7 +1826,7 @@ test("an offline focus restore tick cannot steal focus after leaving a private c
     saved.focus();
   });
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setOffline(true);
   }, LIVE_STREAM_STORE_LOADER);
   await expect(page.getByTestId("private-call-reconnect")).toBeFocused();
@@ -1834,7 +1834,7 @@ test("an offline focus restore tick cannot steal focus after leaving a private c
   // Going online queues the restoration tick. Start navigation in the same
   // browser task so route teardown aborts that pending callback.
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     const path =
       "/node_modules/@sveltejs/kit/src/runtime/app/navigation/client.js";
     const { goto } = await import(path);
@@ -2056,12 +2056,12 @@ test("private recovery stays single-flight while provider leave is pending", asy
   await expect.poll(() => joins).toBe(1);
 
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setConnectionStatus("failed");
   }, LIVE_STREAM_STORE_LOADER);
   await expect.poll(() => page.evaluate(() => window.hostTest.left)).toBe(1);
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setConnectionStatus("connected");
     liveStreamStore.setConnectionStatus("failed");
   }, LIVE_STREAM_STORE_LOADER);
@@ -2147,14 +2147,14 @@ test("private recovery retries a failed join after coming back online", async ({
   // should re-arm recovery; the first attempt fails transiently and a later
   // scheduled attempt must proceed after the in-flight guard is released.
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setOffline(true);
     liveStreamStore.setConnectionStatus("failed");
   }, LIVE_STREAM_STORE_LOADER);
   await page.waitForTimeout(1_300);
   expect(attempts).toBe(1);
   await page.evaluate(async (loader) => {
-    const { liveStreamStore } = await new Function(loader)();
+    const { liveStreamStore } = (await import(loader)).source;
     liveStreamStore.setOffline(false);
   }, LIVE_STREAM_STORE_LOADER);
   await expect.poll(() => attempts, { timeout: 10_000 }).toBe(3);
@@ -2249,7 +2249,7 @@ test("exhausted private-call identity checks do not join with an unverified owne
   expect(joinRequested).toBe(false);
   await stubProvider(page, false, true);
   await page.evaluate(async (loader) => {
-    const { authStore } = await new Function(loader)();
+    const { authStore } = (await import(loader)).source;
     await authStore.checkAuth({ force: true, silent: true });
   }, AUTH_STORE_LOADER);
   await expect.poll(() => joinRequested).toBe(true);
