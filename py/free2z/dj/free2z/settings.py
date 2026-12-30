@@ -2342,10 +2342,11 @@ GS_FILE_OVERWRITE = False
 
 # The most pixels an uploaded JPEG, PNG, GIF or WebP may have, read from its
 # header before anything decodes it. Decoding costs 4 bytes per pixel whatever
-# the size of the file, and twice that while a photo is rotated: about 500 MiB
-# at 65 MP. That admits every ordinary still: 50 MP phones (8192x6144), 61 MP
-# full-frame cameras, 63 MP panoramas, 64 MP phones (9248x6936). Pillow's own
-# warning threshold, about 89 MP, stays an upper bound whatever this is.
+# the size of the file, and twice that while a photo is rotated: at 65 MP,
+# about 500 MiB for an ordinary photo and up to 1 GiB for some encodings. That
+# admits every ordinary still: 50 MP phones (8192x6144), 61 MP full-frame
+# cameras, 63 MP panoramas, 64 MP phones (9248x6936). Pillow's own warning
+# threshold, about 89 MP, stays an upper bound whatever this is.
 UPLOAD_MAX_IMAGE_PIXELS = int(
     os.environ.get("UPLOAD_MAX_IMAGE_PIXELS", "65000000"))
 

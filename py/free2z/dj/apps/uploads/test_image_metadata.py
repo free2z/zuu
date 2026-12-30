@@ -153,6 +153,14 @@ def test_webp_keeps_its_pixels_and_only_its_orientation(lossless, orientation):
         assert _same(_upright(after), _upright(before))
 
 
+def test_webp_does_not_take_an_orientation_from_xmp():
+    exif = Image.Exif()
+    exif[ExifTags.Base.Make] = "CameraMaker"
+    stored = _strip(_encoded(
+        _picture(), "WEBP", exif=exif, xmp=b'<x tiff:Orientation="6"/>'))
+    _assert_no_metadata(stored)
+
+
 @pytest.mark.parametrize("orientation", [1, 6])
 @pytest.mark.parametrize("fmt", ["PNG", "WEBP"])
 def test_an_animation_keeps_every_frame(fmt, orientation):

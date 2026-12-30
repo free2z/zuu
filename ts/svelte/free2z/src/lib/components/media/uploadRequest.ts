@@ -463,7 +463,8 @@ export async function explainUploadRejection(
  * A 400 is Django judging the file itself (its type, its contents, the size
  * of the picture in pixels) and the body, `{"detail": "..."}`, is the only
  * place that reason exists. `/uploads/handle` starts it with the quoted file
- * name; callers name the file already, so that part is dropped.
+ * name; callers name the file already, so that part is dropped. The bare
+ * "Bad Request" of a malformed form explains nothing and counts as no reason.
  */
 export function uploadRejectionReason(
   status: number,
@@ -473,7 +474,7 @@ export function uploadRejectionReason(
   if (status !== 400) return "";
   try {
     const detail: unknown = JSON.parse(responseText)?.detail;
-    if (typeof detail !== "string") return "";
+    if (typeof detail !== "string" || detail === "Bad Request") return "";
     const prefix = `"${fileName}": `;
     return (
       detail.startsWith(prefix) ? detail.slice(prefix.length) : detail

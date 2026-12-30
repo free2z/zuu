@@ -1,10 +1,11 @@
 """
-Remove embedded metadata (EXIF, XMP, text) from an uploaded image.
+Remove embedded metadata from an uploaded image that carries EXIF.
 
 A photograph's EXIF block carries where and with what it was taken; the only
 part of it a reader needs is which way up the picture is. `remove_exif_data`
-keeps that, drops the rest, and leaves alone everything that affects
-rendering: colour profile, transparency, palette, animation.
+keeps that, drops the rest along with any XMP and text beside it, and leaves
+alone everything that affects rendering: colour profile, transparency,
+palette, animation.
 
 Memory: the pixels only ever exist as Pillow's own bitmap, 4 bytes per pixel,
 and as a second one while a rotation is applied. They are never turned into
@@ -73,6 +74,10 @@ def _read_orientation(image) -> int | None:
     """The EXIF orientation (1 is upright), or None if there is no EXIF."""
     if not image.info.keys() & {'exif', 'Raw profile type exif'}:
         return None
+    if image.format == 'WEBP':
+        # Pillow falls back to an orientation found in XMP. Viewers do not,
+        # and a WebP is to keep displaying the way it did.
+        image.info.pop('xmp', None)
     try:
         value = image.getexif().get(_ORIENTATION)
     except Exception:

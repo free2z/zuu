@@ -363,7 +363,8 @@ test("a 400 says what the API found wrong with the file", async () => {
 });
 
 test("a 400 with no usable reason keeps the generic message", async () => {
-  for (const body of ["", "<html>", "null", '{"detail":["x"]}', "{}"]) {
+  const bodies = ["", "<html>", "null", "{}", '{"detail":["x"]}'];
+  for (const body of [...bodies, '{"detail":"Bad Request"}']) {
     const { xhr, outcome } = send();
     xhr.respond(400, body);
     const { error } = await outcome;
