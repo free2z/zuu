@@ -41,7 +41,8 @@ from dj.apps.g12f.captcha import (
     verify_captcha_response,
 )
 from dj.apps.g12f.models import (
-    Creator, CreatorBlock, CreatorFollow, CreatorMute, active_fans_count, zPage,
+    ACTIVE_CREATOR, PUBLICLY_VISIBLE, Creator, CreatorBlock, CreatorFollow,
+    CreatorMute, active_fans_count, zPage,
 )
 from dj.apps.g12f.identifiers import resolve_zpage_pk
 from dj.apps.zauth.models import ZcashIdentity
@@ -1148,11 +1149,8 @@ class GetTypeAPI(APIView):
         id = kwargs.get('id')
 
         try:
-            # `is_active=True`. The zPage half below is deliberately
-            # visibility-blind so an owner previewing a draft still gets
-            # routed to the zPage view; the creator half had no such reason,
-            # it was simply the only creator lookup on the platform that did
-            # not filter -- `CreatorView.queryset` and
+            # `is_active=True`: this was the only creator lookup on the
+            # platform that did not filter -- `CreatorView.queryset` and
             # `crawler._active_creator_or_404` both do. Answering "creator"
             # for a banned username routes the browser to a profile that then
             # 404s, which is a worse answer than 404-ing here.
@@ -1168,24 +1166,17 @@ class GetTypeAPI(APIView):
         # differently-cased address answered "zpage" and then the detail call
         # 404'd inside the page that answer had just opened.
         #
-        # PUBLICATION visibility is deliberately NOT applied: the owner
-        # previewing an unpublished page at its root URL must still be routed
-        # to the zPage view, which then does its own authorization. Only the
-        # publish-state type leaks — exactly as before.
-        #
-        # CREATOR state is a different question and IS applied (codex
-        # adversarial review). Nobody previews a deactivated account's page —
-        # the account cannot log in — so this exemption buys that case nothing,
-        # while leaving it in place kept an existence oracle the rest of the
-        # takedown closed: `/api/get-type/{banned-page-address}` answering
-        # `"zpage"` next to a detail route that 404s. Applied AFTER
-        # `resolve_zpage_pk`, never inside it: the resolver is
-        # identity-first and visibility-blind on purpose, and filtering
-        # within it would let a squatting vanity win a hidden page's
-        # identifier.
+        # A page the caller may not open answers exactly like a page that does
+        # not exist, as the detail route does: published pages by active
+        # creators for everybody, plus the signed-in owner's own drafts, which
+        # they preview at the page's root URL. Applied AFTER
+        # `resolve_zpage_pk`, never inside it: the resolver is identity-first
+        # and visibility-blind on purpose, and filtering within it would let a
+        # squatting vanity win a hidden page's identifier.
+        visible = PUBLICLY_VISIBLE
+        if request.user.is_authenticated:
+            visible |= Q(creator=request.user) & ACTIVE_CREATOR
         pk = resolve_zpage_pk(id)
-        if pk is not None and zPage.objects.filter(
-            pk=pk, creator__is_active=True,
-        ).exists():
+        if pk is not None and zPage.objects.filter(visible, pk=pk).exists():
             return Response("zpage")
         return Response(status=status.HTTP_404_NOT_FOUND)
