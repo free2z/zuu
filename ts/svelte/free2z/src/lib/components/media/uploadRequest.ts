@@ -458,6 +458,32 @@ export async function explainUploadRejection(
 }
 
 /**
+ * The upload API's own reason for a 400, or "" when it gave none.
+ *
+ * A 400 is Django judging the file itself (its type, its contents, the size
+ * of the picture in pixels) and the body, `{"detail": "..."}`, is the only
+ * place that reason exists. `/uploads/handle` starts it with the quoted file
+ * name; callers name the file already, so that part is dropped.
+ */
+export function uploadRejectionReason(
+  status: number,
+  responseText: string,
+  fileName = "",
+): string {
+  if (status !== 400) return "";
+  try {
+    const detail: unknown = JSON.parse(responseText)?.detail;
+    if (typeof detail !== "string") return "";
+    const prefix = `"${fileName}": `;
+    return (
+      detail.startsWith(prefix) ? detail.slice(prefix.length) : detail
+    ).trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
  * One sentence a creator can act on: which file, how big, what happened, and
  * what to do. Every branch names the file and its size — "Failed to upload
  * image." about one of three files, with no size, is how a 33 MB video got
@@ -505,6 +531,19 @@ export function uploadErrorMessage(
         limit: formatByteLimit(tier.max_bytes, locale),
       },
     )}`;
+  }
+
+  const reason = uploadRejectionReason(
+    error.status,
+    error.message,
+    error.fileName,
+  );
+  if (reason) {
+    return t("media.uploadFailedNamed", "{filename} ({size}): {reason}", {
+      filename,
+      size,
+      reason,
+    });
   }
 
   switch (error.kind) {
