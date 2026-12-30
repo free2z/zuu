@@ -34,6 +34,8 @@ type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
  *
  * The handle is derived from the authenticated account and cannot be requested. The assertion is a bearer document and authorizes nothing on its own: the submission carrying it must also be signed by the identity key it names.
  *
+ * `intent: reset` needs a sign-in from the last five minutes that verified the account's current two-factor method, if it has one; otherwise 401 with `code: insufficient_user_authentication`.
+ *
  * This implements a PROPOSAL (free2z/zuu#594), not ratified spec.
  * @summary Mint a key-transparency handle-ownership assertion
  */
@@ -92,6 +94,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Signs a short-lived HandleAssertion (docs/free2z/messaging/KT.md in free2z/zuu) binding the authenticated account's messaging handle to an Ed25519 identity key, for submission to the key-transparency log.
  *
  * The handle is derived from the authenticated account and cannot be requested. The assertion is a bearer document and authorizes nothing on its own: the submission carrying it must also be signed by the identity key it names.
+ *
+ * `intent: reset` needs a sign-in from the last five minutes that verified the account's current two-factor method, if it has one; otherwise 401 with `code: insufficient_user_authentication`.
  *
  * This implements a PROPOSAL (free2z/zuu#594), not ratified spec.
  * @summary Mint a key-transparency handle-ownership assertion

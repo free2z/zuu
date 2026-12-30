@@ -18,6 +18,10 @@ from .models import OTPSecret
 INVALID_OTP_TOKEN_MESSAGE = "Invalid OTP token."
 TOTP_ATTEMPT_LIMIT = 5
 TOTP_ATTEMPT_TTL_SECONDS = 300
+# Which per-account count a guess belongs to. Turning two-factor on or off
+# keeps its own, so slips in the settings never delay a sign-in or a reset.
+TOTP_ACCOUNT_SCOPE = 'account'
+TOTP_SETTINGS_SCOPE = 'settings'
 
 logger = logging.getLogger(__name__)
 
@@ -201,18 +205,37 @@ def check_user_totp(user, token) -> TotpGate:
         user._verified_totp_binding = ''
         if otp_secret is None or not otp_secret.is_active:
             return TotpGate.NOT_ENROLLED
-        # A shared per-account budget complements source-IP throttles. New
-        # clients, routes or source addresses must not reopen six-digit guesses.
-        attempt = claim_totp_attempt('account', user.pk, TOTP_ATTEMPT_TTL_SECONDS)
-        if attempt is None:
-            return TotpGate.REFUSED
-        if attempt > TOTP_ATTEMPT_LIMIT:
-            return TotpGate.EXHAUSTED
-        if consume_token(otp_secret, token):
-            user._verified_totp_binding = factor_binding(otp_secret)
-            clear_totp_attempt('account', user.pk)
-            return TotpGate.VERIFIED
+        return check_locked_factor(user, otp_secret, token)
+
+
+def check_locked_factor(
+    user, otp_secret, token, *, scope=TOTP_ACCOUNT_SCOPE,
+) -> TotpGate:
+    """Count one guess against a per-account budget, then verify it.
+
+    The one place a code is compared. ``scope`` names the budget; every route
+    that signs somebody in or issues a credential uses the default, shared
+    one.
+
+    ``otp_secret`` is the row :func:`lock_factor` returned, still locked by
+    the caller's transaction, and it is judged whether or not it is active
+    yet: enrolment verifies a pending row, and turning the factor off verifies
+    whichever row is there. So the answer is ``VERIFIED``, ``REFUSED`` or
+    ``EXHAUSTED``, never ``NOT_ENROLLED``. A caller that lets accounts without
+    a factor through wants :func:`check_user_totp`.
+    """
+    # A shared per-account budget complements source-IP throttles. New
+    # clients, routes or source addresses must not reopen six-digit guesses.
+    attempt = claim_totp_attempt(scope, user.pk, TOTP_ATTEMPT_TTL_SECONDS)
+    if attempt is None:
         return TotpGate.REFUSED
+    if attempt > TOTP_ATTEMPT_LIMIT:
+        return TotpGate.EXHAUSTED
+    if consume_token(otp_secret, token):
+        user._verified_totp_binding = factor_binding(otp_secret)
+        clear_totp_attempt(scope, user.pk)
+        return TotpGate.VERIFIED
+    return TotpGate.REFUSED
 
 
 def verify_user_totp(user, token):

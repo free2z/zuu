@@ -56,7 +56,7 @@ def worker(fn, pid, started):
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize('initial', ['absent', 'pending'])
-@pytest.mark.parametrize('issuer', ['exchange', 'password', 'otp'])
+@pytest.mark.parametrize('issuer', ['exchange', 'password', 'native'])
 def test_issuance_waits_for_enrollment_and_fails_closed(
     creator_factory, mocker, initial, issuer,
 ):
@@ -93,7 +93,7 @@ def test_issuance_waits_for_enrollment_and_fails_closed(
         def issue():
             if issuer == 'exchange':
                 return client.post('/api/token/login/')
-            route = '/api/auth/login/' if issuer == 'password' else '/api/otp/login/'
+            route = '/api/auth/login/' if issuer == 'password' else '/api/token/password/'
             return client.post(route, payload(user), format='json')
         issuing = pool.submit(worker, issue, pid, started)
         try:
@@ -103,7 +103,8 @@ def test_issuance_waits_for_enrollment_and_fails_closed(
             release.set()
         enabling.result(timeout=10)
         response = issuing.result(timeout=10)
-    assert response.status_code == (403 if issuer == 'exchange' else 400), response.content
+    refused = {'exchange': 403, 'password': 400, 'native': 401}[issuer]
+    assert response.status_code == refused, response.content
     assert not AuthToken.objects.filter(user=user).exists()
 
 

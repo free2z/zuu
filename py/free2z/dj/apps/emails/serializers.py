@@ -37,12 +37,8 @@ class ChangePasswordSerializer(serializers.Serializer):
         validate_password(value)
         return value
 
-    def validate_old_password(self, value):
-        user = self.context['request'].user
-        if user.has_usable_password() and not user.check_password(value):
-            raise serializers.ValidationError("Incorrect password.")
-        return value
-
+    # `old_password` is only checked for presence here. `ChangePasswordView`
+    # verifies it once, counted, against the row it locks for the write.
     def validate(self, data):
         user = self.context['request'].user
         if user.has_usable_password() and 'old_password' not in data:

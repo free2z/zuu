@@ -95,14 +95,126 @@ def test_the_validity_window_is_inside_the_verifiers_cap(
 
 
 def test_a_reset_intent_is_signed_as_reset(
-    api_client, caller, url, body, authority, kt_settings
+    api_client, creator_factory, recent_login, url, body, authority, kt_settings
 ):
+    recent_login(api_client, creator_factory(username="alice"))
     body["intent"] = "reset"
     raw = assertion_bytes(api_client.post(url, body, format="json"))
     # intent sits directly after label, authority_id, log_id, handle, handle_id
     # and identity_pk.
     offset = 1 + len(signing.LABEL_ASSERTION_TBS) + 32 + 32 + 1 + 5 + 32 + 32
     assert raw[offset] == signing.INTENT_RESET
+
+
+# ----------------------------------------- what a reset needs beyond a bind
+
+
+def signed_in(client, user, *, age_seconds=0, second_factor=None):
+    """A real session whose AuthContext is ``age_seconds`` old."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from django.conf import settings
+    from django.utils import timezone
+
+    from dj.apps.identity.auth_context import AMR_PASSWORD, record_login
+
+    client.force_login(user)
+    session = client.session
+    context = record_login(
+        SimpleNamespace(session=session), user,
+        methods=[AMR_PASSWORD], second_factor=second_factor,
+        auth_time=timezone.now() - timedelta(seconds=age_seconds),
+    )
+    client.cookies[settings.SESSION_COOKIE_NAME] = session.session_key
+    return context
+
+
+def enrolled(user, seed="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", is_active=True):
+    from dj.apps.otp.models import OTPSecret
+    from dj.apps.otp.utils import factor_binding
+
+    factor = OTPSecret.objects.create(user=user, secret=seed, is_active=is_active)
+    user._verified_totp_binding = factor_binding(factor)
+    return factor
+
+
+def assert_asks_for_sign_in(response):
+    assert response.status_code == 401, response.data
+    assert response.data["code"] == "insufficient_user_authentication"
+    assert "assertion" not in response.data
+
+
+def test_a_reset_needs_a_recorded_recent_sign_in(
+    api_client, caller, url, body, authority, kt_settings
+):
+    """An authenticated request alone is enough to bind, not to reset."""
+    assert api_client.post(url, body, format="json").status_code == 200
+    assert_asks_for_sign_in(
+        api_client.post(url, {**body, "intent": "reset"}, format="json"))
+
+
+def test_a_reset_refuses_a_sign_in_older_than_five_minutes(
+    api_client, creator_factory, url, body, authority, kt_settings
+):
+    signed_in(api_client, creator_factory(username="alice"), age_seconds=301)
+    assert_asks_for_sign_in(
+        api_client.post(url, {**body, "intent": "reset"}, format="json"))
+
+
+def test_a_reset_needs_the_accounts_current_factor(
+    api_client, creator_factory, url, body, authority, kt_settings
+):
+    user = creator_factory(username="alice")
+    factor = enrolled(user)
+
+    # Recent, but without the second factor.
+    signed_in(api_client, user)
+    assert_asks_for_sign_in(
+        api_client.post(url, {**body, "intent": "reset"}, format="json"))
+
+    # Recent, with it.
+    signed_in(api_client, user, second_factor="otp")
+    accepted = api_client.post(url, {**body, "intent": "reset"}, format="json")
+    assert accepted.status_code == 200, accepted.data
+
+    # The same sign-in once the account has moved to another factor.
+    type(factor).objects.filter(pk=factor.pk).update(
+        secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
+    assert_asks_for_sign_in(
+        api_client.post(url, {**body, "intent": "reset"}, format="json"))
+
+
+def test_an_unfinished_enrolment_asks_nothing_extra_of_a_reset(
+    api_client, creator_factory, url, body, authority, kt_settings
+):
+    user = creator_factory(username="alice")
+    enrolled(user, is_active=False)
+    signed_in(api_client, user)
+    response = api_client.post(url, {**body, "intent": "reset"}, format="json")
+    assert response.status_code == 200, response.data
+
+
+def test_a_reset_refuses_a_sign_in_from_before_an_ownership_event(
+    api_client, creator_factory, url, body, authority, kt_settings, mocker
+):
+    """The epoch signed is the one the sign-in was proved under."""
+    from dj.apps.ktauth import epoch
+
+    user = creator_factory(username="alice")
+    signed_in(api_client, user)
+    read = epoch.account_epoch_for
+    mocker.patch.object(
+        epoch, "account_epoch_for", side_effect=lambda pk: read(pk) + 1)
+    assert_asks_for_sign_in(
+        api_client.post(url, {**body, "intent": "reset"}, format="json"))
+
+
+def test_an_unavailable_authority_answers_a_reset_before_the_sign_in_check(
+    api_client, caller, url, body, no_authority, kt_settings
+):
+    response = api_client.post(url, {**body, "intent": "reset"}, format="json")
+    assert response.status_code == 503, response.data
 
 
 def test_two_assertions_for_the_same_account_differ(

@@ -54,7 +54,7 @@ def enroll(creator_factory):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('url', ['/api/token/login/', '/api/auth/login',
-                                 '/api/auth/login/', '/api/otp/login/'])
+                                 '/api/auth/login/'])
 def test_direct_basic_password_never_issues_token(api_client, creator_factory, url):
     user = enroll(creator_factory)
     header = base64.b64encode(f'{user.username}:{PASSWORD}'.encode()).decode()

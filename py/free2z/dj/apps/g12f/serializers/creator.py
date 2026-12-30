@@ -5,7 +5,6 @@ from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 from django.contrib.auth import password_validation
 from django.contrib.auth.forms import SetPasswordForm
-from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ValidationError
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -34,6 +33,7 @@ from dj.apps.ktauth.epoch import EVENT_PASSWORD_CHANGE, bump_account_epoch
 from dj.apps.uploads.models import GenericFile
 from dj.apps.uploads.serializers import FeaturedImageSerializer
 
+from dj.apps.otp import password_admission
 from dj.apps.otp.utils import (
     INVALID_OTP_TOKEN_MESSAGE,
     TOTP_ATTEMPT_LIMIT,
@@ -61,6 +61,15 @@ class TotpAttemptStoreUnavailable(APIException):
     default_code = 'service_unavailable'
 
 
+class CurrentPasswordAttemptsExhausted(APIException):
+    """429 with this limit's own sentence; `Throttled` appends a countdown."""
+    status_code = 429
+    default_detail = password_admission.CURRENT_PASSWORD_EXHAUSTED_MESSAGE
+    default_code = 'password_attempts_exhausted'
+    # DRF's exception handler turns `wait` into Retry-After.
+    wait = password_admission.CURRENT_PASSWORD_WINDOW_SECONDS
+
+
 class CaptchaServiceUnavailable(APIException):
     """Ask the client to retry when the provider or grant store is unavailable."""
     status_code = 503
@@ -84,6 +93,10 @@ def require_current_password(user, old_password, request=None):
     and re-hashing rotates `get_session_auth_hash()`, so a user who mistyped
     their authenticator code would be silently logged out of every session.
     Login remains the place hashes get upgraded.
+
+    `check_current_password` keeps that property and counts each attempt per
+    account before it hashes. A correct password releases the count, so the
+    two calls of one successful change leave nothing spent.
     """
     if not user.has_usable_password():
         # A first password is a new sign-in method. The caller must have
@@ -94,7 +107,12 @@ def require_current_password(user, old_password, request=None):
         raise serializers.ValidationError({
             'old_password': [_('This field is required.')],
         })
-    if not check_password(old_password, user.password):
+    checked = password_admission.check_current_password(user, old_password)
+    if checked is password_admission.CurrentPassword.EXHAUSTED:
+        raise CurrentPasswordAttemptsExhausted()
+    if checked is password_admission.CurrentPassword.UNAVAILABLE:
+        raise TotpAttemptStoreUnavailable()
+    if checked is not password_admission.CurrentPassword.VERIFIED:
         raise serializers.ValidationError({
             'old_password': [_('Incorrect password.')],
         })

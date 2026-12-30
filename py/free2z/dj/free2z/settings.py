@@ -1409,9 +1409,17 @@ REST_FRAMEWORK = {
         # before Redis; see OAuthCompletionAnonRateThrottle).
         'anon-oauth-complete': '600/minute',
 
-        # Credential-stuffing brake on the OTP login/enable views. One second
-        # is the window, so this one really is a per-request pacer.
+        # Credential-stuffing brake on the native password login and the TOTP
+        # settings views. One second is the window, so this one really is a
+        # per-request pacer.
         'brute': '1/second',
+
+        # Changing a password, per logged-in account, across both routes that
+        # do it. A person submits that form a few times, with a pause to read
+        # each answer; 10/minute clears that and bounds the hashing one
+        # account can ask for. Wrong current passwords have their own, longer
+        # count in dj.apps.otp.password_admission.
+        'password-change': '10/minute',
 
         # Key-transparency handle assertions (dj.apps.ktauth). Per logged-in
         # account, never per IP -- the view is IsAuthenticated and

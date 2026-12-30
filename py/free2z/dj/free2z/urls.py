@@ -34,9 +34,6 @@ from dj.apps.comments.reports import ContentReportCreate
 
 from rest_framework.settings import api_settings
 from dj_rest_auth.views import LogoutView as RestAuthLogoutView
-from dj_rest_auth.views import (
-    PasswordChangeView as RestAuthPasswordChangeView,
-)
 from knox.views import LogoutAllView as KnoxLogoutAllView
 from knox.views import LoginView as KnoxLoginView
 from knox.views import LogoutView as KnoxLogoutView
@@ -381,13 +378,14 @@ urlpatterns = urlpatterns + [
     # win" is one reordering away from an UNTHROTTLED password endpoint, and
     # that view is the one that minted the inert `rest_framework.authtoken`
     # key (see `dj.apps.ktauth.epoch._revoke_bearer_credentials`). Same
-    # regexes, names and views as upstream for the two that are served; the
+    # regexes and names as upstream for the two that are served, and the same
+    # views apart from the password change's throttle; the
     # password-reset pair is already answered by the `e404` entries above, so
     # it is simply not mounted.
     re_path(r'^api/auth/logout/?$', RestAuthLogoutView.as_view(),
             name='rest_logout'),
     re_path(r'^api/auth/password/change/?$',
-            RestAuthPasswordChangeView.as_view(),
+            views.CreatorPasswordChangeView.as_view(),
             name='rest_password_change'),
     path('api/token/logoutall/', LogoutAllView.as_view(), name="knox_logout"),
     # `include('knox.urls')` is GONE, and its three routes are spelled out here

@@ -23,5 +23,6 @@ Some accounts (for example, ones that only used social sign-in) may not have a p
 
 - New password and confirm must match  
 - Don’t leave the new password blank  
+- After ten wrong current passwords, wait 15 minutes before trying again  
 
 Success message: **Password updated successfully.**
