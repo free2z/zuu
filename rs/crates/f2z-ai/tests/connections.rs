@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use axum::{Router, routing::get as route_get};
 use f2z_ai::chat::NotImplemented;
 use f2z_ai::serve::{Limits, serve};
+use f2z_client_addr::TrustedProxies;
 use std::sync::Arc;
 use std::time::Duration;
 use support::*;
@@ -99,6 +100,7 @@ async fn socket_write_stall_releases_the_connection_permit() {
             header_read: Duration::from_secs(5),
             write_stall: Duration::from_millis(50),
         },
+        TrustedProxies::default(),
         None,
         stopped,
         Duration::from_millis(100),
