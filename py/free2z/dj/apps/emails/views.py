@@ -1813,6 +1813,16 @@ class ToggleEmailNotificationsView(APIView):
 class DeleteEmailView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        responses={
+            204: OpenApiResponse(description='The address was removed.'),
+            401: OpenApiResponse(description=(
+                'Signed out, or `insufficient_user_authentication`: no '
+                'sign-in within the last 5 minutes. Sign in again and retry.'
+            )),
+            404: OpenApiResponse(description='No address on this account.'),
+        },
+    )
     def delete(self, request, *args, **kwargs):
         user = request.user
         if not user.is_authenticated:
@@ -1834,6 +1844,13 @@ class DeleteEmailView(APIView):
                     {"detail": "No email address found for this user."},
                     status=status.HTTP_404_NOT_FOUND
                 )
+            try:
+                require_recent_auth(
+                    request,
+                    detail='Sign in again before removing your recovery email.',
+                )
+            except RecentAuthenticationRequired as exc:
+                return exc.response()
             was_confirmed = email_instance.confirmed_at is not None
             email_instance.delete()
             if was_confirmed:

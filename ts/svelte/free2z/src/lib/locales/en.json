@@ -2698,6 +2698,7 @@
       "updating": "Updating...",
       "signOutEverywhereWarning": "For security, changing or removing your confirmed email signs you out on all your devices, including this one.",
       "reauthenticate": "Sign in again to update your recovery email. Re-enter the address after signing in.",
+      "reauthenticateRemoval": "Sign in again to remove your recovery email.",
       "deleteAccount": "Delete account",
       "deleteAccountDescription": "Permanently delete this account and sign out everywhere.",
       "deleteAccountLink": "Delete account…",

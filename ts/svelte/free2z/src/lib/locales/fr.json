@@ -2698,6 +2698,7 @@
       "updating": "Mise à jour…",
       "signOutEverywhereWarning": "Par sécurité, modifier ou supprimer votre adresse e-mail confirmée vous déconnecte sur tous vos appareils, y compris celui-ci.",
       "reauthenticate": "Reconnectez-vous pour modifier votre adresse de récupération. Saisissez à nouveau l’adresse après la connexion.",
+      "reauthenticateRemoval": "Reconnectez-vous pour supprimer votre adresse de récupération.",
       "deleteAccount": "Supprimer le compte",
       "deleteAccountDescription": "Supprimer définitivement ce compte et vous déconnecter partout.",
       "deleteAccountLink": "Supprimer le compte…",

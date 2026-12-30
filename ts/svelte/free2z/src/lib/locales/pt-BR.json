@@ -2698,6 +2698,7 @@
       "updating": "Atualizando...",
       "signOutEverywhereWarning": "Por segurança, alterar ou remover seu e-mail confirmado desconecta você em todos os seus dispositivos, incluindo este.",
       "reauthenticate": "Entre novamente para atualizar seu e-mail de recuperação. Digite o endereço novamente após entrar.",
+      "reauthenticateRemoval": "Entre novamente para remover seu e-mail de recuperação.",
       "deleteAccount": "Excluir conta",
       "deleteAccountDescription": "Exclua esta conta permanentemente e saia de todos os dispositivos.",
       "deleteAccountLink": "Excluir conta…",

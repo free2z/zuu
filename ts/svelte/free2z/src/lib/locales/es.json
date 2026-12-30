@@ -2698,6 +2698,7 @@
       "updating": "Actualizando...",
       "signOutEverywhereWarning": "Por seguridad, cambiar o eliminar tu correo electrónico confirmado cierra tu sesión en todos tus dispositivos, incluido este.",
       "reauthenticate": "Vuelve a iniciar sesión para actualizar tu correo de recuperación. Vuelve a escribir la dirección después de iniciar sesión.",
+      "reauthenticateRemoval": "Vuelve a iniciar sesión para eliminar tu correo de recuperación.",
       "deleteAccount": "Eliminar cuenta",
       "deleteAccountDescription": "Elimina esta cuenta de forma permanente y cierra la sesión en todas partes.",
       "deleteAccountLink": "Eliminar cuenta…",

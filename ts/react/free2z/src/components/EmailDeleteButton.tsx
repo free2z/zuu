@@ -17,7 +17,9 @@ export default function EmailDeleteButton(props: EmailDeleteButtonProps) {
             onEmailStatusUpdate();
             setSnackbar({ open: true, message: "Email deleted successfully", severity: "success", duration: 6000 });
         }).catch(err => {
-            setSnackbar({ open: true, message: "Error deleting email", severity: "error", duration: 6000 });
+            // The server's sentence says when a fresh sign-in is needed.
+            const message = err?.response?.data?.detail || "Error deleting email";
+            setSnackbar({ open: true, message, severity: "error", duration: 6000 });
         })
     };
 
