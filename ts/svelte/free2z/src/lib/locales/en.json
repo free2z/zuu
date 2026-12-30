@@ -2801,7 +2801,7 @@
     },
     "ppv": {
       "description": "This is a Pay-Per-View stream. You will be charged per minute while watching.",
-      "entryReserve": "To join, keep at least {amount} 2Z in your balance. Nothing is charged up front: you pay for the minutes you watch.",
+      "entryReserve": "Joining reserves {amount} 2Z for 30 minutes. Five minutes before each limit we try to reserve another 30 minutes automatically. If renewal fails, access ends when the reserved time runs out. The limit is 23 h 30 min per join. You pay for each minute started, rounded up to whole 2Z in total, plus 1 2Z per pair of minutes. Unused funds are released after your departure is processed or the hold expires.",
       "loginRequired": "Please log in to unlock.",
       "pricePerMinute": "Price: {amount} 2Z per minute",
       "priceUnavailable": "unavailable",

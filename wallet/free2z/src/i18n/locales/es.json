@@ -175,9 +175,9 @@
     "ppv": {
       "rate": "Tarifa",
       "rateUnit": "2Z / minuto",
-      "join": "Unirse (saldo mínimo {reserve})",
-      "confirm": "Para unirte se comprueba un saldo mínimo de {minimum}; no se descuenta ese importe. El uso medido real se liquida cuando el proveedor confirma tu salida, lo que puede tardar.",
-      "minimumBalance": "Saldo mínimo para unirse",
+      "join": "Unirse (reservar {reserve})",
+      "confirm": "Al entrar se reservan {minimum} para 30 minutos. Cinco minutos antes de cada límite intentamos reservar otros 30 minutos automáticamente. Si falla la renovación, la sesión termina al agotarse el tiempo reservado. El límite es de 23 h 30 min por sesión. Pagas cada minuto iniciado, con el total redondeado hacia arriba a 2Z enteros, más 1 2Z por cada dos minutos. Liberamos el saldo no utilizado al procesar tu salida o al vencer la reserva.",
+      "minimumBalance": "Reserva inicial",
       "confirmButton": "Unirse a la transmisión"
     },
     "failure": {

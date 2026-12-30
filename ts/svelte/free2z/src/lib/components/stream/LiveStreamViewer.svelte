@@ -114,6 +114,8 @@
   }
   let showPPV = false;
   let ppvPrice = "0";
+  let ppvQuote = "";
+  let approvedQuote = "";
 
   // Retry logic
   let retryCount = 0;
@@ -537,14 +539,22 @@
       if (streamType === "ppv") {
         const status = await StreamService.checkLiveStatus(username);
         if (signal.aborted) return;
-        meetingSessionId = status.streams.find(
-          (stream) => stream.type === "ppv",
-        )?.session_id;
+        const offer = status.streams.find((stream) => stream.type === "ppv");
+        meetingSessionId = offer?.session_id;
         if (!meetingSessionId)
           throw new LocalizedError({
             key: "stream.errors.notLive",
             fallback: "This creator is not currently live.",
           });
+        if ($authStore.creator?.username !== username) {
+          ppvPrice = String(offer?.price_per_minute ?? 0);
+          ppvQuote = JSON.stringify([meetingSessionId, ppvPrice]);
+          if (approvedQuote !== ppvQuote) {
+            loading = false;
+            showPPV = true;
+            return;
+          }
+        }
       }
       // 1. Get Auth Token
       markStreamPerformance("stream-init-start");
@@ -554,7 +564,9 @@
           expectedActorId: originalViewerActorId,
           signal,
           meetingSessionId,
+          pricePerMinute: approvedQuote ? Number(ppvPrice) : undefined,
         });
+      approvedQuote = "";
       markStreamPerformance("stream-init-end");
 
       if (signal.aborted) return;
@@ -676,12 +688,12 @@
       }
 
       if (streamType === "ppv" && isPaymentRequired) {
+        approvedQuote = "";
         const status = await StreamService.checkLiveStatus(username);
         if (signal.aborted) return;
         const stream = status.streams?.find((s) => s.type === "ppv");
-        if (stream && stream.price_per_minute) {
-          ppvPrice = String(stream.price_per_minute);
-        }
+        ppvPrice = String(stream?.price_per_minute ?? 0);
+        ppvQuote = JSON.stringify([stream?.session_id, ppvPrice]);
         notifyStreamAction(
           $t("stream.paymentRequired", "Payment required to watch."),
           {
@@ -881,6 +893,10 @@
         {$t("comments.viewProfile", "View profile")}
       </Button>
     </div>
+  {:else if ppvQuote && !error && !loading && !showPPV}
+    <Button onclick={openPPV}>
+      {$t("stream.ppv.startWatching", "Start Watching")}
+    </Button>
   {:else if error}
     <div
       class="flex max-h-full max-w-md flex-col items-center gap-4 overflow-y-auto p-8 text-center text-white"
@@ -1026,12 +1042,15 @@
       void joinStream();
     }}
   />
+{/if}
 
+{#if streamType === "ppv"}
   <PayPerViewPrompt
     price={ppvPrice}
     bind:open={showPPV}
     onSuccess={() => {
-      joinStream();
+      approvedQuote = ppvQuote;
+      void joinStream();
     }}
   />
 {/if}

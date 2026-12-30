@@ -11,7 +11,7 @@ from django.utils import timezone
 from dj.apps.economy.services import EconomicRefusal
 from dj.apps.events.dispatch import create_durable_event
 from dj.apps.jobs.logs import emit_json_line
-from .models import PpvCreditObservation, PpvCreditDelivery
+from .models import PpvCreditObservation, PpvCreditDelivery, PpvParticipantRetirement
 from .ppv_credits import settle_credit_delivery
 from .recovery_db import recovery_database
 
@@ -31,6 +31,12 @@ def capture_observation(*, admission_id, event_key, evidence):
     if not created and (observation.admission_id != admission_id
             or semantic(observation.evidence) != semantic(evidence)):
         raise EconomicRefusal('credit_observation_identity_conflict')
+    if created:
+        # The participant is single-use. Its token must be retired even when
+        # settlement waits for a retry or an operator.
+        PpvParticipantRetirement.objects.filter(
+            admission_id=admission_id, retired_at__isnull=True,
+        ).update(next_attempt_at=timezone.now())
     return observation
 
 
@@ -46,6 +52,12 @@ def _post_observation(observation):
         raise EconomicRefusal('credit_delivery_claim_conflict')
     delivery = settle_credit_delivery(admission_id=observation.admission_id,
         event_key=observation.pk, evidence=evidence)
+    if delivery.uncollected_m2z:
+        emit_json_line(logger, {'alert': 'ppv_credit_recovery_required',
+            'observation_key': observation.pk, 'reason': delivery.collection_reason},
+            'ERROR', 'Uncollected PPV interval recorded')
+    if not (delivery.creator_collected_m2z or delivery.platform_collected_m2z):
+        return
     admission = observation.admission
     amount = Decimal(delivery.creator_collected_m2z) / 1000
     create_durable_event(wake_up=False, type='PLATFORM_FEE', receiving_user_id=admission.viewer_id,
