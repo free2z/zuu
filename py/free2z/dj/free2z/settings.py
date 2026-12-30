@@ -525,7 +525,8 @@ ZUULI_RELEASE_POLICY = {
     "cache_max_age_seconds": 300,
 }
 
-# Override in production
+# Override in production. dj/free2z/asgi.py also admits WebSocket handshakes
+# from exactly these origins.
 CSRF_TRUSTED_ORIGINS = [
     'http://localhost:3000',
     'https://localhost:3000',
@@ -535,6 +536,9 @@ CSRF_TRUSTED_ORIGINS = [
     'https://127.0.0.1:3000',
     'https://127.0.0.1:8000',
     'http://127.0.0.1:8000',
+    # `npm run dev` in ts/svelte/free2z, which proxies /api and /ws.
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
 ]
 
 # Server-generated checkout URLs need a public base even for clients that do
