@@ -1,10 +1,11 @@
-"""What a deployed API serves: JSON to every caller."""
+"""What a deployed API serves: JSON to every caller, on the site's own hosts."""
 
 import runpy
 from datetime import timedelta
 
 import pytest
 from django.conf import settings
+from django.http.request import validate_host
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from rest_framework.renderers import BrowsableAPIRenderer
@@ -50,6 +51,20 @@ def test_production_renders_json_only_and_keeps_every_other_default(deployed):
         k: v for k, v in settings.REST_FRAMEWORK.items() if k not in changed}
     # Local development keeps the browsable API.
     assert BrowsableAPIRenderer in api_settings.DEFAULT_RENDERER_CLASSES
+
+
+@pytest.mark.parametrize("host, allowed", [
+    ("free2z.cash", True),
+    ("stage.free2z.cash", True),
+    ("www.free2z.com", True),
+    ("free2give.xyz", True),
+    ("localhost", True),
+    ("127.0.0.1", True),
+    ("10.0.0.1.bc.googleusercontent.com", False),
+    ("example.com", False),
+])
+def test_production_answers_only_the_sites_own_hosts(deployed, host, allowed):
+    assert validate_host(host, deployed["ALLOWED_HOSTS"]) is allowed
 
 
 @pytest.mark.django_db

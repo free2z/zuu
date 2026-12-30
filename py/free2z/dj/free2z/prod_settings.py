@@ -19,7 +19,6 @@ ALLOWED_HOSTS = [
     '.free2give.xyz',
     'localhost',
     '127.0.0.1',
-    '.googleusercontent.com',
 ]
 
 # Used only when a non-browser client omits Origin. Kubernetes supplies the

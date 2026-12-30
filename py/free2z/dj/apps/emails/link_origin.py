@@ -10,7 +10,7 @@ Until  every link we mailed was assembled from the *incoming request*::
 
 ``request.get_host()`` is bounded only by ``ALLOWED_HOSTS``, and in production
 that list is a set of wildcards (``.free2z.com``, ``.free2z.cash``,
-``.free2give.xyz``, ``.googleusercontent.com`` — see ``prod_settings.py``)
+``.free2give.xyz``, and at the time ``.googleusercontent.com``)
 while ``k8s/free2z/ingress.yaml`` has a host-agnostic ``defaultBackend``, so
 any ``Host`` value matching one of those wildcards reaches Django.
 
