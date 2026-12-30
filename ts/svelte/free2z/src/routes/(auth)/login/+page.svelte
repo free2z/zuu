@@ -25,7 +25,7 @@
       case "email-changed":
         return $t(
           "auth.signedOut.emailChanged",
-          "Your email address was changed, so for security you were signed out on every device. Sign in again to continue.",
+          "You asked to change your email address, so for security you were signed out on every device. Sign in again, then check the address on file in Settings.",
         );
       case "email-removed":
         return $t(

@@ -390,7 +390,7 @@
     "revenueShare": "Creator verification",
     "checkingSession": "Checking your session…",
     "signedOut": {
-      "emailChanged": "Your email address was changed, so for security you were signed out on every device. Sign in again to continue.",
+      "emailChanged": "You asked to change your email address, so for security you were signed out on every device. Sign in again, then check the address on file in Settings.",
       "emailRemoved": "Your email address was removed, so for security you were signed out on every device. Sign in again to continue.",
       "sessionExpired": "Your session has ended. Sign in again to continue.",
       "reauthenticate": "The app you are connecting asked you to confirm it's you. Sign in again to continue.",

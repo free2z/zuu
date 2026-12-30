@@ -390,7 +390,7 @@
     "revenueShare": "Vérification des créateurs",
     "checkingSession": "Vérification de votre session…",
     "signedOut": {
-      "emailChanged": "Votre adresse e-mail a été modifiée ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous pour continuer.",
+      "emailChanged": "Vous avez demandé à modifier votre adresse e-mail ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous, puis vérifiez l’adresse enregistrée dans les paramètres.",
       "emailRemoved": "Votre adresse e-mail a été supprimée ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous pour continuer.",
       "sessionExpired": "Votre session est terminée. Reconnectez-vous pour continuer.",
       "reauthenticate": "L'app que vous connectez vous demande de confirmer qu'il s'agit bien de vous. Reconnectez-vous pour continuer.",

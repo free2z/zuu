@@ -390,7 +390,7 @@
     "revenueShare": "Verificación de creadores",
     "checkingSession": "Comprobando tu sesión…",
     "signedOut": {
-      "emailChanged": "Tu dirección de correo electrónico cambió, así que por seguridad se cerró tu sesión en todos los dispositivos. Vuelve a iniciar sesión para continuar.",
+      "emailChanged": "Pediste cambiar tu dirección de correo electrónico, así que por seguridad se cerró tu sesión en todos los dispositivos. Vuelve a iniciar sesión y comprueba en Configuración qué dirección está registrada.",
       "emailRemoved": "Tu dirección de correo electrónico se eliminó, así que por seguridad se cerró tu sesión en todos los dispositivos. Vuelve a iniciar sesión para continuar.",
       "sessionExpired": "Tu sesión terminó. Vuelve a iniciar sesión para continuar.",
       "reauthenticate": "La app que estás conectando te pidió que confirmes que eres tú. Vuelve a iniciar sesión para continuar.",

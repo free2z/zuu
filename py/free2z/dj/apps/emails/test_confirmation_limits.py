@@ -72,9 +72,11 @@ def test_add_email_account_limit_does_not_change_recovery_state(
 
 
 @pytest.mark.django_db
-def test_add_email_account_limit_cannot_preserve_a_confirmed_recovery_principal(
+def test_an_account_over_its_limit_keeps_its_address_and_can_still_remove_it(
     creator_factory, recent_login, mocker,
 ):
+    """Over the limit a replacement could not be mailed, so none is made. The
+    limit never stands between an owner and dropping the current address."""
     user = creator_factory()
     user.refresh_from_db()
     email = Email.objects.create(
@@ -100,15 +102,19 @@ def test_add_email_account_limit_cannot_preserve_a_confirmed_recovery_principal(
 
     email.refresh_from_db()
     user.refresh_from_db()
-    reset_token.refresh_from_db()
-    assert response.status_code == 201, response.content
-    assert email.email == "replacement@example.com"
-    assert email.token == ""
-    assert email.confirmed_at is None
-    assert email.expires_at > timezone.now()
-    assert user.kt_account_epoch == before_epoch + 1
-    assert reset_token.used is True
+    assert response.status_code == 429, response.content
+    assert email.email == "confirmed@example.com"
+    assert email.confirmed_at is not None
+    assert user.kt_account_epoch == before_epoch
     send.assert_not_called()
+
+    removed = client.delete("/api/emails/delete")
+
+    user.refresh_from_db()
+    assert removed.status_code == 204, removed.content
+    assert not Email.objects.filter(user=user).exists()
+    assert not PasswordResetToken.objects.filter(pk=reset_token.pk, used=False).exists()
+    assert user.kt_account_epoch == before_epoch + 1
 
 
 @pytest.mark.parametrize("failed_admission", ["account", "recipient"])
