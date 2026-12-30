@@ -6,10 +6,14 @@ from django.core.exceptions import ImproperlyConfigured
 
 from . import db_pooler
 from .browser_origins import deployed_callbacks, public_origins
+from .cache_values import CACHE_FORMAT_VERSION
 from .channel_layer_config import (
     CHANNEL_REDIS_HOST,
+    CHANNEL_REDIS_PASSWORD,
     CHANNEL_REDIS_PORT,
+    CHANNEL_REDIS_URL_SCHEME,
     redis_channel_layer_config,
+    redis_tls_kwargs,
 )
 from .settings import *
 
@@ -181,14 +185,26 @@ if not os.environ.get("LOCALDEV"):
         "SOCKET_CONNECT_TIMEOUT": 2,
         "SOCKET_TIMEOUT": 3,
     }
+    # Every alias stores JSON and treats a value it cannot read as a miss, and
+    # its VERSION keeps this format apart from an earlier one
+    # (dj/free2z/cache_values.py). The password and TLS settings are the channel
+    # layer's; both are off unless the environment sets them.
+    CACHE_REDIS_CLIENT_OPTIONS = {
+        "CLIENT_CLASS": "dj.free2z.cache_values.JSONCacheClient",
+        "SERIALIZER": "dj.free2z.cache_values.JSONValueSerializer",
+        "PASSWORD": CHANNEL_REDIS_PASSWORD,
+        "CONNECTION_POOL_KWARGS": redis_tls_kwargs(),
+    }
+    CACHE_REDIS_LOCATION = (  # Redis server and database number
+        f"{CHANNEL_REDIS_URL_SCHEME}://{CHANNEL_REDIS_HOST}:{CHANNEL_REDIS_PORT}/1"
+    )
     CACHES = {
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": (
-                f"redis://{CHANNEL_REDIS_HOST}:{CHANNEL_REDIS_PORT}/1"
-            ),  # Redis server and database number
+            "LOCATION": CACHE_REDIS_LOCATION,
+            "VERSION": CACHE_FORMAT_VERSION,
             "OPTIONS": {
-                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                **CACHE_REDIS_CLIENT_OPTIONS,
                 "PREFIX": os.getenv('DBNAME', 'test'),  # Using the same prefix as for CHANNEL_LAYERS
                 # This cache is now on the path of EVERY API request: DRF's
                 # throttles do a cache.get()+cache.set() per request.
@@ -243,12 +259,11 @@ if not os.environ.get("LOCALDEV"):
         },
         "stripe_checkout_admission": {
             "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": (
-                f"redis://{CHANNEL_REDIS_HOST}:{CHANNEL_REDIS_PORT}/1"
-            ),
+            "LOCATION": CACHE_REDIS_LOCATION,
+            "VERSION": CACHE_FORMAT_VERSION,
             "KEY_PREFIX": os.getenv('DBNAME', 'test'),
             "OPTIONS": {
-                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                **CACHE_REDIS_CLIENT_OPTIONS,
                 # The broad API throttle fails open; a financial provider
                 # admission bucket must instead refuse before a Stripe call.
                 "IGNORE_EXCEPTIONS": False,
@@ -265,12 +280,11 @@ if not os.environ.get("LOCALDEV"):
         # Pinned by dj/apps/test_auth_throttle_fail_closed.py.
         "auth_throttle": {
             "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": (
-                f"redis://{CHANNEL_REDIS_HOST}:{CHANNEL_REDIS_PORT}/1"
-            ),
+            "LOCATION": CACHE_REDIS_LOCATION,
+            "VERSION": CACHE_FORMAT_VERSION,
             "KEY_PREFIX": os.getenv('DBNAME', 'test'),
             "OPTIONS": {
-                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                **CACHE_REDIS_CLIENT_OPTIONS,
                 "IGNORE_EXCEPTIONS": False,
                 **CACHE_REDIS_SOCKET_OPTIONS,
             },

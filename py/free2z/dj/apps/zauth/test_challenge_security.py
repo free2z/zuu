@@ -1773,12 +1773,52 @@ def test_real_redis_new_issuance_is_exactly_readable_by_old_consumer(settings):
 
 
 @pytest.mark.django_db
+def test_real_redis_mirror_is_shared_across_cache_formats(settings):
+    """A pod that stores JSON under a newer key version keeps v1's slot.
+
+    Either release can issue the challenge and either can consume it, so a
+    wallet login that spans a rolling deploy still completes.
+    """
+    earlier, raw, prefix = _real_redis(settings, "cache-format")
+    _set_legacy_mirror_policy(settings, True, True)
+    slot = f"{prefix}:1:zcashchallenge:{TADDR}"
+
+    def current_release():
+        alias = settings.CACHES["default"]
+        settings.CACHES = {"default": {
+            **alias,
+            "VERSION": 2,
+            "OPTIONS": {
+                "CLIENT_CLASS": "dj.free2z.cache_values.JSONCacheClient",
+                "SERIALIZER": "dj.free2z.cache_values.JSONValueSerializer",
+            },
+        }}
+        return caches["default"]
+
+    try:
+        # Issued by the earlier release, consumed by the current one.
+        token = _issue(APIClient())
+        assert current_release().version == 2
+        assert challenges.consume_v2_legacy_mirror(TADDR, token) is True
+        assert raw.exists(slot) == 0
+
+        # Issued by the current release, consumed by the earlier one.
+        token = _issue(APIClient())
+        assert raw.get(slot) == earlier.client.encode(token)
+        assert 295_000 <= raw.pttl(slot) <= 300_000
+        assert _old_style_pop(earlier, TADDR) == token
+        assert challenges.consume_v2_legacy_mirror(TADDR, token) is False
+    finally:
+        _delete_prefixed(raw, prefix)
+
+
+@pytest.mark.django_db
 def test_real_redis_unacknowledged_compatibility_write_returns_503(
     settings, mocker
 ):
     backend, raw, prefix = _real_redis(settings, "rollout-write-failure")
     _set_legacy_mirror_policy(settings, True, True)
-    mocker.patch.object(backend.client, "set", return_value=False)
+    mocker.patch.object(raw, "set", return_value=None)
     try:
         response = APIClient().post(
             "/api/auth/zcash/challenge/",

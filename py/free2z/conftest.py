@@ -48,6 +48,45 @@ def _darwin_ordinary_purchase_artifacts(request, monkeypatch):
     monkeypatch.setattr(paymentd_mode, 'PRODUCER_LOCK', parent / 'PRODUCER_LOCK')
 
 
+# Values only the process-local cache ever holds. On Redis the same modules keep
+# this state in a sorted set, through a script.
+_LOCAL_CACHE_ONLY_KEYS = ("confirmation-mail-v1:", ":provider-slots")
+
+
+@pytest.fixture(autouse=True)
+def _cached_values_fit_the_shared_format(monkeypatch):
+    """Every value written to LocMemCache must survive the deployed format.
+
+    LocMemCache keeps any Python object. The deployed Redis caches store JSON
+    (dj/free2z/cache_values.py), so without this a value of another type would
+    pass every test and fail, or change type, only once deployed. Checked at
+    teardown because many callers deliberately survive a cache error.
+    """
+    from django.core.cache.backends.locmem import LocMemCache
+
+    from dj.free2z.cache_values import JSONValueSerializer
+
+    codec = JSONValueSerializer(options={})
+    misfits = []
+
+    def checked(write):
+        def checked_write(self, key, value, *args, **kwargs):
+            if not any(part in str(key) for part in _LOCAL_CACHE_ONLY_KEYS):
+                try:
+                    unchanged = codec.loads(codec.dumps(value)) == value
+                except (TypeError, ValueError):
+                    unchanged = False
+                if not unchanged:
+                    misfits.append(f"{key}: {type(value).__name__}")
+            return write(self, key, value, *args, **kwargs)
+        return checked_write
+
+    monkeypatch.setattr(LocMemCache, "set", checked(LocMemCache.set))
+    monkeypatch.setattr(LocMemCache, "add", checked(LocMemCache.add))
+    yield
+    assert misfits == [], f"cached values the deployed caches cannot store: {misfits}"
+
+
 @pytest.fixture
 def api_client():
     return APIClient()

@@ -1,4 +1,5 @@
 import array
+import base64
 import hashlib
 import math
 import os
@@ -61,16 +62,26 @@ def cached_query_embedding(query):
     if settings.SEARCH_QUERY_EMBEDDING_CACHE_SECONDS <= 0:
         return None
     stored = _cache_call(lambda: cache.get(_query_embedding_cache_key(query)))
-    if not isinstance(stored, bytes) or not stored or len(stored) % 4:
+    if not isinstance(stored, str):
         return None
-    return array.array("f", stored).tolist()
+    try:
+        packed = base64.b64decode(stored, validate=True)
+    except ValueError:
+        return None
+    if not packed or len(packed) % 4:
+        return None
+    return array.array("f", packed).tolist()
 
 
 def store_query_embedding(query, vector):
-    """Cache ``vector`` as float32 bytes -- the precision pgvector stores."""
+    """Cache ``vector`` as float32 -- the precision pgvector stores.
+
+    Base64 text, because a cached value is JSON (``dj.free2z.cache_values``) and
+    this is a third of the size of a JSON list of the same numbers.
+    """
     if settings.SEARCH_QUERY_EMBEDDING_CACHE_SECONDS <= 0:
         return
-    payload = array.array("f", vector).tobytes()
+    payload = base64.b64encode(array.array("f", vector).tobytes()).decode("ascii")
     _cache_call(lambda: cache.set(
         _query_embedding_cache_key(query),
         payload,
