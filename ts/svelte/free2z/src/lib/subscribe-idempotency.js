@@ -1673,7 +1673,8 @@ function recordDonationOffer(storage, name, key, at) {
   try {
     storage?.setItem(donationOfferedName(name), `${key} ${at}`);
   } catch {
-    // Without the record the key keeps protecting its donation, only longer.
+    // The key itself is stored. Its day then runs from the last date that was,
+    // or from the next read if there is none.
   }
 }
 

@@ -240,12 +240,11 @@ FAULT_BY_CODE = {
     # `ZPageMutationActor` now records an authenticated page delete, and the
     # row survives the cascade -- but evidence of WHO did it is not consent to
     # be charged for it. `METERED_POLICY_VERSION` 1 (the purchase dialog copy
-    # and the `settlement_policy` help text in `serializers/translate.py`)
-    # names exactly one non-refundable case: repeatedly CHANGING or PUBLISHING
-    # the article or its translation while the job runs. Deleting the article
-    # is not in it, and the API has no ownership-transfer endpoint at all
-    # (`update` always saves `creator=request.user`). Billing either needs a
-    # terms change: bump the policy version and the dialog copy together, as
+    # and `refund_terms` below) names exactly one non-refundable case: to keep
+    # changing the article, or changing or publishing its translation, while
+    # translations of it are running. Deleting the article is not in it, and the
+    # API has no ownership-transfer endpoint at all (`update` always saves
+    # `creator=request.user`). Billing either needs a terms change: bump the policy version and the dialog copy together, as
     # that constant's docstring requires. Until then these are ours.
     # (Adversarial review of.)
     "zpage_gone": PLATFORM,
