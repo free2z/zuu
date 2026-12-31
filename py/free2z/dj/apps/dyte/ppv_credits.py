@@ -5,6 +5,7 @@ from datetime import timedelta
 from math import ceil
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
@@ -37,9 +38,17 @@ def require_credit_integration():
             raise EconomicRefusal('livestream_credit_integration_unavailable')
 
 
+def require_paid_joins_open(viewer_id):
+    """Operators keep joining while paid joins are closed to everyone else."""
+    if (not settings.PPV_PAID_JOINS_OPEN
+            and viewer_id not in settings.PPV_PAID_JOIN_OPERATOR_IDS):
+        raise EconomicRefusal('livestream_paid_joins_closed')
+
+
 @transaction.atomic
 def prepare_credit_admission(*, host_id, viewer_id, meeting_id, price_per_minute,
         idempotency_key, viewer_account_epoch):
+    require_paid_joins_open(viewer_id)
     pin_supported_policy()
     require_credit_integration()
     price = Decimal(str(price_per_minute))

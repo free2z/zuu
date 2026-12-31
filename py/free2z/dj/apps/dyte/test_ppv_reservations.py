@@ -14,11 +14,11 @@ from django.utils import timezone
 
 from dj.apps.dyte import ppv_access
 from dj.apps.dyte.models import (
-    LivestreamChargeReview, PpvCreditAdmission, PpvCreditDelivery,
+    CreatorMeeting, LivestreamChargeReview, PpvCreditAdmission, PpvCreditDelivery,
     PpvParticipantRetirement, WebhookDelivery,
 )
 from dj.apps.dyte.ppv_credits import bind_credit_participant, release_failed_admission
-from dj.apps.dyte.test_host_seat import provider as provider
+from dj.apps.dyte.test_host_seat import _start, provider as provider
 from dj.apps.dyte.test_platform_fee import _broadcast, _left_after
 from dj.apps.dyte.test_ppv_credits import (
     credit_fixture, elapsed_admission, live_ppv_meeting, new_admission, settle,
@@ -91,6 +91,96 @@ def test_missing_key_or_changed_quote_never_reserves(api_client, creator_factory
     assert join(api_client, host, viewer, price_per_minute='1.22').status_code == 409
     assert not PpvCreditAdmission.objects.exists()
     provider.add_participant.assert_not_called()
+
+
+def test_paid_joins_are_open_unless_configured(settings):
+    assert settings.PPV_PAID_JOINS_OPEN is True
+    assert settings.PPV_PAID_JOIN_OPERATOR_IDS == frozenset()
+
+
+@pytest.mark.parametrize('balance', [0, 110])
+def test_closed_paid_joins_refuse_before_any_hold_or_provider_call(
+        api_client, creator_factory, provider, settings, balance):
+    settings.PPV_PAID_JOINS_OPEN = False
+    host, viewer, _ = offer(creator_factory, balance=balance)
+    key = str(uuid.uuid4())
+    response = join(api_client, host, viewer, admission_idempotency_key=key)
+    assert response.status_code == 409
+    assert response.data == {'code': 'livestream_paid_joins_closed',
+        'error': 'Paid livestream access is temporarily unavailable.'}
+    assert not PpvCreditAdmission.objects.exists()
+    assert not LedgerHold.objects.exists()
+    provider.add_participant.assert_not_called()
+    viewer.refresh_from_db()
+    assert viewer.tuzis == balance
+    if balance:
+        # The switch is read on each request, and a refusal leaves the key usable.
+        settings.PPV_PAID_JOINS_OPEN = True
+        assert join(api_client, host, viewer, admission_idempotency_key=key).status_code == 200
+
+
+def test_listed_operator_joins_while_others_are_closed(
+        api_client, creator_factory, provider, settings):
+    host, operator, _ = offer(creator_factory)
+    settings.PPV_PAID_JOINS_OPEN = False
+    settings.PPV_PAID_JOIN_OPERATOR_IDS = frozenset({operator.pk})
+    assert join(api_client, host, creator_factory(tuzis=110)).data['code'] == (
+        'livestream_paid_joins_closed')
+    assert join(api_client, host, operator).status_code == 200
+    admission = PpvCreditAdmission.objects.get()
+    assert admission.viewer_id == operator.pk
+    assert LedgerHold.objects.get(pk=admission.hold_id).amount == 52000
+    # The list only matters while joins are closed.
+    settings.PPV_PAID_JOINS_OPEN = True
+    assert join(api_client, host, creator_factory(tuzis=110)).status_code == 200
+
+
+def test_closed_paid_joins_leave_hosts_and_free_streams_open(
+        api_client, creator_factory, provider, settings):
+    settings.PPV_PAID_JOINS_OPEN = False
+    paid_host, _, _ = offer(creator_factory)
+    api_client.force_authenticate(user=paid_host)
+    own_page = f'/api/dyte/{paid_host.username}/ppv'
+    assert api_client.post(own_page, {'role': 'viewer'}, format='json').status_code == 200
+    new_host, free_host = creator_factory(tuzis=1000), creator_factory(tuzis=1000)
+    assert _start(api_client, new_host, meeting_type='ppv', price_per_minute='1.23').status_code == 200
+    assert _start(api_client, free_host).status_code == 200
+    CreatorMeeting.objects.filter(creator=free_host).update(live_now=True)
+    api_client.force_authenticate(user=creator_factory())
+    assert api_client.post(f'/api/dyte/{free_host.username}/broadcast',
+        {'role': 'viewer'}, format='json').status_code == 200
+
+
+@pytest.mark.django_db(transaction=True)
+def test_closed_paid_joins_still_renew_admitted_viewers(creator_factory, mocker, settings):
+    *_, access = due_access(creator_factory)
+    settings.PPV_PAID_JOINS_OPEN = False
+    retire = mocker.patch.object(ppv_access._RetirementClient, 'retire_participant')
+    sweep()
+    access.refresh_from_db()
+    assert access.reserved_minutes == 60
+    retire.assert_not_called()
+
+
+@pytest.mark.parametrize(('value', 'is_open'), [
+    (None, True), ('true', True), ('false', False), ('', False), (' ', False), ('flase', False)])
+def test_paid_join_switch_closes_on_an_unreadable_value(monkeypatch, value, is_open):
+    from dj.free2z.settings import _open_unless_env
+
+    monkeypatch.delenv('_F2Z_TEST_SWITCH', raising=False)
+    if value is not None:
+        monkeypatch.setenv('_F2Z_TEST_SWITCH', value)
+    assert _open_unless_env('_F2Z_TEST_SWITCH') is is_open
+
+
+def test_operator_list_keeps_only_account_ids(monkeypatch, capsys):
+    from dj.free2z.settings import _account_ids_env
+
+    monkeypatch.setenv('_F2Z_TEST_IDS', ' 12, someone,34,,-5')
+    assert _account_ids_env('_F2Z_TEST_IDS') == {12, 34}
+    assert "'someone'" in capsys.readouterr().err
+    monkeypatch.delenv('_F2Z_TEST_IDS')
+    assert _account_ids_env('_F2Z_TEST_IDS') == frozenset()
 
 
 @pytest.mark.parametrize('failure', ['timeout', 'no_token', 'seat_changed'])

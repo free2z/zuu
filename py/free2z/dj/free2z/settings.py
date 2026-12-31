@@ -96,6 +96,24 @@ def _strict_boolean_env(name: str, default: bool = False) -> bool:
     raise ImproperlyConfigured(f"{name} must be a boolean")
 
 
+def _open_unless_env(name: str) -> bool:
+    """True when absent. A value that is present must plainly say true."""
+    return _boolean_env(name, default=name not in os.environ)
+
+
+def _account_ids_env(name: str) -> frozenset[int]:
+    """Read comma-separated account IDs, dropping unreadable entries loudly."""
+    ids = set()
+    for entry in os.environ.get(name, "").split(","):
+        entry = entry.strip()
+        if entry.isascii() and entry.isdigit():
+            ids.add(int(entry))
+        elif entry:
+            print(f"[settings] {name} entry {entry!r} is not an account ID; "
+                  "ignoring it", file=sys.stderr)
+    return frozenset(ids)
+
+
 def _choice_env(name: str, choices: set[str], default=None):
     """Read, normalize, and startup-validate a deployment enum."""
     raw = os.environ.get(name)
@@ -2037,6 +2055,12 @@ RTK_API_TOKEN = os.environ.get("RTK_API_TOKEN", "").strip()
 # producers. Obligations stay in CreatorMeeting.host_evictions while disabled.
 DYTE_HOST_EVICTION_JOBS_ENABLED = _strict_boolean_env(
     "DYTE_HOST_EVICTION_JOBS_ENABLED", False)
+
+# Set false to refuse new paid livestream joins while an operator checks
+# settlement. An empty or unreadable value also closes them. Listed accounts may
+# still join. See docs/free2z/ppv-admission-rollout.md.
+PPV_PAID_JOINS_OPEN = _open_unless_env("PPV_PAID_JOINS_OPEN")
+PPV_PAID_JOIN_OPERATOR_IDS = _account_ids_env("PPV_PAID_JOIN_OPERATOR_IDS")
 
 # Webhook public-key fetch (dyte.views.get_or_load_dyte_public_key).
 #

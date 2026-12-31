@@ -47,9 +47,12 @@ authorized charge. Removal retries back off to 15 minutes and stop after
 ## Release prerequisites
 
 1. Publish matching clients, API, callback reader and workers as a coordinated
-   release. Keep paid joins closed during the transition. Drain active paid
-   viewers and reconcile outstanding delivery evidence. Check the provider as
-   well as local meeting state because legacy participants may lack an admission.
+   release. Keep paid joins closed during the transition. The
+   [settings below](#keep-paid-joins-closed) close them in this release. The
+   release it replaces ignores the settings and admits viewers until the pause.
+   Drain active paid viewers and reconcile outstanding delivery evidence. Check
+   the provider as well as local meeting state because legacy participants may
+   lack an admission.
 2. Pause all writers, including the callback reader, before applying
    `dyte.0025_ppv_reservations`. Verify this externally before migration.
    Protocol 2 describes the participant format. It does not prove support for
@@ -62,6 +65,30 @@ authorized charge. Removal retries back off to 15 minutes and stop after
 4. Restore captured older processes only before migration starts. After that
    point repair forward with compatible readers and writers. Reversal is
    refused once new reservations or reconciliation records exist.
+5. Confirm that an account outside the operator list receives the closed answer.
+   Join a paid stream with an operator account, watch for two minutes and leave.
+   Confirm the hold, the charge and the returned balance. Then open paid joins.
+
+## Keep paid joins closed
+
+| Environment setting | Meaning |
+|---|---|
+| `PPV_PAID_JOINS_OPEN` | Paid joins are open when it is absent or `true`. `false`, an empty value and an unreadable value close them. |
+| `PPV_PAID_JOIN_OPERATOR_IDS` | Comma-separated account IDs that may still join while closed. Other entries are ignored. |
+
+Set both before the release starts. The API checks them on each join, and a
+process reads its environment once, so restart the API pods after a change.
+
+A closed join returns HTTP 409 with code `livestream_paid_joins_closed` before
+any hold or provider call. A key refused this way still works after joins open.
+A request that is refused for another reason first, such as an outdated client
+or a changed price, keeps that answer.
+
+Free and subscriber streams, hosts, and the renewal, removal and settlement of
+viewers already admitted continue. A viewer who leaves cannot rejoin until paid
+joins open. A visible web page retries about every 30 seconds. Once joins open
+it joins at the price its viewer confirmed, and asks again if the session or
+price changed.
 
 ## Reconciliation
 
