@@ -50,6 +50,7 @@ const {
   preflightUpload,
   sendUploadRequest,
   uploadErrorMessage,
+  uploadRejectionReason,
   watchUploadStall,
 } = await import("../src/lib/components/media/uploadRequest.ts");
 // The SAME module instance `uploadRequest.ts` reads its cache from.
@@ -339,6 +340,40 @@ test("a 500 rejects with its status and waits on no limit read", async () => {
     uploadErrorMessage(error, t),
     "clip.mp4 (33 MB) failed to upload (error 500). Please try again.",
   );
+});
+
+test("a 400 says what the API found wrong with the file", async () => {
+  const reason =
+    "This image is 12000 x 9000 pixels. The largest accepted is 65 megapixels.";
+  const { xhr, outcome } = send();
+  xhr.progress(10 * MB);
+  xhr.respond(400, JSON.stringify({ detail: reason }));
+  const { error } = await outcome;
+  assert.equal(uploadErrorMessage(error, t), `clip.mp4 (33 MB): ${reason}`);
+
+  // The batch endpoint names the file itself; it is not named twice.
+  assert.equal(
+    uploadRejectionReason(
+      400,
+      JSON.stringify({ detail: `"clip.mp4": ${reason}` }),
+      "clip.mp4",
+    ),
+    reason,
+  );
+});
+
+test("a 400 with no usable reason keeps the generic message", async () => {
+  const bodies = ["", "<html>", "null", "{}", '{"detail":["x"]}'];
+  for (const body of [...bodies, '{"detail":"Bad Request"}']) {
+    const { xhr, outcome } = send();
+    xhr.respond(400, body);
+    const { error } = await outcome;
+    assert.equal(
+      uploadErrorMessage(error, t),
+      "clip.mp4 (33 MB) failed to upload (error 400). Please try again.",
+    );
+  }
+  assert.equal(uploadRejectionReason(500, '{"detail":"x"}'), "");
 });
 
 test("a 429 (the pod's upload spool is full, #2045) says 'busy, retry', not 'refused' or 'network'", async () => {

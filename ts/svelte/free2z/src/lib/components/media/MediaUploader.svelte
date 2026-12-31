@@ -47,6 +47,7 @@
   import {
     UploadRequestError,
     uploadErrorMessage,
+    uploadRejectionReason,
     watchUploadStall,
   } from "./uploadRequest";
 
@@ -554,6 +555,7 @@
      * the file's own size. Undefined if no progress event ever fired.
      */
     requestBytes?: number,
+    responseText = "",
   ) => {
     // 403 — nginx's `@deny_upload`, the auth-subrequest refusal.
     // 413 — the INDEPENDENT `client_max_body_size` boundary in both nginx
@@ -565,9 +567,10 @@
     if (status !== 403 && status !== 413 && status !== 0) {
       return namedFailure(
         item,
-        $t("media.uploadFailedStatus", "Upload failed ({status})", {
-          status,
-        }),
+        uploadRejectionReason(status, responseText, item.file.name) ||
+          $t("media.uploadFailedStatus", "Upload failed ({status})", {
+            status,
+          }),
       );
     }
 
@@ -665,6 +668,7 @@
             item,
             xhr.status,
             requestBytes,
+            xhr.responseText,
           );
           // The explanation may have waited on a limit read, and `onDestroy`
           // cannot cancel work that is already past the abort. A toast is
