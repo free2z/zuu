@@ -1,0 +1,15 @@
+[package]
+name = "f2z-client-addr"
+version = "0.1.0"
+description = "Which client address a free2z server's per-source limits count, directly or behind a configured load balancer"
+edition.workspace = true
+# Literal, not inherited: scripts/check-rust-toolchain.sh reads this exact line
+# and holds it to the root rust-toolchain.toml.
+rust-version = "1.97"
+# Permissive, like every shared crate here: rs/README.md, "Licence boundary".
+license = "MIT"
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

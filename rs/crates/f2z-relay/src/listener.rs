@@ -68,24 +68,39 @@
 //! the same way: towards the old behaviour, never towards refusing a peer that
 //! might have been a client.
 //!
+//! # Which address the per-source limits count
+//!
+//! The peer's, unless the peer is one of `listen.trusted_proxies`. Then it is
+//! the client that proxy reports in `X-Forwarded-For`, by the rule in
+//! [`f2z_client_addr`], or the proxy's own address when the header is not
+//! usable. It is decided once, from the head of the upgrade request, and holds
+//! for the life of the connection.
+//!
 //! # What a per-source refusal receives
 //!
-//! §13.1's per-source connection and connection-rate limits run before the
-//! transport is spoken. Once either refuses, the listener sends the same
+//! For a peer that is its own source, §13.1's per-source connection and
+//! connection-rate limits run before the transport is spoken. A trusted proxy's
+//! connection is admitted against the relay-wide ceiling first and charged to
+//! its source when its whole head has been read. One that has not ended by
+//! [`MAX_PROXIED_HEAD`] is answered **431**, and one that has not ended by
+//! [`HEAD_TIMEOUT`] is closed: neither is served without a source. Once
+//! either limit refuses, the listener sends the same
 //! content-free **429 Too Many Requests** over the configured transport (TLS
-//! first when enabled). This path does not inspect or buffer request bytes. A
+//! first when enabled). The answer does not depend on request bytes. A
 //! fixed number of tasks may write at once, and the accept loop closes further
 //! denied sockets immediately while those slots are occupied. TLS negotiation,
 //! writing and draining client input are all bounded, so a silent or
 //! non-reading peer cannot pin a task indefinitely.
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::ops::Range;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use f2z_client_addr::TrustedProxies;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
@@ -95,13 +110,15 @@ use tokio_tungstenite::tungstenite::handshake::server::{
 };
 use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 
-use crate::abuse::Refusal;
+use crate::abuse::{AbuseGuard, Admission, ConnectionPermit, Refusal};
 use crate::config::is_loopback;
 use crate::engine::Relay;
 use crate::metrics::Metrics;
 use crate::transport::{RELAY_PATH, SUBPROTOCOL, Transport, wrap};
 
 const HEADER_SUBPROTOCOL: &str = "sec-websocket-protocol";
+
+const HEADER_FORWARDED_FOR: &[u8] = b"x-forwarded-for";
 
 /// The most of a request head that is buffered while deciding whether the peer
 /// is attempting a WebSocket upgrade.
@@ -115,6 +132,16 @@ const HEADER_SUBPROTOCOL: &str = "sec-websocket-protocol";
 /// connection before anything has been authenticated.
 const MAX_HEAD: usize = 16 * 1024;
 
+/// The same bound for a trusted proxy's connection, whose whole head is needed
+/// to know its source.
+///
+/// Google's classic Application Load Balancer documents 64 KiB as the most a
+/// request's URL and headers may total
+/// (<https://docs.cloud.google.com/load-balancing/docs/quotas>), and
+/// `tungstenite` accepts no larger handshake, so a head that has not ended by
+/// here is not one this relay could have served.
+const MAX_PROXIED_HEAD: usize = 64 * 1024;
+
 /// How much is read from the socket at a time while collecting the head.
 const READ_CHUNK: usize = 2048;
 
@@ -124,7 +151,8 @@ const READ_CHUNK: usize = 2048;
 /// There was no deadline on this phase at all before: `accept_hdr_async` would
 /// wait on a peer indefinitely, and it still does after the hand-off, so this
 /// bounds only how long the 426 path is willing to wait — it is not a security
-/// control. Ten seconds is §2.5's handshake budget, which is the figure this
+/// control. For a trusted proxy's connection it is a real deadline: there is no
+/// hand-off without a source, so the connection closes. Ten seconds is §2.5's handshake budget, which is the figure this
 /// connection is already judged against a moment later.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -217,6 +245,16 @@ const RATE_LIMITED: &str = concat!(
     "\r\n",
 );
 
+/// The constant answer to a trusted proxy's request whose head is larger than
+/// [`MAX_PROXIED_HEAD`]. The status is the load balancer's own for that case.
+const HEAD_TOO_LARGE: &str = concat!(
+    "HTTP/1.1 431 Request Header Fields Too Large\r\n",
+    "Connection: close\r\n",
+    "Content-Length: 0\r\n",
+    "Cache-Control: no-store\r\n",
+    "\r\n",
+);
+
 /// Why a listener could not be created.
 #[derive(Debug)]
 pub enum ListenError {
@@ -257,14 +295,56 @@ pub async fn bind(
     TcpListener::bind(addr).await.map_err(ListenError::Io)
 }
 
+/// What charging a connection to its source needs.
+#[derive(Clone)]
+struct Gate {
+    abuse: Arc<AbuseGuard>,
+    metrics: Arc<Metrics>,
+    trusted_proxies: Arc<TrustedProxies>,
+    /// [`MAX_RATE_LIMIT_RESPONSES`] slots.
+    rate_limit_responses: Arc<Semaphore>,
+}
+
+impl Gate {
+    fn refused(&self, reason: Refusal) {
+        Metrics::inc(&self.metrics.connections_refused);
+        crate::log_debug!("connection refused", "reason" = refusal_code(reason));
+    }
+
+    /// Write a refusal if one of the response slots is free. The caller has
+    /// released its relay-wide claim, so the slots are what bound this.
+    async fn answer<S>(&self, stream: &mut S, response: &str)
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        if let Ok(_slot) = self.rate_limit_responses.try_acquire() {
+            write_refusal(stream, response).await;
+        }
+    }
+}
+
+/// An accepted connection, and how much of §13.1 layer 1 it has been through.
+enum Arrival {
+    /// The peer is the source, and it has been charged.
+    Attributed(ConnectionPermit),
+    /// The peer is a trusted proxy. The request head names the source.
+    Proxied(Admission, IpAddr),
+}
+
 /// Accept connections until `shutdown` flips.
 pub async fn serve(
     relay: Arc<Relay>,
     listener: TcpListener,
     acceptor: Option<TlsAcceptor>,
+    trusted_proxies: TrustedProxies,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let rate_limit_responses = Arc::new(Semaphore::new(MAX_RATE_LIMIT_RESPONSES));
+    let gate = Gate {
+        abuse: Arc::clone(relay.abuse()),
+        metrics: Arc::clone(relay.metrics()),
+        trusted_proxies: Arc::new(trusted_proxies),
+        rate_limit_responses: Arc::new(Semaphore::new(MAX_RATE_LIMIT_RESPONSES)),
+    };
     loop {
         let accepted = tokio::select! {
             biased;
@@ -279,23 +359,30 @@ pub async fn serve(
             continue;
         };
 
-        let metrics = Arc::clone(relay.metrics());
-        let abuse = Arc::clone(relay.abuse());
-        let source = abuse.key_for(&peer);
         // §13.1 layer 1, applied **before** any protocol is spoken. There is no
         // HELLO yet, so there is no frame to answer with; the socket closes.
-        let permit = match abuse.accept(source, crate::now_ms()) {
-            Ok(permit) => permit,
+        let peer = peer.ip();
+        let admitted = if gate.trusted_proxies.contains(peer) {
+            gate.abuse
+                .admit()
+                .map(|admission| Arrival::Proxied(admission, peer))
+        } else {
+            let client = gate.trusted_proxies.client(peer, []);
+            gate.abuse
+                .accept(gate.abuse.key_for(client), crate::now_ms())
+                .map(Arrival::Attributed)
+        };
+        let arrival = match admitted {
+            Ok(arrival) => arrival,
             Err(reason) => {
-                Metrics::inc(&metrics.connections_refused);
-                crate::log_debug!("connection refused", "reason" = refusal_code(reason));
+                gate.refused(reason);
                 if matches!(
                     reason,
                     Refusal::TooManyFromSource | Refusal::ConnectingTooFast
                 ) {
                     // Never queue on this semaphore. Saturation must stay a
                     // cheap close, not turn a refusal flood into task growth.
-                    if let Ok(slot) = Arc::clone(&rate_limit_responses).try_acquire_owned() {
+                    if let Ok(slot) = Arc::clone(&gate.rate_limit_responses).try_acquire_owned() {
                         let acceptor = acceptor.clone();
                         let mut shutdown = shutdown.clone();
                         tokio::spawn(async move {
@@ -314,21 +401,26 @@ pub async fn serve(
                 continue;
             }
         };
-        Metrics::inc(&metrics.connections_accepted);
-        Metrics::inc(&metrics.connections_open);
+        if matches!(arrival, Arrival::Attributed(_)) {
+            Metrics::inc(&gate.metrics.connections_accepted);
+        }
+        Metrics::inc(&gate.metrics.connections_open);
 
+        let gate = gate.clone();
         let relay = Arc::clone(&relay);
         let acceptor = acceptor.clone();
         let shutdown = shutdown.clone();
         tokio::spawn(async move {
-            let outcome = handshake(stream, acceptor.as_ref()).await;
-            if let Some((transport, binding)) = outcome {
+            // The permit is released on every path the task can take: inside
+            // `handshake` for a failed TLS handshake or a refused upgrade, and
+            // below at the end of a session.
+            let outcome = handshake(stream, acceptor.as_ref(), arrival, &gate).await;
+            if let Some((transport, binding, permit)) = outcome {
+                let source = permit.source();
                 crate::connection::drive(relay, transport, binding, source, shutdown).await;
+                drop(permit);
             }
-            Metrics::dec(&metrics.connections_open);
-            // The permit is released here, whatever path the task took — a
-            // failed TLS handshake, a refused upgrade, or a full session.
-            drop(permit);
+            Metrics::dec(&gate.metrics.connections_open);
         });
     }
 }
@@ -342,12 +434,12 @@ async fn answer_rate_limit(stream: TcpStream, acceptor: Option<&TlsAcceptor>) {
             if let Ok(Ok(mut tls)) =
                 tokio::time::timeout(RATE_LIMIT_TLS_TIMEOUT, acceptor.accept(stream)).await
             {
-                write_rate_limit_response(&mut tls).await;
+                write_refusal(&mut tls, RATE_LIMITED).await;
             }
         }
         None => {
             let mut stream = stream;
-            write_rate_limit_response(&mut stream).await;
+            write_refusal(&mut stream, RATE_LIMITED).await;
         }
     }
 }
@@ -355,12 +447,12 @@ async fn answer_rate_limit(stream: TcpStream, acceptor: Option<&TlsAcceptor>) {
 /// Write the static response, close the write side, then drain a bounded
 /// amount of client input so unread bytes cannot make TCP discard the reply
 /// with a reset. Both the write and drain have fixed deadlines.
-async fn write_rate_limit_response<S>(stream: &mut S)
+async fn write_refusal<S>(stream: &mut S, response: &str)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let sent = tokio::time::timeout(RATE_LIMIT_WRITE_TIMEOUT, async {
-        stream.write_all(RATE_LIMITED.as_bytes()).await?;
+        stream.write_all(response.as_bytes()).await?;
         stream.flush().await?;
         stream.shutdown().await
     })
@@ -382,14 +474,28 @@ const fn refusal_code(reason: Refusal) -> u32 {
 async fn handshake(
     mut stream: TcpStream,
     acceptor: Option<&TlsAcceptor>,
-) -> Option<(Transport, f2z_codec::types::ChannelBinding)> {
+    arrival: Arrival,
+    gate: &Gate,
+) -> Option<(
+    Transport,
+    f2z_codec::types::ChannelBinding,
+    ConnectionPermit,
+)> {
     // Nagle costs a relay latency and buys it nothing: every frame is written
     // whole by the writer task.
     let _ = stream.set_nodelay(true);
 
     match acceptor {
         Some(acceptor) => {
-            let mut tls = acceptor.accept(stream).await.ok()?;
+            let accepting = acceptor.accept(stream);
+            let mut tls = match arrival {
+                Arrival::Attributed(_) => accepting.await.ok()?,
+                // Not charged to any source yet, so it may not wait for long.
+                Arrival::Proxied(..) => tokio::time::timeout(HEAD_TIMEOUT, accepting)
+                    .await
+                    .ok()?
+                    .ok()?,
+            };
             // §5.3: the exporter is taken from the completed handshake, before
             // the WebSocket upgrade consumes the stream. No binding is a
             // refusal, not a degradation to `none` — this relay publishes
@@ -399,32 +505,36 @@ async fn handshake(
                 let (_io, connection) = tls.get_ref();
                 crate::tls::export(connection)?
             };
-            let replay = upgrade_or_answer(&mut tls).await?;
+            let (replay, permit) = upgrade_or_answer(&mut tls, arrival, gate).await?;
             let socket =
                 tokio_tungstenite::accept_hdr_async(Replay::new(replay, tls), check_upgrade)
                     .await
                     .ok()?;
-            Some((wrap(socket), binding))
+            Some((wrap(socket), binding, permit))
         }
         None => {
-            let replay = upgrade_or_answer(&mut stream).await?;
+            let (replay, permit) = upgrade_or_answer(&mut stream, arrival, gate).await?;
             let socket =
                 tokio_tungstenite::accept_hdr_async(Replay::new(replay, stream), check_upgrade)
                     .await
                     .ok()?;
             // §5.3: "MUST use **32 zero bytes** in the transcript".
-            Some((wrap(socket), f2z_codec::types::ChannelBinding::zero()))
+            Some((
+                wrap(socket),
+                f2z_codec::types::ChannelBinding::zero(),
+                permit,
+            ))
         }
     }
 }
 
 /// Read the request head and decide what happens to the connection.
 ///
-/// `Some(bytes)` means "carry on with the handshake", and `bytes` is what was
-/// consumed from the stream while deciding — it has to be replayed or the
-/// handshake reads a request with its beginning missing. `None` means the
-/// connection is finished with: either it has been answered with
-/// [`NOT_A_WEBSOCKET`], or the peer went away.
+/// `Some((bytes, permit))` means "carry on with the handshake", and `bytes` is
+/// what was consumed from the stream while deciding — it has to be replayed or
+/// the handshake reads a request with its beginning missing. `None` means the
+/// connection is finished with: it has been answered with [`NOT_A_WEBSOCKET`]
+/// or [`RATE_LIMITED`], or the peer went away.
 ///
 /// # Why the bytes are consumed rather than peeked
 ///
@@ -444,13 +554,53 @@ async fn handshake(
 /// only cost is that [`Replay`] has to hand those bytes back. `peek` also does
 /// not exist on a TLS stream, which is why the first version could not answer
 /// on the TLS path at all; this one answers on both.
-async fn upgrade_or_answer<S>(stream: &mut S) -> Option<Vec<u8>>
+async fn upgrade_or_answer<S>(
+    stream: &mut S,
+    arrival: Arrival,
+    gate: &Gate,
+) -> Option<(Vec<u8>, ConnectionPermit)>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    match read_head(stream).await {
-        Head::Gone => None,
-        Head::HandOver(prefix) => Some(prefix),
+    let mut scan = HeadScan {
+        whole: matches!(arrival, Arrival::Proxied(..)),
+        ..HeadScan::default()
+    };
+    let head = read_head(stream, &mut scan).await;
+    let read = match &head {
+        Head::Gone => return None,
+        Head::TooLarge => {
+            // Never charged, so never served; the claim goes first, as below.
+            drop(arrival);
+            Metrics::inc(&gate.metrics.connections_refused);
+            gate.answer(stream, HEAD_TOO_LARGE).await;
+            return None;
+        }
+        Head::HandOver(prefix) | Head::NotAnUpgrade(prefix) => prefix,
+    };
+    let permit = match arrival {
+        Arrival::Attributed(permit) => permit,
+        Arrival::Proxied(admission, peer) => {
+            let client = gate.trusted_proxies.client(peer, scan.forwarded_for(read));
+            match admission.attribute(gate.abuse.key_for(client), crate::now_ms()) {
+                Ok(permit) => {
+                    Metrics::inc(&gate.metrics.connections_accepted);
+                    permit
+                }
+                Err(reason) => {
+                    gate.refused(reason);
+                    // The same bounded answer the accept loop gives. The
+                    // relay-wide claim is already released, so a refused source
+                    // does not hold it while the response is written.
+                    gate.answer(stream, RATE_LIMITED).await;
+                    return None;
+                }
+            }
+        }
+    };
+    match head {
+        Head::Gone | Head::TooLarge => None,
+        Head::HandOver(prefix) => Some((prefix, permit)),
         Head::NotAnUpgrade(prefix) => {
             // Every step is best-effort: a peer that has already hung up is not
             // an error worth a branch, because there is nothing to fall back to
@@ -472,8 +622,12 @@ enum Head {
     NotAnUpgrade(Vec<u8>),
     /// Hand the stream to `accept_hdr_async`, replaying these bytes first.
     HandOver(Vec<u8>),
-    /// The peer went away before it said anything usable.
+    /// The peer went away before it said anything usable, or a trusted proxy's
+    /// connection ran out of time.
     Gone,
+    /// A trusted proxy's request whose head did not end within
+    /// [`MAX_PROXIED_HEAD`]. Answer it with a 431.
+    TooLarge,
 }
 
 // A derived `Debug` renders a `Vec<u8>` as a list of decimal integers, and
@@ -489,18 +643,23 @@ impl core::fmt::Debug for Head {
             }
             Self::HandOver(bytes) => write!(f, "HandOver(<redacted; {} bytes>)", bytes.len()),
             Self::Gone => f.write_str("Gone"),
+            Self::TooLarge => f.write_str("TooLarge"),
         }
     }
 }
 
 /// Collect the request head, stopping as soon as there is enough to decide.
-async fn read_head<S>(stream: &mut S) -> Head
+async fn read_head<S>(stream: &mut S, scan: &mut HeadScan) -> Head
 where
     S: AsyncRead + Unpin,
 {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; READ_CHUNK];
-    let mut scan = HeadScan::default();
+    let bound = if scan.whole {
+        MAX_PROXIED_HEAD
+    } else {
+        MAX_HEAD
+    };
     let verdict = tokio::time::timeout(HEAD_TIMEOUT, async {
         loop {
             match scan.feed(&buffer) {
@@ -512,10 +671,18 @@ where
             // field could still be past the bound, and refusing a working
             // client is far worse than leaving an exotic request on the old
             // behaviour.
-            if buffer.len() >= MAX_HEAD {
+            if buffer.len() >= bound {
                 return Some(false);
             }
-            match stream.read(&mut chunk).await {
+            // A proxied head may not end past the bound, or it would be handed to
+            // a parser that drops it without an answer.
+            let room = if scan.whole {
+                READ_CHUNK.min(bound.saturating_sub(buffer.len()))
+            } else {
+                READ_CHUNK
+            };
+            let window = chunk.get_mut(..room).unwrap_or_default();
+            match stream.read(window).await {
                 Ok(0) | Err(_) => return None,
                 Ok(read) => buffer.extend_from_slice(chunk.get(..read).unwrap_or_default()),
             }
@@ -524,6 +691,9 @@ where
     .await;
 
     match verdict {
+        // The source is in the part that did not arrive.
+        Ok(Some(false)) if scan.whole && !scan.ended => Head::TooLarge,
+        Err(_) if scan.whole => Head::Gone,
         Ok(Some(true)) => Head::NotAnUpgrade(buffer),
         // Handing over, or out of time. Either way the bytes already read are
         // the start of the request and must go back.
@@ -539,7 +709,8 @@ enum Sniff {
     Answer,
     /// It is a handshake. Hand the stream over now, without waiting for the
     /// rest of the head — this is the path a real client takes, and it must
-    /// never wait on anything here.
+    /// never wait on anything here. (A [`HeadScan::whole`] scan reports it once
+    /// the head has ended, which the handshake parser waits for anyway.)
     HandOver,
     /// Not enough has arrived to say.
     Wait,
@@ -548,9 +719,9 @@ enum Sniff {
 /// An incremental, line-at-a-time scan of the request head.
 ///
 /// **This is not an HTTP parser and must not become one.** It reads no method,
-/// no target and no version, it interprets no header but one, and its entire
-/// output is the three-way choice above between code paths that already
-/// existed. RFC 6455 §4.1 requires `Upgrade: websocket` on every handshake, so
+/// no target and no version, it interprets no header but `Upgrade` — a
+/// [`Self::whole`] scan also notes where `X-Forwarded-For` values are, without
+/// reading them — and its output is the three-way choice above. RFC 6455 §4.1 requires `Upgrade: websocket` on every handshake, so
 /// a completed head without one is not a handshake — including the malformed
 /// near-miss that sends `Sec-WebSocket-Key` and forgets to ask for the
 /// upgrade, which never reaches [`reject`]'s 400 anyway because it never
@@ -592,6 +763,12 @@ struct HeadScan {
     upgrade: bool,
     /// The end of the head has been seen.
     ended: bool,
+    /// Read to the end of the head whatever it asks for, and note where the
+    /// `X-Forwarded-For` values are. Set for a trusted proxy's connection only.
+    whole: bool,
+    /// Those values, as ranges of the buffer. Meaningful once `ended`; see
+    /// [`Self::forwarded_for`].
+    forwarded_for: Vec<Range<usize>>,
 }
 
 impl HeadScan {
@@ -600,7 +777,7 @@ impl HeadScan {
     /// `buffer` must be the same growing buffer on every call: the cursors are
     /// offsets into it.
     fn feed(&mut self, buffer: &[u8]) -> Sniff {
-        while !self.upgrade && !self.ended {
+        while !self.ended && (self.whole || !self.upgrade) {
             let line = buffer.get(self.line_start..).unwrap_or_default();
             let Some(unsearched) = line.get(self.searched..) else {
                 break;
@@ -619,7 +796,8 @@ impl HeadScan {
             // exists to remove.
             let complete = complete.strip_suffix(b"\r").unwrap_or(complete);
 
-            self.line_start = self.line_start.saturating_add(end).saturating_add(1);
+            let start = self.line_start;
+            self.line_start = start.saturating_add(end).saturating_add(1);
             self.searched = 0;
 
             if complete.is_empty() {
@@ -639,9 +817,19 @@ impl HeadScan {
             if is_upgrade_field(complete) {
                 self.upgrade = true;
             }
+            if self.whole
+                && let Some((name, value)) = split_field(complete)
+                && name.eq_ignore_ascii_case(HEADER_FORWARDED_FOR)
+            {
+                let end = start.saturating_add(complete.len());
+                self.forwarded_for
+                    .push(end.saturating_sub(value.len())..end);
+            }
         }
 
-        if self.upgrade {
+        if self.whole && !self.ended {
+            Sniff::Wait
+        } else if self.upgrade {
             Sniff::HandOver
         } else if self.ended {
             Sniff::Answer
@@ -649,18 +837,30 @@ impl HeadScan {
             Sniff::Wait
         }
     }
+
+    /// The value of each `X-Forwarded-For` line in `buffer`, which must be the
+    /// buffer [`Self::feed`] was given. Empty unless the whole head was read: a
+    /// head cut short may be missing a line, so nothing is taken from it.
+    fn forwarded_for<'a>(&'a self, buffer: &'a [u8]) -> impl Iterator<Item = &'a [u8]> {
+        self.forwarded_for
+            .iter()
+            .filter(|_| self.ended)
+            .filter_map(|value| buffer.get(value.clone()))
+    }
+}
+
+/// One header line's name, without surrounding space, and its value.
+fn split_field(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    let colon = line.iter().position(|byte| *byte == b':')?;
+    let (name, value) = line.split_at_checked(colon)?;
+    Some((name.trim_ascii(), value.get(1..)?))
 }
 
 /// Whether one header line is an `Upgrade` field naming `websocket`.
 fn is_upgrade_field(line: &[u8]) -> bool {
-    let Some(colon) = line.iter().position(|byte| *byte == b':') else {
-        return false;
-    };
-    let (Some(name), Some(value)) = (line.get(..colon), line.get(colon..)) else {
-        return false;
-    };
-    name.trim_ascii().eq_ignore_ascii_case(b"upgrade")
-        && contains_ignore_ascii_case(value, b"websocket")
+    split_field(line).is_some_and(|(name, value)| {
+        name.eq_ignore_ascii_case(b"upgrade") && contains_ignore_ascii_case(value, b"websocket")
+    })
 }
 
 /// A stream that hands back bytes already taken from `inner` before reading any
@@ -882,7 +1082,7 @@ mod tests {
         let started = tokio::time::Instant::now();
         tokio::time::timeout(
             RATE_LIMIT_WRITE_TIMEOUT + Duration::from_millis(10),
-            write_rate_limit_response(&mut stream),
+            write_refusal(&mut stream, RATE_LIMITED),
         )
         .await
         .expect("the response write/shutdown has its own deadline");
@@ -955,6 +1155,90 @@ mod tests {
             }
         }
         verdict
+    }
+
+    fn gate(trusted_proxies: &[&str]) -> Gate {
+        Gate {
+            abuse: Arc::new(AbuseGuard::new(
+                crate::config::Limits::default(),
+                true,
+                [7u8; 32],
+            )),
+            metrics: Arc::new(Metrics::new()),
+            trusted_proxies: Arc::new(TrustedProxies::parse(trusted_proxies).unwrap()),
+            rate_limit_responses: Arc::new(Semaphore::new(MAX_RATE_LIMIT_RESPONSES)),
+        }
+    }
+
+    /// The verdict and the `X-Forwarded-For` values a trusted proxy's request
+    /// yields when it arrives `chunk` bytes at a time.
+    fn forwarded_in_chunks(request: &[u8], chunk: usize) -> (Sniff, Vec<Vec<u8>>) {
+        let mut scan = HeadScan {
+            whole: true,
+            ..HeadScan::default()
+        };
+        let mut buffer = Vec::new();
+        let mut verdict = Sniff::Wait;
+        for piece in request.chunks(chunk) {
+            buffer.extend_from_slice(piece);
+            verdict = scan.feed(&buffer);
+            if verdict != Sniff::Wait {
+                break;
+            }
+        }
+        let values = scan.forwarded_for(&buffer).map(<[u8]>::to_vec).collect();
+        (verdict, values)
+    }
+
+    #[test]
+    fn a_proxied_head_is_read_to_its_end_and_no_further() {
+        // The field may follow `Upgrade`, so the scan cannot stop there; and
+        // what follows the head is a body, which is not a header.
+        let field = "x-forwarded-for: 203.0.113.10,198.51.100.5";
+        let upgrade = HANDSHAKE.replace("\r\n\r\n", &format!("\r\n{field}\r\n\r\n"));
+        let plain = format!(
+            "POST / HTTP/1.1\r\nX-FORWARDED-FOR : one\r\n{field}\r\nHost: x\r\n\r\nX-Forwarded-For: body\r\n\r\n"
+        );
+        let wanted = b" 203.0.113.10,198.51.100.5".to_vec();
+        for chunk in [1usize, 2, 3, 7, 64, 4096] {
+            assert_eq!(
+                forwarded_in_chunks(upgrade.as_bytes(), chunk),
+                (Sniff::HandOver, vec![wanted.clone()])
+            );
+            assert_eq!(
+                forwarded_in_chunks(plain.as_bytes(), chunk),
+                (Sniff::Answer, vec![b" one".to_vec(), wanted.clone()])
+            );
+            assert_eq!(
+                forwarded_in_chunks(HANDSHAKE.as_bytes(), chunk),
+                (Sniff::HandOver, vec![])
+            );
+        }
+    }
+
+    #[test]
+    fn a_head_that_has_not_ended_reports_no_forwarded_address() {
+        let head = b"GET /relay/v1 HTTP/1.1\r\nUpgrade: websocket\r\nX-Forwarded-For: 203.0.113.10,198.51.100.5\r\n";
+        assert_eq!(forwarded_in_chunks(head, 4096), (Sniff::Wait, vec![]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_proxied_connection_that_never_finishes_its_head_is_closed_at_the_deadline() {
+        let gate = gate(&["10.0.0.0/8"]);
+        let (mut client, mut server) = tokio::io::duplex(1024);
+        client
+            .write_all(b"GET /relay/v1 HTTP/1.1\r\nUpgrade: websocket\r\n")
+            .await
+            .unwrap();
+        let arrival = Arrival::Proxied(gate.abuse.admit().unwrap(), IpAddr::from([10, 0, 0, 9]));
+        let started = tokio::time::Instant::now();
+        assert!(
+            upgrade_or_answer(&mut server, arrival, &gate)
+                .await
+                .is_none()
+        );
+        assert_eq!(started.elapsed(), HEAD_TIMEOUT);
+        assert_eq!(gate.abuse.open_connections(), 0);
     }
 
     #[test]
@@ -1218,8 +1502,13 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
-            let (mut stream, _peer) = listener.accept().await.unwrap();
-            upgrade_or_answer(&mut stream).await.is_none()
+            let (mut stream, peer) = listener.accept().await.unwrap();
+            let gate = gate(&[]);
+            let arrival =
+                Arrival::Attributed(gate.abuse.accept(gate.abuse.key_for(peer.ip()), 0).unwrap());
+            upgrade_or_answer(&mut stream, arrival, &gate)
+                .await
+                .is_none()
         });
 
         let mut client = TcpStream::connect(addr).await.unwrap();

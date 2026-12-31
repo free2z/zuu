@@ -42,13 +42,16 @@ impl Gatekeeper for TestGate {
     }
 }
 async fn setup(gate: Arc<TestGate>) -> Running {
+    setup_with(gate, &[]).await
+}
+async fn setup_with(gate: Arc<TestGate>, overrides: &[(&str, &str)]) -> Running {
     let mut dependencies = deps(
         fixed_catalog(),
         Arc::new(NotImplemented),
         RecordingSettler::default(),
     );
     dependencies.gate = gate;
-    let running = start(&config(&[]), dependencies).await;
+    let running = start(&config(overrides), dependencies).await;
     wait_readyz(running.admin, StatusCode::OK).await;
     running
 }
@@ -79,6 +82,74 @@ async fn forwarded_headers_do_not_bypass_pre_auth_peer_limit() {
     let response = raw(running.public, b"POST /v1/chat HTTP/1.1\r\nHost: g\r\nContent-Type: application/json\r\nContent-Length: 0\r\nX-Hold-Auth: yes\r\nX-Forwarded-For: 203.0.113.7\r\n\r\n", Duration::from_secs(1)).await;
     assert!(response.starts_with("HTTP/1.1 503"), "{response}");
     assert_eq!(gate.held.load(Ordering::SeqCst), 16);
+    gate.release.notify_waiters();
+    drop(held);
+}
+
+#[tokio::test]
+async fn behind_a_trusted_proxy_pre_auth_checks_are_counted_per_reported_client() {
+    let gate = gate();
+    let running = setup_with(
+        gate.clone(),
+        &[
+            ("F2Z_AI_TRUSTED_PROXIES", "['127.0.0.0/8']"),
+            ("F2Z_AI_MAX_PRE_AUTH_UPLOADS_PER_PEER", "2"),
+        ],
+    )
+    .await;
+    let request = |route: &str, forwarded_for: &str, more: &str| {
+        format!(
+            "{route} HTTP/1.1\r\nHost: g\r\nContent-Type: application/json\r\nContent-Length: 0\r\nX-Forwarded-For: {forwarded_for}\r\n{more}\r\n"
+        )
+    };
+    let hold = "X-Hold-Auth: yes\r\n";
+    let close = "Connection: close\r\n";
+    let first = "203.0.113.10,198.51.100.5";
+
+    let mut held = Vec::new();
+    for prefix in ["", "192.0.2.1, "] {
+        let mut socket = TcpStream::connect(running.public).await.unwrap();
+        let bytes = request("POST /v1/chat", &format!("{prefix}{first}"), hold);
+        socket.write_all(bytes.as_bytes()).await.unwrap();
+        held.push(socket);
+    }
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while gate.held.load(Ordering::SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    // The first client is at its allowance on both routes, whatever it writes
+    // to the left; other clients are not, over the same proxy connection too.
+    for (route, forwarded_for, over) in [
+        ("POST /v1/chat", first, true),
+        ("GET /v1/models", first, true),
+        (
+            "GET /v1/models",
+            "192.0.2.9, 203.0.113.10,198.51.100.5",
+            true,
+        ),
+        ("POST /v1/chat", "203.0.113.11,198.51.100.5", false),
+        ("GET /v1/models", "2001:db8::1,198.51.100.5", false),
+        // An unusable header is the proxy's own address.
+        ("GET /v1/models", "nonsense", false),
+    ] {
+        let mut pipeline = request("GET /v1/models", "203.0.113.12,198.51.100.5", "");
+        pipeline.push_str(&request(route, forwarded_for, close));
+        let response = raw(running.public, pipeline.as_bytes(), Duration::from_secs(2)).await;
+        let refused = response
+            .matches("too many uploads from this caller")
+            .count();
+        assert_eq!(
+            refused,
+            usize::from(over),
+            "{route} {forwarded_for}: {response}"
+        );
+        assert_eq!(response.matches("HTTP/1.1 ").count(), 2, "{response}");
+    }
+    assert_eq!(gate.held.load(Ordering::SeqCst), 2);
     gate.release.notify_waiters();
     drop(held);
 }

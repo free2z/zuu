@@ -67,6 +67,8 @@ MANIFESTS=(
   wallet/plugins/tauri-plugin-f2zmsg/Cargo.toml
   wallet/plugins/tauri-plugin-f2z/Cargo.toml
   rs/crates/f2z-codec/Cargo.toml
+  # The proxy-aware client address rule the relay and the AI gateway share.
+  rs/crates/f2z-client-addr/Cargo.toml
   rs/crates/f2z-relay-proto/Cargo.toml
   rs/crates/f2z-diagnostics/Cargo.toml
   rs/crates/f2z-authority/Cargo.toml

@@ -16,6 +16,7 @@
 use std::convert::Infallible;
 use std::future::Future as _;
 use std::io;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +24,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
+use f2z_client_addr::TrustedProxies;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -68,6 +70,14 @@ impl ConnectionKill {
     }
 }
 
+/// The address a request's pre-authentication limit counts. Inserted into every
+/// request's extensions.
+///
+/// Per request, not per connection: a load balancer reuses one connection for
+/// many clients. [`f2z_client_addr`] has the rule.
+#[derive(Clone, Copy, Debug)]
+pub struct ClientAddr(pub IpAddr);
+
 async fn reaches(control: &mut watch::Receiver<u8>, level: u8) {
     let _ = control.wait_for(|v| *v >= level).await;
 }
@@ -89,10 +99,12 @@ pub async fn serve(
     listener: TcpListener,
     router: Router,
     limits: Limits,
+    trusted_proxies: TrustedProxies,
     metrics: Option<(Arc<crate::metrics::Metrics>, crate::metrics::Listener)>,
     mut stop: watch::Receiver<bool>,
     grace: Duration,
 ) {
+    let trusted_proxies = Arc::new(trusted_proxies);
     let (closing_tx, closing_rx) = watch::channel(false);
     let mut connections = JoinSet::new();
     let permits = Arc::new(Semaphore::new(
@@ -122,13 +134,19 @@ pub async fn serve(
                 let (kill_tx, control) = watch::channel(0u8);
                 let kill = ConnectionKill(kill_tx, Arc::new(AtomicBool::new(false)));
                 let socket_kill = kill.clone();
+                let trusted_proxies = Arc::clone(&trusted_proxies);
                 let service = TowerToHyperService::new(
                     router
                         .clone()
                         .map_request(move |request: hyper::Request<Incoming>| {
                             let mut request = request.map(axum::body::Body::new);
                             request.extensions_mut().insert(kill.clone());
-                            request.extensions_mut().insert(peer);
+                            let forwarded_for = request.headers().get_all("x-forwarded-for");
+                            let client = trusted_proxies.client(
+                                peer.ip(),
+                                forwarded_for.iter().map(hyper::header::HeaderValue::as_bytes),
+                            );
+                            request.extensions_mut().insert(ClientAddr(client));
                             request
                         })
                         .map_err(|never: Infallible| match never {}),

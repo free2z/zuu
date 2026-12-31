@@ -71,6 +71,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use f2z_client_addr::TrustedProxies;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 
@@ -297,10 +298,16 @@ pub struct Config {
     /// `Retry-After`. Without it, `max_concurrent_calls` × 20 MiB would be
     /// the memory bound.
     pub max_upload_buffer_bytes: usize,
-    /// Pending authentication checks sharing one accepted socket peer IP.
-    /// Size for ingress fan-in and authentication latency; forwarded headers
-    /// do not change peer attribution. Valid range: 1..=65,536.
+    /// Pending authentication checks per client address: the socket peer, or
+    /// the client a peer in `trusted_proxies` reports. An ingress that is not
+    /// listed there counts as one client, so size for its fan-in and the
+    /// authentication latency. Valid range: 1..=65,536.
     pub max_pre_auth_uploads_per_peer: usize,
+    /// The load balancer or reverse proxy networks in front of the public
+    /// listener, as CIDRs. `X-Forwarded-For` is read from these peers only,
+    /// by the rule in [`f2z_client_addr`]. Empty, the default, reads it from
+    /// nobody.
+    pub trusted_proxies: TrustedProxies,
     /// How often the catalogue source is polled.
     pub catalog_poll: Duration,
     /// How far (seconds of `issued_at`) below the newest catalogue installed
@@ -386,6 +393,7 @@ impl Default for Config {
             max_body_bytes_with_images: DEFAULT_MAX_BODY_BYTES_WITH_IMAGES,
             max_upload_buffer_bytes: DEFAULT_MAX_UPLOAD_BUFFER_BYTES,
             max_pre_auth_uploads_per_peer: 16,
+            trusted_proxies: TrustedProxies::default(),
             catalog_poll: Duration::from_secs(30),
             catalog_version_regression_bound: Duration::from_secs(
                 crate::catalog::DEFAULT_VERSION_REGRESSION_BOUND_SECS,
@@ -486,6 +494,7 @@ struct Raw {
     max_body_bytes_with_images: Option<u64>,
     max_upload_buffer_bytes: Option<u64>,
     max_pre_auth_uploads_per_peer: Option<u64>,
+    trusted_proxies: Option<Vec<String>>,
     catalog_poll_secs: Option<u64>,
     catalog_version_regression_bound_secs: Option<u64>,
     delivery_buffer_bytes: Option<u64>,
@@ -556,6 +565,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("max_body_bytes_with_images", Kind::Integer),
     ("max_upload_buffer_bytes", Kind::Integer),
     ("max_pre_auth_uploads_per_peer", Kind::Integer),
+    ("trusted_proxies", Kind::TextArray),
     ("catalog_poll_secs", Kind::Integer),
     ("catalog_version_regression_bound_secs", Kind::Integer),
     ("delivery_buffer_bytes", Kind::Integer),
@@ -698,7 +708,7 @@ impl Config {
                 Kind::Text => toml::Value::String(value),
                 Kind::TextArray => value
                     .parse::<toml::Value>()
-                    .map_err(|_| err(format!("`{name}` must be a TOML array of model IDs")))?,
+                    .map_err(|_| err(format!("`{name}` must be a TOML array of strings")))?,
                 Kind::Integer => toml::Value::Integer(
                     value
                         .trim()
@@ -855,6 +865,8 @@ impl Config {
                 raw.max_pre_auth_uploads_per_peer,
                 defaults.max_pre_auth_uploads_per_peer,
             )?,
+            trusted_proxies: TrustedProxies::parse(raw.trusted_proxies.unwrap_or_default())
+                .map_err(|error| err(format!("`trusted_proxies`: {error}")))?,
             max_upload_buffer_bytes: size(
                 "max_upload_buffer_bytes",
                 raw.max_upload_buffer_bytes,
@@ -1763,6 +1775,38 @@ mod tests {
         );
         for value in ["0", "65537", "18446744073709551615"] {
             assert!(Config::load(None, env(&[(key, value)])).is_err());
+        }
+    }
+    #[test]
+    fn no_proxy_is_trusted_unless_it_is_listed() {
+        let inside = "35.191.10.20".parse().unwrap();
+        let none = Config::load(None, env(&[])).unwrap();
+        assert_eq!(none.trusted_proxies, TrustedProxies::default());
+
+        let path = file("trusted_proxies = ['35.191.0.0/16', '130.211.0.0/22']");
+        let from_file = Config::load(Some(path.path()), env(&[])).unwrap();
+        assert!(from_file.trusted_proxies.contains(inside));
+        assert!(
+            !from_file
+                .trusted_proxies
+                .contains("10.8.2.30".parse().unwrap())
+        );
+
+        let key = "F2Z_AI_TRUSTED_PROXIES";
+        let from_env = env(&[(key, "['35.191.0.0/16', '130.211.0.0/22']")]);
+        assert_eq!(
+            Config::load(None, from_env).unwrap().trusted_proxies,
+            from_file.trusted_proxies
+        );
+        let cleared = Config::load(Some(path.path()), env(&[(key, "[]")])).unwrap();
+        assert_eq!(cleared.trusted_proxies, TrustedProxies::default());
+
+        for invalid in ["35.191.0.0/16", "['google']", "['35.191.0.1/16']", "['']"] {
+            let error = Config::load(None, env(&[(key, invalid)]))
+                .unwrap_err()
+                .to_string()
+                .to_ascii_lowercase();
+            assert!(error.contains("trusted_proxies"), "{invalid}: {error}");
         }
     }
     #[test]

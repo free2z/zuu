@@ -137,13 +137,15 @@ impl AbuseGuard {
         }
     }
 
-    /// Reduce a peer address to a counter key.
+    /// Reduce a client address to a counter key.
+    ///
+    /// The **address only**, never the port: two connections from one host are
+    /// the thing being counted, and a port would make every connection its own
+    /// source. Which address that is, for a relay behind a load balancer, is
+    /// `f2z_client_addr`'s decision.
     #[must_use]
-    pub fn key_for(&self, peer: &std::net::SocketAddr) -> SourceKey {
-        // The **address only**, never the port: two connections from one host
-        // are the thing being counted, and a port would make every connection
-        // its own source.
-        let bytes = match peer.ip() {
+    pub fn key_for(&self, client: std::net::IpAddr) -> SourceKey {
+        let bytes = match client {
             std::net::IpAddr::V4(v4) => v4.octets().to_vec(),
             std::net::IpAddr::V6(v6) => v6.octets().to_vec(),
         };
@@ -187,6 +189,19 @@ impl AbuseGuard {
         key: SourceKey,
         now_ms: u64,
     ) -> Result<ConnectionPermit, Refusal> {
+        self.admit()?.attribute(key, now_ms)
+    }
+
+    /// The relay-wide half of [`Self::accept`], for a connection whose source
+    /// is not known until its request head has been read.
+    ///
+    /// The caller owes the result an [`Admission::attribute`] before serving
+    /// the connection, and a deadline on whatever it waits for first.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::Backpressure`] or [`Refusal::TooManyConnections`].
+    pub fn admit(self: &Arc<Self>) -> Result<Admission, Refusal> {
         // Layer 4 refuses new connections *last*, after creation and appends,
         // because an open connection that is only reading is helping.
         if self.backpressured() {
@@ -195,6 +210,14 @@ impl AbuseGuard {
         if self.connections.load(Ordering::Relaxed) >= u64::from(self.limits.max_connections) {
             return Err(Refusal::TooManyConnections);
         }
+        self.connections.fetch_add(1, Ordering::Relaxed);
+        Ok(Admission {
+            guard: Arc::clone(self),
+        })
+    }
+
+    /// The per-source half of [`Self::accept`].
+    fn charge(&self, key: SourceKey, now_ms: u64) -> Result<(), Refusal> {
         if self.per_source {
             let mut sources = self.lock();
             let second = now_ms / 1_000;
@@ -212,11 +235,7 @@ impl AbuseGuard {
             state.open = state.open.saturating_add(1);
             state.accepted = state.accepted.saturating_add(1);
         }
-        self.connections.fetch_add(1, Ordering::Relaxed);
-        Ok(ConnectionPermit {
-            guard: Arc::clone(self),
-            key,
-        })
+        Ok(())
     }
 
     /// Take one `GET_CHALLENGE` from this source's minute budget (§6.1).
@@ -243,7 +262,6 @@ impl AbuseGuard {
     }
 
     fn release(&self, key: SourceKey) {
-        self.connections.fetch_sub(1, Ordering::Relaxed);
         if !self.per_source {
             return;
         }
@@ -288,6 +306,36 @@ impl AbuseGuard {
     }
 }
 
+/// A connection's claim on the relay-wide budget alone, released on drop.
+///
+/// What [`AbuseGuard::admit`] hands out while the source is still unknown.
+#[derive(Debug)]
+pub struct Admission {
+    guard: Arc<AbuseGuard>,
+}
+
+impl Admission {
+    /// Charge the connection to its source.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::TooManyFromSource`] or [`Refusal::ConnectingTooFast`], and
+    /// the relay-wide claim is released with it.
+    pub fn attribute(self, key: SourceKey, now_ms: u64) -> Result<ConnectionPermit, Refusal> {
+        self.guard.charge(key, now_ms)?;
+        Ok(ConnectionPermit {
+            admission: self,
+            key,
+        })
+    }
+}
+
+impl Drop for Admission {
+    fn drop(&mut self) {
+        self.guard.connections.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// A connection's claim on the connection budget, released on drop.
 ///
 /// Dropping is the only way to release it, so a path that returns early — a
@@ -296,13 +344,21 @@ impl AbuseGuard {
 /// uptime rather than under a load.
 #[derive(Debug)]
 pub struct ConnectionPermit {
-    guard: Arc<AbuseGuard>,
+    admission: Admission,
     key: SourceKey,
+}
+
+impl ConnectionPermit {
+    /// The source this connection is charged to, for its whole life.
+    #[must_use]
+    pub const fn source(&self) -> SourceKey {
+        self.key
+    }
 }
 
 impl Drop for ConnectionPermit {
     fn drop(&mut self) {
-        self.guard.release(self.key);
+        self.admission.guard.release(self.key);
     }
 }
 
@@ -363,35 +419,59 @@ mod tests {
         }
     }
 
-    fn peer(last: u8) -> std::net::SocketAddr {
-        std::net::SocketAddr::from(([10, 0, 0, last], 4000))
+    fn peer(last: u8) -> std::net::IpAddr {
+        std::net::IpAddr::from([10, 0, 0, last])
     }
 
     #[test]
-    fn a_source_key_is_the_address_and_not_the_port() {
+    fn a_source_key_is_a_function_of_the_address() {
         let guard = Arc::new(AbuseGuard::new(limits(), true, [1u8; 32]));
-        let first = guard.key_for(&std::net::SocketAddr::from(([10, 0, 0, 1], 1)));
-        let second = guard.key_for(&std::net::SocketAddr::from(([10, 0, 0, 1], 2)));
-        assert_eq!(first, second);
-        assert_ne!(first, guard.key_for(&peer(2)));
+        assert_eq!(guard.key_for(peer(1)), guard.key_for(peer(1)));
+        assert_ne!(guard.key_for(peer(1)), guard.key_for(peer(2)));
+    }
+
+    #[test]
+    fn an_unattributed_connection_holds_only_the_relay_wide_budget() {
+        let guard = Arc::new(AbuseGuard::new(limits(), true, [12u8; 32]));
+        let mut waiting: Vec<_> = (0..4).map(|_| guard.admit().unwrap()).collect();
+        assert_eq!(guard.open_connections(), 4);
+        assert_eq!(guard.admit().unwrap_err(), Refusal::TooManyConnections);
+        assert!(guard.lock().is_empty());
+
+        // Two of one source's connections fit; the third gives back both claims.
+        let key = guard.key_for(peer(1));
+        let first = waiting.pop().unwrap().attribute(key, 0).unwrap();
+        let second = waiting.pop().unwrap().attribute(key, 0).unwrap();
+        assert_eq!(
+            waiting.pop().unwrap().attribute(key, 0).unwrap_err(),
+            Refusal::TooManyFromSource
+        );
+        assert_eq!(guard.open_connections(), 3);
+        // Another source is unaffected.
+        let other = waiting.pop().unwrap().attribute(guard.key_for(peer(2)), 0);
+        assert!(other.is_ok());
+
+        drop((first, second, other));
+        assert_eq!(guard.open_connections(), 0);
+        assert!(guard.accept(key, 1_000).is_ok());
     }
 
     #[test]
     fn a_source_key_is_not_the_address() {
         let guard = Arc::new(AbuseGuard::new(limits(), true, [2u8; 32]));
-        let key = guard.key_for(&peer(1));
+        let key = guard.key_for(peer(1));
         let rendered = format!("{key:?}");
         assert_eq!(rendered, "SourceKey(<redacted>)");
         // And two relays with different salts do not agree on it, so a key is
         // not a stable identifier anyone can precompute.
         let other = Arc::new(AbuseGuard::new(limits(), true, [3u8; 32]));
-        assert_ne!(key, other.key_for(&peer(1)));
+        assert_ne!(key, other.key_for(peer(1)));
     }
 
     #[test]
     fn concurrent_connections_from_one_source_are_capped() {
         let guard = Arc::new(AbuseGuard::new(limits(), true, [4u8; 32]));
-        let key = guard.key_for(&peer(1));
+        let key = guard.key_for(peer(1));
         let first = guard.accept(key, 0).unwrap();
         let second = guard.accept(key, 0).unwrap();
         assert_eq!(
@@ -406,7 +486,7 @@ mod tests {
     #[test]
     fn a_permit_releases_on_drop_even_from_an_early_return() {
         let guard = Arc::new(AbuseGuard::new(limits(), true, [5u8; 32]));
-        let key = guard.key_for(&peer(1));
+        let key = guard.key_for(peer(1));
         // A second apart, so the per-second accept budget is not what this test
         // is measuring; the relay-wide counter is.
         for second in 0..100u64 {
@@ -422,11 +502,11 @@ mod tests {
         let mut held = Vec::new();
         for source in 1..=2u8 {
             for _ in 0..2 {
-                held.push(guard.accept(guard.key_for(&peer(source)), 0).unwrap());
+                held.push(guard.accept(guard.key_for(peer(source)), 0).unwrap());
             }
         }
         assert_eq!(
-            guard.accept(guard.key_for(&peer(9)), 0).unwrap_err(),
+            guard.accept(guard.key_for(peer(9)), 0).unwrap_err(),
             Refusal::TooManyConnections
         );
     }
@@ -434,7 +514,7 @@ mod tests {
     #[test]
     fn connecting_too_fast_is_refused_and_the_bucket_rolls() {
         let guard = Arc::new(AbuseGuard::new(limits(), true, [7u8; 32]));
-        let key = guard.key_for(&peer(1));
+        let key = guard.key_for(peer(1));
         let a = guard.accept(key, 0).unwrap();
         let b = guard.accept(key, 0).unwrap();
         drop(a);
@@ -455,7 +535,7 @@ mod tests {
         assert!(guard.set_backpressure(true));
         assert!(!guard.set_backpressure(true));
         assert_eq!(
-            guard.accept(guard.key_for(&peer(1)), 0).unwrap_err(),
+            guard.accept(guard.key_for(peer(1)), 0).unwrap_err(),
             Refusal::Backpressure
         );
     }
@@ -463,7 +543,7 @@ mod tests {
     #[test]
     fn challenge_issuance_is_rate_limited_per_source() {
         let guard = Arc::new(AbuseGuard::new(limits(), true, [9u8; 32]));
-        let key = guard.key_for(&peer(1));
+        let key = guard.key_for(peer(1));
         assert!(guard.take_challenge(key, 0));
         assert!(guard.take_challenge(key, 0));
         assert!(!guard.take_challenge(key, 0));
@@ -473,7 +553,7 @@ mod tests {
     #[test]
     fn turning_per_source_limits_off_turns_them_off() {
         let guard = Arc::new(AbuseGuard::new(limits(), false, [10u8; 32]));
-        let key = guard.key_for(&peer(1));
+        let key = guard.key_for(peer(1));
         let mut held = Vec::new();
         for _ in 0..4 {
             held.push(guard.accept(key, 0).unwrap());
@@ -488,7 +568,7 @@ mod tests {
     #[test]
     fn an_idle_source_leaves_no_row_behind() {
         let guard = Arc::new(AbuseGuard::new(limits(), true, [11u8; 32]));
-        let key = guard.key_for(&peer(1));
+        let key = guard.key_for(peer(1));
         drop(guard.accept(key, 0).unwrap());
         assert_eq!(guard.sweep(1_000), 1);
         assert_eq!(guard.sweep(1_000), 0);

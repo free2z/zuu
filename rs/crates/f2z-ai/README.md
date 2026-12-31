@@ -561,14 +561,24 @@ provider's 2xx head), until it lets them go.
 
 Before authentication `max_pre_auth_uploads_per_peer` (default 16, range
 1–65,536; environment `F2Z_AI_MAX_PRE_AUTH_UPLOADS_PER_PEER`) bounds pending
-`/v1/chat` checks per transport peer IP. The socket peer is authoritative; `Forwarded` and
-`X-Forwarded-For` cannot change this key. A reverse proxy therefore shares its
-peer allowance across its clients; trusted forwarded-address attribution would
-require a separate explicit trust configuration. Size this allowance for the
-peak new-request rate arriving through each ingress times the worst expected
-JWKS/Redis/epoch-check latency, with headroom for other users. For example,
-100 new calls/second through one peer at a one-second authentication latency
-requires more than 100 pending checks; the default 16 is too small there.
+checks on every authenticated route per client address. The client is the socket
+peer, unless that peer is in `trusted_proxies`: a TOML array of CIDRs, empty by
+default, environment `F2Z_AI_TRUSTED_PROXIES`. For a listed peer the client is
+the one it reports in `X-Forwarded-For`, taken as the second entry from the
+right, which is where Google's external Application Load Balancer
+[documents it](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header);
+a missing or unusable header counts as the proxy's own address. `Forwarded` is
+never read, and `X-Forwarded-For` from an unlisted peer is ignored. IPv6 clients
+are counted by /64, with or without a list. The rule is shared with the relay in
+[`f2z-client-addr`](../f2z-client-addr). Behind Google's load balancer, list its
+[GFE proxy ranges](https://docs.cloud.google.com/load-balancing/docs/firewall-rules).
+
+An ingress that is not listed shares one allowance across all its clients. Size
+the allowance for the peak new-request rate arriving through each such ingress
+times the worst expected JWKS/Redis/epoch-check latency, with headroom for other
+users. For example, 100 new calls/second through one peer at a one-second
+authentication latency requires more than 100 pending checks; the default 16 is
+too small there.
 The global connection and admitted-call limits still cap total work when this
 peer allowance is raised. The 10,000-stream capacity
 requires ramping admission as checks complete; it does not promise a simultaneous

@@ -57,7 +57,7 @@ use crate::catalog::{self, VerifiedCatalog};
 use crate::error::ApiFailure;
 use crate::features::{Logged, RequestFeatures};
 use crate::metrics::Rejection;
-use crate::serve::ConnectionKill;
+use crate::serve::{ClientAddr, ConnectionKill};
 
 /// The image media types chat-api.md §2.1 accepts.
 pub const IMAGE_MEDIA_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -78,7 +78,7 @@ pub struct UploadLimits(std::sync::Mutex<std::collections::HashMap<UploadKey, us
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum UploadKey {
-    Peer(std::net::IpAddr),
+    Client(std::net::IpAddr),
     User(String),
 }
 
@@ -286,15 +286,15 @@ pub async fn handle(State(state): State<ChatState>, request: Request) -> Respons
     response
 }
 
-/// Small authenticated GET routes use the same peer admission bound as chat.
+/// Small authenticated GET routes use the same per-client admission bound as chat.
 pub async fn read_handle(State(state): State<ChatState>, request: Request) -> Response {
     async fn read(state: &ChatState, request: Request) -> Result<Response, ApiFailure> {
-        let peer = request
+        let ClientAddr(client) = *request
             .extensions()
-            .get::<std::net::SocketAddr>()
-            .ok_or_else(|| ApiFailure::new(ErrorCode::Internal, "missing transport peer"))?;
+            .get::<ClientAddr>()
+            .ok_or_else(|| ApiFailure::new(ErrorCode::Internal, "missing client address"))?;
         let permit = state.upload_limits.acquire(
-            UploadKey::Peer(peer.ip()),
+            UploadKey::Client(client),
             state.max_pre_auth_uploads_per_peer,
         )?;
         let admitted = state.gate.admit(request.headers()).await?;
@@ -410,12 +410,12 @@ async fn serve(
     if compat {
         call.set_compat();
     }
-    let peer = parts
+    let ClientAddr(client) = *parts
         .extensions
-        .get::<std::net::SocketAddr>()
-        .ok_or_else(|| ApiFailure::new(ErrorCode::Internal, "request has no transport peer"))?;
+        .get::<ClientAddr>()
+        .ok_or_else(|| ApiFailure::new(ErrorCode::Internal, "request has no client address"))?;
     let preauth = state.upload_limits.acquire(
-        UploadKey::Peer(peer.ip()),
+        UploadKey::Client(client),
         state.max_pre_auth_uploads_per_peer,
     )?;
     let admitted = state.gate.admit(&parts.headers).await?;
