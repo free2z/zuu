@@ -201,6 +201,49 @@ def test_the_link_posts_need_an_object_body(
     assert not OptOutEmail.objects.exists()
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", ["public", "notifications"])
+@pytest.mark.parametrize(
+    "body", [*_NOT_OBJECTS, {}, {"value": None}, {"value": "maybe"}],
+)
+def test_an_email_preference_needs_a_boolean_value(
+    api_client, confirmed_email, path, body,
+):
+    api_client.force_authenticate(user=confirmed_email.user)
+    before = (confirmed_email.is_public, confirmed_email.get_notifications)
+
+    response = api_client.post(
+        f"/api/emails/{path}", json.dumps(body), content_type="application/json",
+    )
+
+    assert response.status_code == 400, response.content
+    confirmed_email.refresh_from_db()
+    assert (
+        confirmed_email.is_public, confirmed_email.get_notifications,
+    ) == before
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("path", "field"),
+    [("public", "is_public"), ("notifications", "get_notifications")],
+)
+@pytest.mark.parametrize("value", [True, False])
+def test_an_email_preference_is_saved(
+    api_client, confirmed_email, path, field, value,
+):
+    Email.objects.filter(pk=confirmed_email.pk).update(**{field: not value})
+    api_client.force_authenticate(user=confirmed_email.user)
+
+    response = api_client.post(
+        f"/api/emails/{path}", {"value": value}, format="json",
+    )
+
+    assert response.status_code == 204, response.content
+    confirmed_email.refresh_from_db()
+    assert getattr(confirmed_email, field) is value
+
+
 # Query strings: a NUL, and a byte sequence that is not UTF-8.
 _MALFORMED_QUERY_TOKENS = ["a%00b", "%ed%a0%80"]
 

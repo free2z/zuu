@@ -201,7 +201,8 @@ function consoleValues(source) {
       node.arguments.forEach(visit);
       return;
     }
-    if (isConsoleMethod(node)) found.push(node.getText(file));
+    // Anywhere else the name appears, a method is being passed on or renamed.
+    if (ts.isIdentifier(node) && node.text === "console") found.push(node.parent.getText(file));
     ts.forEachChild(node, visit);
   };
   visit(file);
@@ -219,7 +220,7 @@ test("the wallet writes only fixed text to the console", () => {
     assert.deepEqual(consoleValues(readFileSync(new URL(name, source), "utf8")), [], name);
   }
   assert.deepEqual(
-    consoleValues('console.error("a", e); console.warn(`b ${phrase}`); p.catch(console.log); console.info(`c ${stage}`, "d");'),
-    ["e", "`b ${phrase}`", "console.log"],
+    consoleValues('console.error("a", e); console.warn(`b ${phrase}`); p.catch(console.log); console.info(`c ${stage}`, "d"); window.console.error(e); const { warn } = console;'),
+    ["e", "`b ${phrase}`", "console.log", "window.console", "{ warn } = console"],
   );
 });

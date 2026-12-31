@@ -1768,6 +1768,13 @@ class EmailStatusView(APIView):
         return Response(data)
 
 
+def _preference_value(request):
+    """The boolean ``value`` a preference switch sends; anything else is a 400."""
+    return serializers.BooleanField().run_validation(
+        body_fields(request).get('value', serializers.empty),
+    )
+
+
 class ToggleEmailPublicView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -1795,7 +1802,7 @@ class ToggleEmailPublicView(APIView):
 
             # Frontend calls this endpoint with the new value of is_public.
             # Narrow the write so a stale object cannot restore recovery data.
-            email_instance.is_public = body_fields(request)['value']
+            email_instance.is_public = _preference_value(request)
             email_instance.save(update_fields=['is_public', 'updated_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1826,7 +1833,7 @@ class ToggleEmailNotificationsView(APIView):
                 )
 
             # As above, update only the requested preference and timestamp.
-            email_instance.get_notifications = body_fields(request)['value']
+            email_instance.get_notifications = _preference_value(request)
             email_instance.save(update_fields=['get_notifications', 'updated_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 

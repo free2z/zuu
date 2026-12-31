@@ -382,8 +382,7 @@ export const customInstance = async <T>(
       !(error instanceof Error && error.name === "AbortError") &&
       !clientError
     ) {
-      // The kind of failure, not its URL or body: a private link's address is
-      // part of the first.
+      // Name, status, message and cause code.
       const { name, status, message, cause } = (error ?? {}) as Error & {
         status?: number;
         cause?: { code?: string };
