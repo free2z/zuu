@@ -116,9 +116,11 @@ class CreatorAdminForm(ModelForm):
     def clean_username(self):
         """Apply the public route namespace policy to staff edits too."""
         value = self.cleaned_data['username']
-        if value != self.instance.username:
-            # The form in which registration stores a name.
-            value = Creator.normalize_username(value)
+        # Any other edit must go through whatever name the account has.
+        if self.instance.pk and value == self.instance.username:
+            return value
+        # The form in which registration stores a name.
+        value = Creator.normalize_username(value)
         retaining_current_username = (
             self.instance.pk is not None
             and self.instance.username.lower() == value.lower()
@@ -142,6 +144,14 @@ class CreatorAdminForm(ModelForm):
                 "Delete its row under Username holds to free it."
             )
         return value
+
+    def validate_unique(self):
+        # Django's user model normalizes the username while it is validated. A
+        # name nobody edited stays as stored, so saving another field is never
+        # a rename.
+        if self.instance.pk and 'username' not in self.changed_data:
+            self.instance.username = self.initial['username']
+        super().validate_unique()
 
     def clean(self):
         cleaned_data = super().clean()

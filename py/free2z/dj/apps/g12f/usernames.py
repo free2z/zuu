@@ -99,25 +99,26 @@ def is_forbidden_username(value: str) -> bool:
 
 
 def _matching(queryset, username):
-    """Rows of ``queryset`` whose ``username`` is ``username`` in any case.
-
-    Compared in the normalized form (NFKC) in which names are stored, so every
-    caller judges a compatibility variant as the name it stands for.
-    """
+    """Rows of ``queryset`` whose ``username`` is ``username`` in any case."""
     from django.db.models import Q, Value
     from django.db.models.functions import Lower
 
-    username = normalize("NFKC", username)
     return queryset.alias(_username_lower=Lower("username")).filter(
         Q(username__iexact=username) | Q(_username_lower=Lower(Value(username)))
     )
 
 
 def username_taken(username, *, account_id=None) -> bool:
-    """Whether an account other than ``account_id`` has ``username`` now."""
+    """Whether an account other than ``account_id`` has ``username`` now.
+
+    Judged in the normalized form (NFKC) in which names are stored, here and in
+    :func:`username_held`: a compatibility variant is the name it stands for.
+    """
     from dj.apps.g12f.models import Creator
 
-    return _matching(Creator.objects.all(), username).exclude(pk=account_id).exists()
+    return _matching(
+        Creator.objects.all(), normalize("NFKC", username),
+    ).exclude(pk=account_id).exists()
 
 
 def username_held(username, *, account_id=None) -> bool:
@@ -127,7 +128,8 @@ def username_held(username, *, account_id=None) -> bool:
     from dj.apps.g12f.models import UsernameHold
 
     return _matching(
-        UsernameHold.objects.filter(held_until__gt=timezone.now()), username,
+        UsernameHold.objects.filter(held_until__gt=timezone.now()),
+        normalize("NFKC", username),
     ).exclude(creator_id=account_id).exists()
 
 
@@ -171,6 +173,8 @@ class RenameLimitReached(Exception):
 
 def record_rename(account_id, old, new, *, limited=True) -> None:
     """Reserve ``old`` for the account that just changed its name to ``new``.
+
+    Both are names as stored, and are compared as stored.
 
     Call it in the transaction that writes the rename, with the account row
     locked and ``old`` read from that row. A change of case alone releases

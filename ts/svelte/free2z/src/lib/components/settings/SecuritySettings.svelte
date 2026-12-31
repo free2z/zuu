@@ -215,7 +215,8 @@
   /** What turning MFA on or off did besides that, when the server says so. */
   async function mfaChangeNotice(response: Response, message: string) {
     const data = await response.json().catch(() => null);
-    emailLinkEnded = data?.email_confirmation_ended === true;
+    // Still true after a second change, until a new link is sent.
+    emailLinkEnded ||= data?.email_confirmation_ended === true;
     if (data?.other_sessions_ended !== true) return message;
     return `${message} ${signedOutElsewhere()}`;
   }

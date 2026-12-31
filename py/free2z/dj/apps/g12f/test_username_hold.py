@@ -92,6 +92,31 @@ def test_a_rename_refuses_what_registration_refuses(other, name):
     assert other.username == "somebody"
 
 
+def test_an_account_stored_in_another_form_keeps_working(alice, other):
+    """Names saved before a rename was normalized stay as they are."""
+    from dj.apps.g12f.admin import CreatorAdminForm
+
+    Creator.objects.filter(pk=other.pk).update(username=FULL_WIDTH_ALICE)
+    other.refresh_from_db()
+    client = APIClient()
+    client.force_login(other)
+    saved = client.patch("/api/auth/user/", {
+        "username": FULL_WIDTH_ALICE, "full_name": "Kept"}, format="json")
+    assert saved.status_code == 200, saved.content
+    # Staff can edit it too, also while the plain form is in use.
+    renamed(alice, "alice")
+    form = CreatorAdminForm({"username": FULL_WIDTH_ALICE}, instance=other)
+    assert "username" not in form.errors
+    assert form.instance.username == FULL_WIDTH_ALICE
+    other.refresh_from_db()
+    renamed(alice, "alicia")
+
+    # Leaving that name touches no hold of the plain one.
+    renamed(other, "somebody_else")
+    assert UsernameHold.objects.get(username="alice").creator_id == alice.pk
+    assert username_unavailable("alice", account_id=other.pk)
+
+
 def test_every_check_judges_the_normalized_name(alice, other):
     from dj.apps.g12f.admin import CreatorAdminForm
     from dj.apps.twitter.views import available_username

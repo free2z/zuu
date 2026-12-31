@@ -264,9 +264,6 @@ test("turning MFA on asks for a fresh sign-in, and both ways say what was signed
   await expect(
     page.getByText("Please try again in a few minutes."),
   ).toBeVisible();
-  await resend.click();
-  await expect(emailLink).toHaveCount(0);
-  expect(resent).toBe(2);
   // Notices like these stay until they are closed, two at a time.
   for (const text of ["MFA enabled.", "Please try again in a few minutes."]) {
     await page
@@ -282,7 +279,11 @@ test("turning MFA on asks for a fresh sign-in, and both ways say what was signed
   await dialog.locator("#mfaDisablePassword").fill("correct-password");
   await disable.click();
   await expect(signedOut.filter({ hasText: "MFA disabled." })).toBeVisible();
+  // The offer stays through a second change, until a new link is sent.
+  await expect(emailLink).toBeVisible();
+  await resend.click();
   await expect(emailLink).toHaveCount(0);
+  expect(resent).toBe(2);
   expect(removals).toEqual([{ password: "correct-password" }]);
 });
 
