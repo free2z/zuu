@@ -137,9 +137,6 @@
   "overrides": {
     "css-what": "8.1.0",
     "minimatch": "$minimatch",
-    "sucrase": {
-      "glob": "14.0.6"
-    },
     "speech-rule-engine": {
       "@xmldom/xmldom": "0.9.12"
     },
