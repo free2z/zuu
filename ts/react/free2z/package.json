@@ -34,7 +34,7 @@
     "clipboard-copy": "^4.0.1",
     "formik": "^2.4.9",
     "js-cookie": "^3.0.8",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "mdast-util-toc": "^7.1.0",
     "mermaid": "^10.9.8",
     "moment": "^2.31.0",
@@ -137,9 +137,6 @@
   "overrides": {
     "css-what": "8.1.0",
     "minimatch": "$minimatch",
-    "sucrase": {
-      "glob": "14.0.6"
-    },
     "speech-rule-engine": {
       "@xmldom/xmldom": "0.9.12"
     },
