@@ -590,6 +590,7 @@ def _prepared_variant_payloads(generic_file):
     prepared raster, and all encoded variants from sharing the worker's
     memory budget .
     """
+    from .image_metadata import SIDEWAYS_TURNS, upright_turn
     from .image_utils import MAX_DECODE_PIXELS
     from .models import VARIANT_WIDTHS
 
@@ -607,7 +608,12 @@ def _prepared_variant_payloads(generic_file):
                         )
                         return
 
-                    original_width = image.width
+                    # Some images are stored lying down, with an EXIF
+                    # orientation. Variants have none, so they are turned.
+                    turn = upright_turn(image)
+                    sideways = turn in SIDEWAYS_TURNS
+                    original_width = (
+                        image.height if sideways else image.width)
                     pixels = image.width * image.height
                     if pixels > MAX_DECODE_PIXELS:
                         logger.info(
@@ -633,15 +639,17 @@ def _prepared_variant_payloads(generic_file):
                         prepared = None
                         prepared = _prepare_for_webp(image)
                         try:
-                            height = max(
-                                1,
-                                round(
-                                    prepared.height * width / prepared.width
-                                ),
+                            scale = width / original_width
+                            size = (
+                                max(1, round(prepared.width * scale)),
+                                max(1, round(prepared.height * scale)),
                             )
                             with prepared.resize(
-                                (width, height), Image.LANCZOS,
+                                size, Image.LANCZOS,
                             ) as resized:
+                                if turn is not None:
+                                    # Now, while it is small.
+                                    resized = resized.transpose(turn)
                                 with BytesIO() as output:
                                     resized.save(
                                         output,
