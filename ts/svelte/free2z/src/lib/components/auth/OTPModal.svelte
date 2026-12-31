@@ -75,8 +75,8 @@
           authResult.error ||
           $t("auth.errors.verificationFailed", "Verification failed");
       }
-    } catch (err: any) {
-      console.error("OTP verification error:", err);
+    } catch {
+      console.error("OTP verification failed");
       error = $t("auth.errors.verificationFailed", "Verification failed");
     } finally {
       isLoading = false;

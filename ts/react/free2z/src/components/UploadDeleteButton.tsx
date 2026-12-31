@@ -24,13 +24,12 @@ const UploadDeleteButton = (props: UploadDeleteButtonProps) => {
 
     const deleteItem = async () => {
         try {
-            const response = await axios.delete(
+            await axios.delete(
                 `/api/myuploads/${uploadId}`
             );
-            console.log('Delete response:', response);
             finish();
-        } catch (error) {
-            console.error('Error deleting item:', error);
+        } catch {
+            console.error('Error deleting item');
             finish();
         }
     };

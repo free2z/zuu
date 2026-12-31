@@ -95,7 +95,7 @@ export class WebSocketManager {
         if (this.ws?.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify(message));
         } else {
-            console.warn('WebSocket is not open. Message not sent:', message);
+            console.warn('WebSocket is not open. Message not sent:', message.type);
         }
     }
 
@@ -119,7 +119,7 @@ export class WebSocketManager {
     }
 
     private handleWebSocketMessage(data: WebSocketMessage): void {
-        console.log('Handling WebSocket message:', data);
+        console.log('Handling WebSocket message:', data.type);
         switch (data.type) {
             case 'update_participants':
                 this.updateParticipants(data.participants);
@@ -133,7 +133,7 @@ export class WebSocketManager {
                 this.man.handleSignalingMessage(data);
                 break;
             case 'error':
-                console.warn('Received error message from server', data);
+                console.warn('Received error message from server');
                 this.man.dispatch({ type: 'SET_TOKEN', payload: '' });
                 break;
             default:
@@ -143,7 +143,7 @@ export class WebSocketManager {
 
     private updateParticipants(participants: Record<string, Participant>): void {
         this.participants = participants;
-        console.log('Updating participants:', participants);
+        console.log('Updating participants:', Object.keys(participants));
         this.man.dispatch({
             type: 'SET_SERVER_PARTICIPANTS',
             payload: participants,
@@ -223,8 +223,8 @@ export class WebSocketManager {
             setTimeout(() => this.setupWebSocket(), delay);
         };
 
-        this.ws.onerror = (error) => {
-            console.error('WebSocket error:', error);
+        this.ws.onerror = () => {
+            console.error('WebSocket error');
             this.man.dispatch({
                 type: 'SET_WEBSOCKET_STATE', payload: {
                     uuid: this.man.participantUUID,

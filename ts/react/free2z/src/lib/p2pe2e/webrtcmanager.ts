@@ -42,7 +42,6 @@ export class WebRTCManager {
         const newParticipantUUIDs = Object.keys(newParticipants);
 
         console.log('Reconciling peer connections:', {
-            currentConnections,
             currentParticipantUUIDs,
             newParticipantUUIDs,
         });
@@ -50,9 +49,7 @@ export class WebRTCManager {
         // Do we need to do anything for lost participants?
         // // Close connections for participants who are no longer connected or present
         currentParticipantUUIDs.forEach((uuid) => {
-            console.log('Checking participant to close connection:', {
-                uuid, participant: currentConnections[uuid],
-            });
+            console.log('Checking participant to close connection:', uuid);
             if (!newParticipants[uuid] || !newParticipants[uuid].websocketState) {
                 this.pcManager.closeConnection(uuid);
                 this.dispatch({
@@ -79,7 +76,7 @@ export class WebRTCManager {
     }
 
     handleSignalingMessage(message: WebSocketMessage): void {
-        console.log('Handling signaling message:', message);
+        console.log('Handling signaling message:', message.type);
         this.pcManager.handleSignalingMessage(message);
     }
 
@@ -102,14 +99,14 @@ export class WebRTCManager {
                 return;
             }
             const dc = this.dcManager.getDataChannel(recipient);
-            console.log('Data channel for recipient:', { recipient, dc });
+            console.log('Data channel for recipient:', { recipient, state: dc?.readyState });
 
             if (dc && dc.readyState === 'open') {
-                console.log('Sending message over data channel:', { recipient, message });
+                console.log('Sending message over data channel:', { recipient });
                 dc.send(JSON.stringify(message));
             } else {
                 // try to restart or what?
-                console.warn('Data channel not open for recipient:', { recipient, dc: dc });
+                console.warn('Data channel not open for recipient:', { recipient });
             }
         });
 
@@ -118,7 +115,6 @@ export class WebRTCManager {
     }
 
     changeName(name: string): void {
-        console.log('Changing name:', { oldName: this.name, newName: name });
         this.name = name;
         this.wsManager.changeName(name);
     }

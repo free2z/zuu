@@ -7,7 +7,9 @@ import {
 } from '@mui/material';
 import QRCode from 'react-qr-code';
 import { useGlobalState } from '../state/global';
+import { rejectWithAnswer } from '../utils/answerOnly';
 import CopyToClipboard from './CopyToClipboard';
+import DisableMFADialog from './DisableMFADialog';
 
 interface MFADetails {
     enabled: boolean;
@@ -17,8 +19,8 @@ interface MFADetails {
 
 const MFAManager: React.FC = () => {
     const [open, setOpen] = useState(false);
+    const [disableOpen, setDisableOpen] = useState(false);
     const [token, setToken] = useState('');
-    const [proof, setProof] = useState('');
     const queryClient = useQueryClient();
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
 
@@ -58,24 +60,12 @@ const MFAManager: React.FC = () => {
     });
 
     // Verify MFA setup
-    const { mutate: verifyMFA, isLoading: isVerifying, error: verifyError } = useMutation(() => axios.post('/api/otp/enable/', { token }), {
+    const { mutate: verifyMFA, isLoading: isVerifying, error: verifyError } = useMutation(() => axios.post('/api/otp/enable/', { token }).catch(rejectWithAnswer), {
         onSuccess: (response) => {
             setOpen(false);
             setToken('');
             queryClient.setQueryData('mfaStatus', { enabled: true });
             announce('MFA enabled.', response);
-        }
-    });
-
-    // Disable MFA
-    const { mutate: disableMFA, isLoading: isDisabling, error: disableError } = useMutation(() => axios.delete('/api/otp/disable/', {
-        // Six digits are a current code; anything else is the password.
-        data: /^\d{6}$/.test(proof.trim()) ? { token: proof.trim() } : { password: proof },
-    }), {
-        onSuccess: (response) => {
-            setProof('');
-            queryClient.setQueryData('mfaStatus', { enabled: false });
-            announce('MFA disabled.', response);
         }
     });
 
@@ -87,16 +77,12 @@ const MFAManager: React.FC = () => {
         verifyMFA();
     };
 
-    const handleDisableClick = () => {
-        disableMFA();
-    };
-
     const handleDialogClose = () => {
         setOpen(false);
     };
 
     const errorMessage = (error: unknown) => {
-        // CreatorLoginModal's interceptor rejects with the response itself.
+        // A failed request rejects with the server's answer.
         const refused = error as { data?: { detail?: string, message?: string }, message?: string } | undefined;
         return refused?.data?.detail || refused?.data?.message || refused?.message || 'An unknown error occurred';
     };
@@ -129,7 +115,7 @@ const MFAManager: React.FC = () => {
         }
     }, [token])
 
-    if (!passwordIsSet && !passwordIsSetLoading) {
+    if (!passwordIsSet && !passwordIsSetLoading && !isLoadingStatus && !mfaDetails?.enabled) {
         return (
             <Alert severity="warning">You must set a password before setting up Multi-Factor Auth!</Alert>
         );
@@ -147,14 +133,7 @@ const MFAManager: React.FC = () => {
                     spacing={2} alignItems="center" justifyContent="center"
                 >
                     <Alert severity="success">Multi-Factor Auth (MFA) enabled!</Alert>
-                    <TextField
-                        size="small"
-                        type="password"
-                        label="Current code or password"
-                        value={proof}
-                        onChange={(event) => setProof(event.target.value)}
-                    />
-                    <Button variant="text" color="warning" onClick={handleDisableClick} disabled={isDisabling || !proof}>
+                    <Button variant="text" color="warning" onClick={() => setDisableOpen(true)}>
                         Disable
                     </Button>
                 </Stack>
@@ -206,7 +185,6 @@ const MFAManager: React.FC = () => {
                                                         // e.preventDefault()
                                                         handleCopy(e);
                                                         copy(mfaDetails?.secret || '')
-                                                        console.log(mfaDetails)
                                                         // window.open(mfaDetails?.otp_uri, "_blank")
                                                         setTimeout(() => {
                                                             handleClose();
@@ -265,12 +243,15 @@ const MFAManager: React.FC = () => {
                 </DialogActions>
             </Dialog>
 
+            <DisableMFADialog
+                open={disableOpen}
+                onClose={() => setDisableOpen(false)}
+                onDisabled={(response) => announce('MFA disabled.', response)}
+                hasPassword={passwordIsSet !== false}
+                fullScreen={isXS}
+            />
+
             {isVerifying && <CircularProgress />}
-            {
-                disableError ? (
-                    <Alert severity="error">Error disabling MFA: {errorMessage(disableError)}</Alert>
-                ) : <></>
-            }
         </div >
     );
 };

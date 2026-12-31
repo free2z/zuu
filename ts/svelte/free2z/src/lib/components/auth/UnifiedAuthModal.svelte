@@ -367,7 +367,9 @@
   // Initialize only the modal that is actually opened. Pages may render several
   // auth entry points, and sharing one global widget makes ownership nondeterministic.
   $: if (open && browser && !dev && recaptchaWidgetId === null) {
-    ensureRecaptchaWidget().catch(console.error);
+    ensureRecaptchaWidget().catch(() =>
+      console.error("[reCAPTCHA] widget could not load"),
+    );
   }
 
   let destroyed = false;
@@ -598,8 +600,8 @@
         errors.general =
           timedOut(authResult) || $t("auth.errors.loginFailed", "Login failed");
       }
-    } catch (error: any) {
-      console.error("Login error:", error);
+    } catch {
+      console.error("Login failed");
       errors.general = $t("auth.errors.loginFailed", "Login failed");
     } finally {
       isLoading = false;
@@ -669,7 +671,9 @@
         // If email was provided, send verification and show email verification view
         if (submittedEmail.trim()) {
           // Send email verification (don't block on this)
-          authStore.sendEmailVerification(submittedEmail).catch(console.error);
+          authStore
+            .sendEmailVerification(submittedEmail)
+            .catch(() => console.error("Email verification request failed"));
           pendingEmail = submittedEmail;
           currentView = "checkEmail";
           isLoading = false;
@@ -710,8 +714,8 @@
             $t("auth.errors.signupFailed", "Sign-up failed");
         }
       }
-    } catch (error: any) {
-      console.error("Signup error:", error);
+    } catch {
+      console.error("Signup failed");
       errors.general = $t("auth.errors.signupFailed", "Sign-up failed");
     } finally {
       isLoading = false;
@@ -746,8 +750,8 @@
           resetResult.error ??
           $t("auth.errors.passwordResetFailed", "Password reset failed");
       }
-    } catch (error: any) {
-      console.error("Password reset error:", error);
+    } catch {
+      console.error("Password reset request failed");
       errors.general = $t(
         "auth.errors.passwordResetFailed",
         "Password reset failed",
@@ -794,7 +798,7 @@
       // absolute and on an X origin.
       window.location.href = authorizeUrl;
     } catch (error: any) {
-      console.error("Twitter login error:", error);
+      console.error("Twitter login failed");
       errors.general =
         error instanceof TwitterAuthorizeError &&
         error.reason === "start_failed"

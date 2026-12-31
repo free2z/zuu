@@ -23,14 +23,13 @@ import { useTransitionNavigate } from "./hooks/useTransitionNavigate";
 import CreatorLoginOTPModal from "./components/CreatorLoginOTPModal";
 import TextField from "./components/common/TextField";
 import DialogBackdrop from "./components/common/DialogBackdrop";
+import { rejectWithAnswer } from "./utils/answerOnly";
 
 axios.interceptors.response.use(
   (res: any) => {
     return res;
   },
-  (error: { response: any }) => {
-    return Promise.reject(error.response);
-  }
+  rejectWithAnswer
 );
 
 const Schema = z.object({

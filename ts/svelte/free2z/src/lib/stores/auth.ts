@@ -661,7 +661,7 @@ function createAuthStore() {
               // A body stalled past the bound is a timeout, not a refusal
               // (codex review): keep it recognisable to timedOutResult.
               if (isRequestTimeout(err)) throw err;
-              console.error("Failed to parse JSON response in loginOnly:", err);
+              console.error("Failed to parse JSON response in loginOnly");
             }
             throw new Error(errorMessage);
           }
@@ -1099,8 +1099,8 @@ function createAuthStore() {
             window.location.assign("/");
           }
           return true;
-        } catch (error) {
-          console.error("Logout error:", error);
+        } catch {
+          console.error("Logout failed");
           patchState((state) => ({ ...state, loading: false }));
           return false;
         } finally {
@@ -1292,8 +1292,8 @@ function createAuthStore() {
           lastValidatedAt = Date.now();
           settleUnresolvedState(response.status >= 500);
           return answer(currentState.isAuthenticated);
-        } catch (error) {
-          console.error("Auth check failed:", error);
+        } catch {
+          console.error("Auth check failed");
           if (checkGeneration !== authGeneration) {
             return await supersededResult();
           }

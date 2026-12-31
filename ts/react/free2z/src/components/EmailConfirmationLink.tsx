@@ -40,7 +40,6 @@ export default function EmailConfirmationLink() {
                 updateSnackbar("Email added successfully", "success");
             },
             onError: (err) => {
-                console.log(err);
                 const error = err as AxiosResponse;
                 updateSnackbar(`Error: ${JSON.stringify(error.data)}`, "error");
             }
@@ -55,7 +54,6 @@ export default function EmailConfirmationLink() {
                 updateSnackbar("Confirmation email resent successfully", "success");
             },
             onError: (err) => {
-                console.log(err);
                 const error = err as AxiosResponse;
                 updateSnackbar(`Error: ${JSON.stringify(error.data)}`, "error");
             }

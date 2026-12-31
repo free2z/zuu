@@ -63,8 +63,8 @@ const EFMReauthenticate: React.FC<EFMReauthenticateProps> = ({ UUID, state, disp
             dispatch({ type: 'SET_N', payload: n });
             setIsAuthenticating(false);
 
-        } catch (error) {
-            console.error("Reauthentication failed:", error);
+        } catch {
+            console.error("Reauthentication failed");
             setErrorMessage('Reauthentication failed. Please try again.');
             setIsAuthenticating(false);
         }

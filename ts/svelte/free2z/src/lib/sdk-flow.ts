@@ -72,8 +72,8 @@ export function isSdkFlow(url: URL): boolean {
     // Resolved against a throwaway origin: `next` is a same-site path by
     // construction (getSafeNextPath).
     return isSdkPage(new URL(next, "https://next.invalid"));
-  } catch (error) {
-    console.error("sdk-flow: unparseable next", error);
+  } catch {
+    console.error("sdk-flow: unparseable next");
     return false;
   }
 }

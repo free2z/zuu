@@ -20,18 +20,17 @@ export class DataChannelManager {
 
         // Handle incoming messages and dispatch them
         dc.onmessage = (e) => {
-            console.log('Data channel message received:', e);
             try {
                 const message: Message = JSON.parse(e.data);
                 this.man.dispatch({ type: 'ADD_MESSAGE', payload: message });
-            } catch (error) {
-                console.error(`Failed to parse message from ${participantUUID}`, error);
+            } catch {
+                console.error(`Failed to parse message from ${participantUUID}`);
             }
         };
 
         // Dispatch 'error' state and attempt to handle errors
-        dc.onerror = (event) => {
-            console.error(`Data channel error with participant ${participantUUID}:`, event);
+        dc.onerror = () => {
+            console.error(`Data channel error with participant ${participantUUID}`);
             this.man.onDataChannelError(participantUUID);
         };
 

@@ -11,6 +11,7 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import UserRateThrottle
 
+from dj.free2z.request_body import body_fields
 from dj.free2z.throttling import (
     PASSWORD_LOGIN_THROTTLES,
     FailClosedAuthThrottleMixin,
@@ -18,10 +19,13 @@ from dj.free2z.throttling import (
 )
 from . import password_admission
 from .models import OTPSecret
+from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 
 from .serializers import (
+    DisableOTPRequestSerializer,
     OTPChangedSerializer,
+    OTPErrorSerializer,
     PasswordTokenErrorSerializer,
     PasswordTokenLoginSerializer,
     PasswordTokenResponseSerializer,
@@ -253,19 +257,60 @@ class EnableOTPView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+class DeleteWithBodyAutoSchema(AutoSchema):
+    """Publish the request body of a DELETE that reads one.
+
+    drf-spectacular leaves it out for every DELETE, and the generated clients
+    then have no argument to send it with.
+    """
+
+    def _get_request_body(self, direction='request'):
+        if self.method != 'DELETE':
+            return super()._get_request_body(direction)
+        self.method = 'POST'
+        try:
+            return super()._get_request_body(direction)
+        finally:
+            self.method = 'DELETE'
+
+
 class DisableOTPView(APIView):
     """Turn MFA off with a current code or the account password.
 
-    Every other session of the account ends, and every token and connected app
-    is revoked. The session or token that made the request keeps working.
+    Send the code as `token`, or the password as `password`. Every other
+    session of the account ends, and every token and connected app is revoked.
+    The session or token that made the request keeps working.
     """
 
     permission_classes = [IsAuthenticated]
     throttle_classes = [BruteRateThrottle]
+    schema = DeleteWithBodyAutoSchema()
 
-    @extend_schema(responses={200: OTPChangedSerializer})
+    @extend_schema(
+        request={"application/json": DisableOTPRequestSerializer},
+        responses={
+            200: OTPChangedSerializer,
+            400: OpenApiResponse(
+                OTPErrorSerializer,
+                "Two-factor authentication is not on, or the body is not an "
+                "object.",
+            ),
+            403: OpenApiResponse(
+                OTPErrorSerializer,
+                "No current code or correct password was sent.",
+            ),
+            429: OpenApiResponse(
+                OTPErrorSerializer,
+                "Too many attempts. `Retry-After` gives the wait in seconds.",
+            ),
+            503: OpenApiResponse(
+                OTPErrorSerializer, "Temporarily unavailable.",
+            ),
+        },
+    )
     def delete(self, request):
         user = request.user
+        proof = body_fields(request)
 
         #  audit: the whole proof-then-delete runs under the row lock so
         # two concurrent disables serialize -- the loser sees the row already
@@ -325,8 +370,8 @@ class DisableOTPView(APIView):
             #
             # Each proof spends its own per-account budget before it is
             # compared, and a spent one is refused even when it is right.
-            token = request.data.get('token')
-            password = request.data.get('password')
+            token = proof.get('token')
+            password = proof.get('password')
 
             authorized = False
             refusal = Response(
