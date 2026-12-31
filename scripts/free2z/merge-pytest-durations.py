@@ -35,13 +35,16 @@ class UnusableMeasurements(ValueError):
 def database_creation(shard, committed):
     """The first database test of ``shard`` and what creating the database cost.
 
-    It is the test whose time grew most over its committed record. Its own
-    share of that time is a fraction of a second.
+    Tests run in path order, so it is the first one whose time grew by a
+    database's worth over its record. A test without a record counts as average.
+    Its own share of that time is a fraction of a second.
     """
-    grown = {test: seconds - committed[test] for test, seconds in shard.items() if test in committed}
-    first = max(grown, key=grown.get, default=None)
-    if first is None or not CREATION_SECONDS[0] <= shard[first] <= CREATION_SECONDS[1]:
-        raise UnusableMeasurements(f'cannot tell what creating the database cost this shard (largest increase: {first})')
+    least, most = CREATION_SECONDS
+    average = sum(committed.values()) / len(committed)
+    grown = [test for test, seconds in shard.items() if seconds - committed.get(test, average) >= least]
+    first = min(grown, default=None)
+    if first is None or shard[first] > most:
+        raise UnusableMeasurements(f'cannot tell what creating the database cost this shard (first test that grew: {first})')
     return first, shard[first]
 
 

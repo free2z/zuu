@@ -73,8 +73,9 @@ ten minutes, refresh the file from a run in which every backend shard finished
 and commit it:
 
 ```sh
-gh run download RUN_ID --repo free2z/zuu --pattern 'backend-durations-*' --dir "$(mktemp -d)/shards"
-python ../../scripts/free2z/merge-pytest-durations.py SHARDS_DIRECTORY
+shards="$(mktemp -d)"
+gh run download RUN_ID --repo free2z/zuu --pattern 'backend-durations-*' --dir "$shards"
+python ../../scripts/free2z/merge-pytest-durations.py "$shards"
 ```
 
 If evenly cut shards still pass 85% on slow runners, add shards in
