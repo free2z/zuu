@@ -57,6 +57,29 @@ ALLOW_MIGRATION_DELETIONS=1 run "${BASE}" HEAD
 [ "${rc}" -eq 0 ] || fail "ALLOW_MIGRATION_DELETIONS=1 did not permit the deletion (got ${rc})"
 grep -q '::warning' <<<"${out}" || fail "an allowed deletion was not disclosed"
 
+# --- 1c. Files held for a later release are permitted by exact path. Any other
+#         migration removed beside them still blocks, and only it is reported.
+git checkout -q -B held-base "${BASE}"
+held_dir=py/free2z/dj/apps/dyte/migrations
+mkdir -p "${held_dir}"
+printf 'held\n' > "${held_dir}/0025_ppv_reservations.py"
+printf 'held sql\n' > "${held_dir}/_ppv_hold_sql.py"
+printf 'kept\n' > "${held_dir}/0024_sweepcursor.py"
+git add -A && git commit -qm "adds the held files"
+HELD_BASE="$(git rev-parse HEAD)"
+git rm -q "${held_dir}/0025_ppv_reservations.py" "${held_dir}/_ppv_hold_sql.py"
+git commit -qm "holds two files"
+run "${HELD_BASE}" HEAD
+[ "${rc}" -eq 0 ] || fail "the held files were not permitted (got ${rc})"
+grep -q '::warning title=Held migrations' <<<"${out}" || fail "a held file was removed without a notice"
+git rm -q "${held_dir}/0024_sweepcursor.py"
+git commit -qm "drops another migration beside them"
+run "${HELD_BASE}" HEAD
+[ "${rc}" -eq 1 ] || fail "a held file let another deletion through (got ${rc})"
+blocked="${out#*DELETED MIGRATIONS:}"
+grep -q '0024_sweepcursor.py' <<<"${blocked}" || fail "the blocked file is not named"
+! grep -q '0025_ppv_reservations.py' <<<"${blocked}" || fail "a held file was reported as blocked"
+
 # --- 2. A RENAMED migration is just as fatal (django_migrations stores the
 #        name). Rename detection would report R, not D -- this pins --no-renames.
 git checkout -q "${BASE}" -- . 2>/dev/null || true
