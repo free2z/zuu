@@ -49,10 +49,16 @@ deleted="$(git diff --diff-filter=D --no-renames --name-only "$base" "$head" |
 
 # Migrations taken off main on purpose, by exact path. List a file here only
 # while no deployed database has applied it. The change that puts the file back
-# removes its entry.
+# must remove its entry, or this check fails.
 # dyte.0025_ppv_reservations returns in a release of its own (#1875).
 held='py/free2z/dj/apps/dyte/migrations/0025_ppv_reservations.py
 py/free2z/dj/apps/dyte/migrations/_ppv_hold_sql.py'
+while read -r path; do
+  if git cat-file -e "$head:$path" 2>/dev/null; then
+    echo "::error title=A held migration is back::$path is on this branch. Remove its entry from the held list in $(basename "$0")."
+    exit 1
+  fi
+done <<<"$held"
 held_deleted="$(grep -Fx -e "$held" <<<"$deleted" || true)"
 if [ -n "$held_deleted" ]; then
   echo "::warning title=Held migrations are not on this branch::The files below are held for a later release and were permitted by name."

@@ -67,6 +67,9 @@ printf 'held sql\n' > "${held_dir}/_ppv_hold_sql.py"
 printf 'kept\n' > "${held_dir}/0024_sweepcursor.py"
 git add -A && git commit -qm "adds the held files"
 HELD_BASE="$(git rev-parse HEAD)"
+run "${BASE}" HEAD
+[ "${rc}" -eq 1 ] || fail "a restored file kept its held entry (got ${rc})"
+grep -q '::error title=A held migration is back' <<<"${out}" || fail "the restored file is not explained"
 git rm -q "${held_dir}/0025_ppv_reservations.py" "${held_dir}/_ppv_hold_sql.py"
 git commit -qm "holds two files"
 run "${HELD_BASE}" HEAD
