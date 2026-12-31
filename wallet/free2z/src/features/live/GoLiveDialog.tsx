@@ -243,8 +243,8 @@ export function GoLiveDialog() {
                     ? formatTuzis(priceNum)
                     : "—"}
                 </span>{" "}
-                per minute. The initial 30-minute admission costs{" "}
-                {priceNum !== null && priceNum > 0 ? formatTuzis(ppvPrice(`${priceNum}.00`)) : "—"} 2Z, including the platform fee.
+                per minute. The initial 30-minute hold reserves{" "}
+                {priceNum !== null && priceNum > 0 ? formatTuzis(ppvPrice(`${priceNum}.00`)) : "—"} 2Z, including the platform fee. It renews in 30-minute blocks.
               </p>
               <p
                 id="go-live-price-error"

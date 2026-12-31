@@ -46,13 +46,17 @@ class PpvCreditAdmission(models.Model):
     provider_session_started_at = models.DateTimeField()
     host_session_id = models.UUIDField()
     price_per_minute = models.DecimalField(max_digits=6, decimal_places=2)
-    pricing_version = models.PositiveSmallIntegerField(default=1)
+    # Terminal holds move to ledger_ai_usage, so this identity outlives the open row.
+    hold_id = models.UUIDField(null=True, unique=True)
+    pricing_version = models.PositiveSmallIntegerField(default=2)
     admitted_at = models.DateTimeField(db_default=Now())
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=['viewer', 'idempotency_key'], name='dyte_ppv_credit_join_identity'),
-            models.CheckConstraint(condition=models.Q(price_per_minute__gt=0, pricing_version=1)
+            models.CheckConstraint(condition=models.Q(price_per_minute__gt=0)
+                & (models.Q(pricing_version=1, hold_id__isnull=True)
+                   | models.Q(pricing_version=2, hold_id__isnull=False))
                 & ~models.Q(host=models.F('viewer')), name='dyte_ppv_credit_offer'),
         ]
 
@@ -84,6 +88,8 @@ class PpvCreditDelivery(models.Model):
     creator_collected_m2z = models.BigIntegerField()
     creator_credited_m2z = models.BigIntegerField()
     creator_debt_repaid_m2z = models.BigIntegerField()
+    uncollected_m2z = models.PositiveBigIntegerField(default=0)
+    collection_reason = models.CharField(max_length=24, default="historical")
     evidence = models.JSONField()
     created_at = models.DateTimeField(db_default=Now())
 
@@ -620,3 +626,31 @@ class SweepCursor(models.Model):
     name = models.CharField(max_length=64, primary_key=True)
     position = models.BigIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class PpvParticipantRetirement(models.Model):
+    """A single-use paid participant, due for provider removal at the access deadline."""
+    admission = models.OneToOneField(PpvCreditAdmission, models.PROTECT, primary_key=True)
+    binding = models.OneToOneField(ProviderParticipantBinding, models.PROTECT)
+    reserved_minutes = models.PositiveSmallIntegerField(default=30)
+    joined_at = models.DateTimeField(null=True)
+    next_attempt_at = models.DateTimeField(db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
+    retired_at = models.DateTimeField(null=True)
+    review_required_at = models.DateTimeField(null=True)
+
+
+class LivestreamChargeReview(models.Model):
+    """Immutable record of a host fee write-off or a pre-reservation departure."""
+    webhook = models.OneToOneField(WebhookDelivery, models.PROTECT, primary_key=True)
+    host = models.ForeignKey('g12f.Creator', models.PROTECT, related_name='+')
+    binding = models.ForeignKey(ProviderParticipantBinding, models.PROTECT, null=True)
+    reason = models.CharField(max_length=32)
+    meeting_id = models.CharField(max_length=64)
+    provider_session_id = models.UUIDField()
+    joined_at = models.DateTimeField()
+    left_at = models.DateTimeField()
+    historical_admission_id = models.UUIDField(null=True)
+    requested_m2z = models.PositiveBigIntegerField(null=True)
+    collected_m2z = models.PositiveBigIntegerField(default=0)
+    created_at = models.DateTimeField(db_default=Now())

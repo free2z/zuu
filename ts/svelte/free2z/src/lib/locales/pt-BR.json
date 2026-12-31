@@ -2801,7 +2801,7 @@
     },
     "ppv": {
       "description": "Esta é uma transmissão pay-per-view. A cobrança será feita por minuto enquanto você assistir.",
-      "entryReserve": "Para entrar, mantenha pelo menos {amount} 2Z no seu saldo. Nada é cobrado antecipadamente: você paga pelos minutos que assistir.",
+      "entryReserve": "Ao entrar, você reserva {amount} 2Z por 30 minutos. Cinco minutos antes de cada limite, tentamos reservar mais 30 minutos automaticamente. Se a renovação falhar, a sessão termina ao fim do período reservado. O limite é de 23 h 30 min por sessão. Você paga por minuto iniciado, com o total arredondado para cima em 2Z inteiros, mais 1 2Z a cada dois minutos. Liberamos o saldo não usado ao processar sua saída ou quando a reserva expirar.",
       "loginRequired": "Entre na sua conta para liberar o acesso.",
       "pricePerMinute": "Preço: {amount} 2Z por minuto",
       "priceUnavailable": "indisponível",

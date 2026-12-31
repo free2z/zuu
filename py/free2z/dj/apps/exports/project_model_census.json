@@ -95,11 +95,30 @@
     "ownership": "creator -> Creator",
     "treatment": "activity.jsonl: own role/status, title and timestamps; other-party targets, provider IDs, secrets and delivery internals excluded"
   },
+  "dyte.LivestreamChargeReview": {
+    "fields": {
+      "binding": "dyte.ProviderParticipantBinding",
+      "collected_m2z": null,
+      "created_at": null,
+      "historical_admission_id": null,
+      "host": "g12f.Creator",
+      "joined_at": null,
+      "left_at": null,
+      "meeting_id": null,
+      "provider_session_id": null,
+      "reason": null,
+      "requested_m2z": null,
+      "webhook": "dyte.WebhookDelivery"
+    },
+    "ownership": "host and binding.actor -> Creator",
+    "treatment": "omitted: original delivery evidence and internal charge reconciliation across parties"
+  },
   "dyte.PpvCreditAdmission": {
     "fields": {
       "admitted_at": null,
       "app_id": null,
       "creator_meeting_id": null,
+      "hold_id": null,
       "host": "g12f.Creator",
       "host_session_id": null,
       "id": null,
@@ -119,6 +138,7 @@
     "fields": {
       "admission": "dyte.PpvCreditAdmission",
       "cohort": null,
+      "collection_reason": null,
       "created_at": null,
       "creator_collected_m2z": null,
       "creator_credited_m2z": null,
@@ -127,7 +147,8 @@
       "id": null,
       "interval": null,
       "platform_collected_m2z": null,
-      "provider_key": null
+      "provider_key": null,
+      "uncollected_m2z": null
     },
     "ownership": "admission.host and admission.viewer -> Creator; two independent parties",
     "treatment": "omitted: collected credit amounts, ledger references and provider-interval evidence"
@@ -146,6 +167,20 @@
     },
     "ownership": "admission.host and admission.viewer -> Creator; two independent parties",
     "treatment": "omitted: authenticated delivery evidence and operational retry state, independent of credit issuance"
+  },
+  "dyte.PpvParticipantRetirement": {
+    "fields": {
+      "admission": "dyte.PpvCreditAdmission",
+      "attempts": null,
+      "binding": "dyte.ProviderParticipantBinding",
+      "joined_at": null,
+      "next_attempt_at": null,
+      "reserved_minutes": null,
+      "retired_at": null,
+      "review_required_at": null
+    },
+    "ownership": "admission.host and admission.viewer -> Creator",
+    "treatment": "omitted: per-participant provider retirement and ledger renewal state"
   },
   "dyte.ProducerActorClaim": {
     "fields": {
