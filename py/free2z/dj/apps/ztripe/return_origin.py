@@ -6,12 +6,14 @@ import hmac
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.http.request import split_domain_port
 
 NATIVE_RETURN_PATHS = frozenset({
     "/api/stripe/native-return/success/",
     "/api/stripe/native-return/cancel/",
 })
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "testserver"})
+_DEFAULT_PORTS = {"http": "80", "https": "443"}
 
 
 class NativeReturnOriginInvalid(ValueError):
@@ -82,6 +84,22 @@ def validated_native_return_origin():
     return value, parts
 
 
+def _normal_host(scheme, host):
+    """Return ``host`` in the one form used for comparison, or None.
+
+    Lower-case, without a trailing dot, without the scheme's default port. A
+    port other than the default stays part of the result, so it only equals an
+    origin configured with that port. None is a Host that Django's own parser
+    does not accept, or a name with an empty label.
+    """
+    name, port = split_domain_port(host)
+    if not name or (not name.startswith("[") and "" in name.split(".")):
+        return None
+    if not port or port == _DEFAULT_PORTS.get(scheme):
+        return name
+    return f"{name}:{port}"
+
+
 def _request_origin(request):
     """Read the routed Host, never caller-controlled X-Forwarded-Host."""
     # GCLB preserves the routed Host and the main nginx proxy overwrites Host
@@ -93,14 +111,17 @@ def _request_origin(request):
     host = request.META.get("HTTP_HOST")
     if not isinstance(host, str) or not host:
         return None
-    return request.scheme.lower(), host.lower()
+    scheme = request.scheme.lower()
+    normal = _normal_host(scheme, host)
+    return None if normal is None else (scheme, normal)
 
 
 def request_matches_origin(request, origin_parts):
     actual = _request_origin(request)
-    if actual is None:
+    scheme = origin_parts.scheme.lower()
+    expected = (scheme, _normal_host(scheme, origin_parts.netloc))
+    if actual is None or expected[1] is None:
         return False
-    expected = (origin_parts.scheme.lower(), origin_parts.netloc.lower())
     return hmac.compare_digest(actual[0], expected[0]) and hmac.compare_digest(
         actual[1], expected[1]
     )
@@ -112,6 +133,19 @@ def request_uses_native_return_host(request):
     except NativeReturnOriginInvalid:
         return False
     return request_matches_origin(request, parts)
+
+
+def request_uses_other_native_return_port(request):
+    """Whether the Host is the callback host with a port it is not served on."""
+    actual = _request_origin(request)
+    if actual is None:
+        return False
+    try:
+        parts = _expected_native_return_parts()
+    except NativeReturnOriginInvalid:
+        return False
+    name, port = split_domain_port(actual[1])
+    return bool(port) and name == split_domain_port(parts.netloc)[0]
 
 
 def native_return_origin_is_local():

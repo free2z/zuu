@@ -8,12 +8,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from unittest.mock import patch
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import pytest
 from django.core import signing
 from django.core.cache import cache, caches
-from django.test import override_settings
+from django.test import RequestFactory, override_settings
 from rest_framework.throttling import SimpleRateThrottle
 
 from dj.apps.ztripe.fulfillment import checkout_metadata
@@ -41,6 +41,7 @@ from dj.apps.ztripe.native_return import (
     record_status_resolution,
     release_native_return_provider_slot,
 )
+from dj.apps.ztripe.return_origin import request_matches_origin
 
 
 @pytest.fixture(autouse=True)
@@ -408,6 +409,101 @@ def test_callback_host_is_private_404_for_every_nonreturn_path(
     assert response["Cache-Control"] == "no-store"
     assert response["Referrer-Policy"] == "no-referrer"
     assert response["X-Robots-Tag"] == "noindex, nofollow"
+
+
+CALLBACK_HOST = "checkout-return.stage.free2z.cash"
+
+
+@pytest.fixture
+def stage_callback_host(settings):
+    settings.ALLOWED_HOSTS = [".free2z.cash"]
+    settings.CANONICAL_ORIGIN = "https://stage.free2z.cash"
+    settings.ZUULI_NATIVE_CHECKOUT_RETURN_ORIGIN = f"https://{CALLBACK_HOST}"
+
+
+@pytest.mark.parametrize(
+    ("origin", "host", "matches"),
+    [
+        (f"https://{CALLBACK_HOST}", CALLBACK_HOST, True),
+        (f"https://{CALLBACK_HOST}", CALLBACK_HOST.upper(), True),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}.", True),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}:443", True),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}.:443", True),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}:80", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}:8443", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}:0443", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}:", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}:https", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}..", False),
+        (f"https://{CALLBACK_HOST}", f".{CALLBACK_HOST}", False),
+        (f"https://{CALLBACK_HOST}", CALLBACK_HOST.replace(".", "..", 1), False),
+        (f"https://{CALLBACK_HOST}", f"user@{CALLBACK_HOST}", False),
+        (f"https://{CALLBACK_HOST}", f"user:443@{CALLBACK_HOST}", False),
+        (f"https://{CALLBACK_HOST}", f" {CALLBACK_HOST}", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST} ", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}\t", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}\n", False),
+        (f"https://{CALLBACK_HOST}", f"{CALLBACK_HOST}\xe9", False),
+        (f"https://{CALLBACK_HOST}", ".", False),
+        (f"https://{CALLBACK_HOST}", "", False),
+        (f"https://{CALLBACK_HOST}", "stage.free2z.cash", False),
+        ("http://testserver", "testserver:80", True),
+        ("http://testserver", "testserver:443", False),
+        ("http://localhost:3000", "LOCALHOST.:3000", True),
+        ("http://localhost:3000", "localhost", False),
+        ("http://localhost:3000", "localhost:8000", False),
+        ("http://[::1]:3000", "[::1]:3000", True),
+        ("http://[::1]", "[::1]:80", True),
+    ],
+)
+def test_request_host_is_compared_in_normal_form(origin, host, matches):
+    parts = urlsplit(origin)
+    request = RequestFactory().get(
+        "/", secure=parts.scheme == "https", HTTP_HOST=host
+    )
+
+    assert request_matches_origin(request, parts) is matches
+
+
+@pytest.mark.parametrize("suffix", ["", ".", ":443", ".:443", ":8443", ".:8443"])
+def test_every_spelling_of_the_callback_host_is_private(
+    api_client, stage_callback_host, suffix
+):
+    response = api_client.get(
+        "/api/healthz", secure=True, HTTP_HOST=CALLBACK_HOST + suffix
+    )
+
+    assert response.status_code == 404
+    assert response["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("host", ["stage.free2z.cash:8443", "10.4.0.7:8000"])
+def test_ports_of_other_hosts_are_not_the_callback_boundary(
+    api_client, stage_callback_host, host
+):
+    response = api_client.get("/api/healthz", secure=True, HTTP_HOST=host)
+
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("suffix", "status"), [(".", 200), (":443", 200), (":8443", 404)]
+)
+def test_v2_return_is_served_on_the_default_port_only(
+    api_client, creator_factory, stage_callback_host, suffix, status
+):
+    user = creator_factory()
+    url, state = _success_url(user.id)
+    with patch(
+        "dj.apps.ztripe.views._retrieve_native_checkout_session",
+        return_value=_stripe_session(user.id, state),
+    ):
+        response = api_client.get(
+            url, secure=True, HTTP_HOST=CALLBACK_HOST + suffix
+        )
+
+    assert response.status_code == status
 
 
 @pytest.mark.parametrize(
