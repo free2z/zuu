@@ -483,29 +483,26 @@ Classic React now owns browser-navigation and unmount cleanup in `DyteLeave`, wi
 
 ### PPV platform-credit sharing
 
-Each paid PPV join captures an immutable `dyte.PpvCreditAdmission` before
+Policy1 PPV admission captures an immutable `dyte.PpvCreditAdmission` before
 issuing a viewer token. The receipt binds the original creator, viewer account
 epoch, provider app, room/session, host seat and displayed rate. Admission
-requires a live provider-confirmed host and a fresh seat lease. A first-party
-ledger hold reserves 30 minutes before the provider call. Renewal uses the
-same hold at the original price for up to 23 hours 30 minutes per admission.
-The [rollout guide](../../docs/free2z/ppv-admission-rollout.md) covers the
-required writer pause, timing, limits and review procedure.
+requires a live provider-confirmed host with a fresh seat lease; it does not
+require a legal payee or cash-compensation agreement. The minimum viewer balance
+is an eligibility check, not a credit hold.
 
-An authenticated departure resolves its canonical participant outside
-financial transactions. Settlement rounds confirmed viewing time within
-the reserved interval up to whole minutes. The platform receives one credit
-per whole pair of minutes. The creator receives the displayed rate multiplied
-by those minutes and rounded up to whole credits, with existing debt repaid
-first. A single fixed settlement collects both portions against the viewer's
-hold and releases unused funds.
+An authenticated participant departure resolves its canonical provider identity
+outside financial transactions. Settlement rounds duration up to whole minutes,
+collects one platform credit per whole pair of those minutes first, then collects
+the displayed creator rate multiplied by those minutes and rounded up to whole
+credits. Collection is limited to spendable credits. The entire collected creator
+portion is credited to the original creator, with existing debt repaid first.
 All ledger legs, the immutable delivery receipt, credit activity events and their
 notification outbox entries commit together. A recipient limit or database
 failure rolls back the delivery claim and all collection. An immutable
 `PpvCreditObservation`, committed after signature and canonical-identity
 verification but before settlement, retains the original delivery proof for
 recovery. It contains no bearer token or raw provider payload. No cash payable is
-created. An observation cannot extend or replace a reservation.
+created, and retained evidence does not reserve the viewer's credits.
 
 The existing five-minute `dyte.recover_recording_deliveries` task independently
 recovers recording work and at most 50 due credit observations. Credit retries
@@ -525,18 +522,24 @@ for review. The readonly admin and `ppv_credit_recovery` command expose pending
 state. `ppv_credit_recovery --key <observation-key>` previews one item; an
 authorized operator can retry that original evidence with `--execute --money
 --reason <review-reason>`. Execution records an `OperatorAction`, never replaces
-evidence or bypasses ledger caps. Expired or unavailable funds are recorded
-as uncollected with their original interval.
+evidence or bypasses ledger caps, and may collect less if the viewer's spendable
+balance has changed.
 
 The receipt retains actual collected amounts and ledger references. Duplicate
 callbacks and overlapping intervals for the same provider session/viewer cannot
 collect twice, including overlap with historical cash delivery receipts. Existing
-`ea_` admissions retain their original recorded terms and cash receipts.
-Unsettled historical departures require review. New cash PPV admissions are
-refused. SDK compensation and purchase/refund receipts
+`ea_` admissions retain their original cash settlement and recorded terms; new
+cash PPV admissions are refused. SDK compensation and purchase/refund receipts
 retain their separate contracts. A correction must identify the original receipt
 and ledger entries; a credit receipt is not a cash-purchase refund cursor.
 
-The `pc_` participant format requires callback reader protocol 2. Pause all
-writers and readers before `dyte.0025_ppv_reservations`. Resume only compatible
-processes after verifying the new schema and worker schedules.
+The `pc_` participant format requires callback reader protocol2 and migration
+`dyte.0021_ppv_credit_receipts`. Deployment must quiesce and prove the absence of
+old admission writers before applying this migration, which refuses new cash
+PPV admissions immediately. It must install and prove the compatible reader on
+the canonical callback routes before candidate API processes and recovery
+workers resume. Post-migration recovery must use the compatible candidate;
+restoring an old API image cannot restore its cash-admission writer.
+The schema cannot be reversed while economic policy1 is active or an admission
+exists. Release orchestration and deployed reader proof are maintained separately
+from these source-level checks.

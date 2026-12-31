@@ -2150,7 +2150,6 @@ export const live = {
       previousAuthToken?: string;
       expectedActorId?: number;
       admissionIdempotencyKey?: string;
-      approvedPrice?: string;
     } = {},
   ): Promise<DyteJoinTicket> {
     if (kind === "ppv") assertDigitalPurchaseAvailable();
@@ -2188,9 +2187,6 @@ export const live = {
                   ? {
                       ...(constraints.expectedActorId !== undefined
                         ? { expected_actor_id: constraints.expectedActorId }
-                        : {}),
-                      ...(constraints.approvedPrice
-                        ? { price_per_minute: constraints.approvedPrice }
                         : {}),
                       ...(constraints.admissionIdempotencyKey
                         ? {

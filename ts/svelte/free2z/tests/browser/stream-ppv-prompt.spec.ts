@@ -69,7 +69,6 @@ test("payment action waits for dismissal and clears when leaving its stream", as
       "/node_modules/@sveltejs/kit/src/runtime/app/navigation/client.js";
     await (await import(module)).goto(`/${owner}/ppv?lang=en`);
   }, OWNER);
-  await page.getByTestId("ppv-retry-join").click();
   const action = page
     .locator("[data-sonner-toast]")
     .filter({ hasText: "Payment required to watch." });
@@ -199,7 +198,6 @@ test("paid join fails closed when retry-key storage throws, including after relo
   });
 
   await page.goto(`/${OWNER}/ppv?lang=en`);
-  await page.getByTestId("ppv-start-watching").click();
   const storageError = page
     .getByText(
       "Browser storage is unavailable. Restore it and check any previous payment before retrying. This attempt was not sent.",
@@ -210,7 +208,6 @@ test("paid join fails closed when retry-key storage throws, including after relo
   expect(joins).toEqual([]);
 
   await page.reload();
-  await page.getByTestId("ppv-start-watching").click();
   await expect(storageError).toBeVisible();
   expect(joins).toEqual([]);
 });
@@ -259,7 +256,6 @@ test("under the reserve the prompt explains it and offers nothing to buy", async
   const joins = await refuseJoins(page, "74.000");
 
   await page.goto(`/${OWNER}/ppv?lang=en`);
-  await page.getByTestId("ppv-retry-join").click();
   await expect.poll(() => joins.length).toBe(1);
 
   await page.getByRole("button", { name: /Start Watching \(2/ }).click();
@@ -278,11 +274,7 @@ test("under the reserve the prompt explains it and offers nothing to buy", async
   // it is the join again, never a payment.
   await dialog.getByTestId("ppv-retry-join").click();
   await expect.poll(() => joins.length).toBe(2);
-  expect(joins[1]).toMatchObject({
-    role: "viewer",
-    expected_actor_id: 4498,
-    price_per_minute: "2",
-  });
+  expect(joins[1]).toMatchObject({ role: "viewer", expected_actor_id: 4498 });
   expect(joins[1].admission_idempotency_key).toBe(
     joins[0].admission_idempotency_key,
   );
@@ -299,11 +291,6 @@ test("at the reserve Start Watching joins again and pays nothing", async ({
   const joins = await refuseJoins(page, "74.000");
 
   await page.goto(`/${OWNER}/ppv?lang=en`);
-  await expect(page.getByTestId("ppv-reserve")).toContainText(
-    "75 2Z for 30 minutes",
-  );
-  expect(joins).toHaveLength(0);
-  await page.getByTestId("ppv-start-watching").click();
   await expect.poll(() => joins.length).toBe(1);
 
   await page.getByRole("button", { name: /Start Watching \(2/ }).click();
@@ -314,11 +301,7 @@ test("at the reserve Start Watching joins again and pays nothing", async ({
   await dialog.getByRole("button", { name: /^Start Watching/ }).click();
 
   await expect.poll(() => joins.length).toBe(2);
-  expect(joins[1]).toMatchObject({
-    role: "viewer",
-    expected_actor_id: 4498,
-    price_per_minute: "2",
-  });
+  expect(joins[1]).toMatchObject({ role: "viewer", expected_actor_id: 4498 });
   expect(joins[1].admission_idempotency_key).toBe(
     joins[0].admission_idempotency_key,
   );
@@ -350,12 +333,15 @@ test("without a rate on screen the prompt offers no join at all", async ({
   const joins = await refuseJoins(page, "74.000");
 
   await page.goto(`/${OWNER}/ppv?lang=en`);
+  await expect.poll(() => joins.length).toBe(1);
+
+  await page.getByRole("button", { name: /^Start Watching/ }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("unavailable");
   await expect(dialog.getByTestId("ppv-start-watching")).toHaveCount(0);
   await expect(dialog.getByTestId("ppv-retry-join")).toHaveCount(0);
 
-  expect(joins).toHaveLength(0);
+  expect(joins).toHaveLength(1);
   expect(money).toEqual([]);
 });
 
@@ -387,7 +373,6 @@ test("paid viewer join refuses a different session before granting a chargeable 
       "/node_modules/@sveltejs/kit/src/runtime/app/navigation/client.js";
     await (await import(module)).goto(`/${owner}/ppv?lang=en`);
   }, OWNER);
-  await page.getByTestId("ppv-start-watching").click();
   await expect(
     page.getByText("Joining stream...", { exact: true }),
   ).toHaveCount(0);
@@ -414,7 +399,6 @@ test("a server-side actor switch refusal is visible without automatic paid-join 
     });
   });
   await page.goto(`/${OWNER}/ppv?lang=en`);
-  await page.getByTestId("ppv-start-watching").click();
   await expect(
     page
       .getByText("Sign in again before continuing.", { exact: false })
@@ -440,8 +424,6 @@ test("temporary paid-viewer verification failure blocks admission and retries th
   const recoveryHeld = new Promise<void>((resolve) => {
     releaseRecovery = resolve;
   });
-  await page.goto(`/${OWNER}/ppv?lang=en`);
-  await expect(page.getByTestId("ppv-start-watching")).toBeVisible();
   let recoveryStarted = false;
   await page.route("**/api/auth/user/", async (route) => {
     checks++;
@@ -455,7 +437,7 @@ test("temporary paid-viewer verification failure blocks admission and retries th
       json: { detail: "Temporarily unavailable" },
     });
   });
-  await page.getByTestId("ppv-start-watching").click();
+  await page.goto(`/${OWNER}/ppv?lang=en`);
   await expect(
     page
       .getByText("We couldn't verify your account just now. Please retry.", {
@@ -530,8 +512,6 @@ for (const lateResult of [
         .fulfill({ json: { auth_token: "abandoned-page-token" } })
         .catch(() => {});
     });
-    await page.goto(`/${OWNER}/ppv?lang=en`);
-    await expect(page.getByTestId("ppv-start-watching")).toBeVisible();
     if (lateResult === "verification failure") {
       await page.route("**/api/auth/user/", async (route) => {
         started = true;
@@ -542,7 +522,7 @@ for (const lateResult of [
         });
       });
     }
-    await page.getByTestId("ppv-start-watching").click();
+    await page.goto(`/${OWNER}/ppv?lang=en`);
     await expect.poll(() => started).toBe(true);
     await leaveStreamWithoutReload(page);
     const before = await sharedMeetingState(page);
@@ -699,9 +679,8 @@ test("an established paid viewer leaves its original meeting when the displayed 
       "/node_modules/@sveltejs/kit/src/runtime/app/navigation/client.js";
     await (await import(module)).goto(`/${owner}/ppv?lang=en`);
   }, OWNER);
-  await page.getByTestId("ppv-start-watching").click();
   await expect(
-    page.getByRole("button", { name: /Start Watching \(2/ }),
+    page.getByRole("button", { name: /Start Watching/ }),
   ).toBeVisible();
   await page.evaluate(async () => {
     const moduleText = await (
@@ -741,7 +720,7 @@ test("an established paid viewer leaves its original meeting when the displayed 
       },
     });
   });
-  await page.getByRole("button", { name: /Start Watching \(2/ }).click();
+  await page.getByRole("button", { name: /Start Watching/ }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: /^Start Watching/ })
@@ -786,39 +765,4 @@ test("an established paid viewer leaves its original meeting when the displayed 
     status: "idle",
     error: null,
   });
-});
-
-test("a changed rate requires fresh confirmation before the first hold", async ({
-  page,
-}) => {
-  await signInWithBalance(page, "100.000");
-  await stubLivePpv(page);
-  const joins = await refuseJoins(page, "74.000");
-  await page.goto(`/${OWNER}/ppv?lang=en`);
-  await expect(page.getByTestId("ppv-reserve")).toContainText(
-    "75 2Z for 30 minutes",
-  );
-  await page.route(`**/api/dyte/${OWNER}/live-status`, (route) =>
-    route.fulfill({
-      json: {
-        is_live: true,
-        participant_count: 3,
-        streams: [
-          {
-            type: "ppv",
-            participant_count: 3,
-            price_per_minute: "2.50",
-            session_id: "00000000-0000-4000-8000-000000000010",
-          },
-        ],
-      },
-    }),
-  );
-  await page.getByTestId("ppv-start-watching").click();
-  await expect(page.getByTestId("ppv-reserve")).toContainText(
-    "90 2Z for 30 minutes",
-  );
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(joins).toHaveLength(0);
 });

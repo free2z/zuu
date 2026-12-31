@@ -49,9 +49,9 @@ export const TITLE_DESCRIPTION: Record<StreamType, TitleDescription> = {
     },
     ppv: {
         title: 'Pay-Per-View',
-        description: 'You pay nothing. Viewers pay platform fees and your per-minute rate.',
-        confirmText: 'Set a positive per-minute rate. Viewers reserve 30 minutes at a time, including 1 2Z in platform fees per two minutes.',
-        joinText: (price) => `Join pay-per-view stream. You must be logged in. The creator rate is ${price.toFixed(2)} 2Z per minute. You will confirm a 30-minute reserve including platform fees.`,
+        description: 'You pay nothing. Viewers pay platform fees and an optional price you set.',
+        confirmText: 'Pay-per-view streams are free to start. Participants pay 1 tuzi per 2 minutes and an optional price you set. You can set a price of zero.',
+        joinText: (price) => `Join pay-per-view stream. You must be logged in. You contribute ${price.toFixed(0)} 2Zs to the creator per minute. Platform fees apply.`,
     },
 };
 

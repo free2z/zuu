@@ -56,7 +56,7 @@ def viewer_join(api_client, viewer, host):
     api_client.force_authenticate(user=viewer)
     return api_client.post(f'/api/dyte/{host.username}/ppv', {
         'role': 'viewer', 'expected_actor_id': viewer.pk,
-        'admission_idempotency_key': str(uuid.uuid4()), 'price_per_minute': '3.00',
+        'admission_idempotency_key': str(uuid.uuid4()),
     }, format='json')
 
 

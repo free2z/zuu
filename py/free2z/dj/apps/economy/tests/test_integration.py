@@ -606,12 +606,8 @@ def test_signed_http_ppv_original_admission_and_replay(creator_factory,api_clien
     assert _post(api_client,private,payload,event_id).status_code==200
     assert _post(api_client,private,payload,event_id).status_code==200
     host.refresh_from_db();viewer.refresh_from_db()
-    from dj.apps.dyte.models import LivestreamChargeReview
-    assert host.tuzis==0 and viewer.tuzis==100
-    assert not PayableJournal.objects.filter(admission=admission).exists()
-    review = LivestreamChargeReview.objects.get(reason='unreserved_cash')
-    assert review.historical_admission_id == admission.pk
-
+    assert host.tuzis==0 and viewer.tuzis==90
+    assert PayableJournal.objects.filter(admission=admission).count()==1
 
 
 def bind_provider_fixture(settings, meeting, actor, *, role='viewer', canonical=None, custom_id=None):
@@ -624,7 +620,7 @@ def bind_provider_fixture(settings, meeting, actor, *, role='viewer', canonical=
 
 
 @pytest.mark.parametrize('username',['ea_alice','ea_'+uuid.uuid4().hex])
-def test_signed_http_policy0_unreserved_viewer_retained_for_review(creator_factory,api_client,mocker,username,settings):
+def test_signed_http_policy0_username_prefix_keeps_utility_billing(creator_factory,api_client,mocker,username,settings):
     from cryptography.hazmat.primitives.asymmetric import rsa
     from dj.apps.dyte.test_webhook_idempotency import _post,_participant_left_payload,_ppv_meeting
     private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
@@ -638,10 +634,7 @@ def test_signed_http_policy0_unreserved_viewer_retained_for_review(creator_facto
     assert _post(api_client,private,body,event_id).status_code==200
     assert _post(api_client,private,body,event_id).status_code==200
     host.refresh_from_db();viewer.refresh_from_db()
-    from dj.apps.dyte.models import LivestreamChargeReview
-    assert host.tuzis==100 and viewer.tuzis==100
-    review = LivestreamChargeReview.objects.get(reason='unreserved_viewer')
-    assert review.binding.actor_id == viewer.pk
+    assert host.tuzis==106 and viewer.tuzis==93
     assert not PayableJournal.objects.exists()
 
 

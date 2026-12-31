@@ -2801,7 +2801,7 @@
     },
     "ppv": {
       "description": "Esta es una transmisión de pago por visualización. Se te cobrará por minuto mientras la ves.",
-      "entryReserve": "Al entrar se reservan {amount} 2Z para 30 minutos. Cinco minutos antes de cada límite intentamos reservar otros 30 minutos automáticamente. Si falla la renovación, la sesión termina al agotarse el tiempo reservado. El límite es de 23 h 30 min por sesión. Pagas cada minuto iniciado, con el total redondeado hacia arriba a 2Z enteros, más 1 2Z por cada dos minutos. Liberamos el saldo no utilizado al procesar tu salida o al vencer la reserva.",
+      "entryReserve": "Para unirte, mantén al menos {amount} 2Z en tu saldo. No se cobra nada por adelantado: pagas por los minutos que ves.",
       "loginRequired": "Inicia sesión para desbloquearla.",
       "pricePerMinute": "Precio: {amount} 2Z por minuto",
       "priceUnavailable": "no disponible",

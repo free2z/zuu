@@ -71,13 +71,6 @@
       "disposition": "financial model identified; per-path review required"
     },
     {
-      "model": "dyte.LivestreamChargeReview",
-      "table": "dyte_livestreamchargereview",
-      "source": "py/free2z/dj/apps/dyte/models.py",
-      "review_scope": "financial writer inventory",
-      "disposition": "financial model identified; per-path review required"
-    },
-    {
       "model": "dyte.PpvCreditAdmission",
       "table": "dyte_ppvcreditadmission",
       "source": "py/free2z/dj/apps/dyte/models.py",
@@ -94,13 +87,6 @@
     {
       "model": "dyte.PpvCreditObservation",
       "table": "dyte_ppvcreditobservation",
-      "source": "py/free2z/dj/apps/dyte/models.py",
-      "review_scope": "financial writer inventory",
-      "disposition": "financial model identified; per-path review required"
-    },
-    {
-      "model": "dyte.PpvParticipantRetirement",
-      "table": "dyte_ppvparticipantretirement",
       "source": "py/free2z/dj/apps/dyte/models.py",
       "review_scope": "financial writer inventory",
       "disposition": "financial model identified; per-path review required"
@@ -1273,8 +1259,32 @@
     },
     {
       "source": "py/free2z/dj/apps/dyte/views.py",
-      "line": 1600,
+      "line": 1573,
       "call": "ledger.debit_up_to",
+      "disposition": "source writer identified; outer transaction order requires per-path review"
+    },
+    {
+      "source": "py/free2z/dj/apps/dyte/views.py",
+      "line": 1617,
+      "call": "ledger.lock_in_order",
+      "disposition": "source writer identified; outer transaction order requires per-path review"
+    },
+    {
+      "source": "py/free2z/dj/apps/dyte/views.py",
+      "line": 1618,
+      "call": "ledger.debit_up_to",
+      "disposition": "source writer identified; outer transaction order requires per-path review"
+    },
+    {
+      "source": "py/free2z/dj/apps/dyte/views.py",
+      "line": 1628,
+      "call": "ledger.debit_up_to",
+      "disposition": "source writer identified; outer transaction order requires per-path review"
+    },
+    {
+      "source": "py/free2z/dj/apps/dyte/views.py",
+      "line": 1635,
+      "call": "ledger.credit",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
     {
@@ -1774,8 +1784,8 @@
     "py/free2z/dj/apps/comments/management/commands/aiscore_comments.py": "8f798a223965b4841822bb239cb040e81c71dcad89c1cfdff072e4314966a902",
     "py/free2z/dj/apps/comments/models.py": "81a006d2e2f57d1e40e79a4a70b8793ecf6f0d36948bc2eb2d2cb3a0bd6ad140",
     "py/free2z/dj/apps/comments/views.py": "06477a05cfecc35dab620ea1a0dc73b3c7df10602ecfbe23dfcf748d459d359c",
-    "py/free2z/dj/apps/dyte/models.py": "0bf68cc137cfc12f3b728f011718f803301b0b267e73020aeb7af02c4529c93e",
-    "py/free2z/dj/apps/dyte/views.py": "0beadae36dcaa59b225146761f700fb073ff2d17a0325b165aacd19dff31c4ca",
+    "py/free2z/dj/apps/dyte/models.py": "5aa49c70a3a3ab68f976be710284dae06fff2269ab85894c09c95f4178539437",
+    "py/free2z/dj/apps/dyte/views.py": "57955b44b454878d2a109f185a2525b70ef8f640449165833c4359caf916fc3c",
     "py/free2z/dj/apps/e2ee/models.py": "87bd06bb8461ef9d283f96f6e05b4c67576d7d0e0318bcaf9a8a679fc9b9717d",
     "py/free2z/dj/apps/e2ee/views.py": "7533ddb3d6fa9ad0f96e2044d98b270ae80b9495fd45c953ab06d35011addf5c",
     "py/free2z/dj/apps/economy/models.py": "234673203a0ebcbea06c5d690ecaaee3c2ad64054fd1a097ec953e53012f9725",
