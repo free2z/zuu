@@ -15,8 +15,10 @@ serve at the same time.
 
 With `ON DELETE SET NULL`, PostgreSQL clears a preview when its upload is
 deleted, whichever release deletes it. The change needs a brief exclusive lock
-on the page and upload tables. Each attempt waits 500 ms at most and there are
-20 attempts, a second apart. If all fail, `migrate` fails and can be run again.
+on the page table and then the upload table. Page reads wait while an attempt
+waits. There are 20 attempts, a second apart: the first ten wait up to 500 ms
+for each lock and the rest up to 2 s. If all fail, `migrate` fails before any
+pod is replaced and can be run again.
 
 The backfill commits page by page. It writes a preview only if the page's body,
 creator and stored preview are still what it read. If they are not, it reads
@@ -42,8 +44,9 @@ of `0127` already stored previews.
    It prints `changed=<pages> contended=<pages>`. It exits unsuccessfully if
    some pages stayed locked or kept changing; run it again.
 5. Run it a second time. `changed=0 contended=0` confirms that it converged.
-   A creator deleting an upload between the two runs can leave a page to
-   change, because the next eligible image in the body takes over.
+   A creator who deletes an upload or changes its access between the two runs
+   can leave a page to change, because a different image in the body becomes the
+   first eligible one.
 
 Step 4 is required. The previous release saves a body without updating the
 preview, so a page it edits after the backfill has passed keeps the preview of
@@ -56,5 +59,6 @@ After a rollback to a release without the column, repeat steps 3 to 5 once the
 newer release is fully rolled out again. The migrations do not run a second
 time.
 
-Where the release being replaced already has the column, step 4 has nothing to
-repair and is only a check.
+Where the release being replaced already has the column, both releases keep the
+preview up to date. Step 4 then changes only pages whose upload was deleted or
+changed access, or pages saved under an earlier rule for reading image syntax.

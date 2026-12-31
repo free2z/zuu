@@ -20,11 +20,13 @@ import time
 
 from django.db import OperationalError, migrations, transaction
 
-# Replacing the constraint takes a brief ACCESS EXCLUSIVE lock on both tables,
-# and waiting for one queues every new query behind it. Give up well before
-# PostgreSQL's one-second deadlock timeout and try again, as ``0113`` does.
-LOCK_TIMEOUT = "500ms"
-LOCK_ATTEMPTS = 20
+# Replacing the constraint takes a brief ACCESS EXCLUSIVE lock on the page table
+# and then the upload table, and waiting for either queues new queries behind it.
+# So each attempt gives up quickly and tries again, as ``0113`` does. The first
+# ones stop before PostgreSQL's one-second ``deadlock_timeout``, so a request
+# never loses a deadlock to this. The later ones outlast it, because only then
+# does PostgreSQL cancel an autovacuum that is holding the table.
+LOCK_TIMEOUTS = ("500ms",) * 10 + ("2s",) * 10
 LOCK_BACKOFF_SECONDS = 1
 LOCK_NOT_AVAILABLE = "55P03"
 DEADLOCK_DETECTED = "40P01"
@@ -56,11 +58,11 @@ def clear_in_database(apps, schema_editor):
                 FOREIGN KEY (body_image_id) REFERENCES uploads_genericfile (id)
                 ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
     """
-    for attempt in range(1, LOCK_ATTEMPTS + 1):
+    for attempt, lock_timeout in enumerate(LOCK_TIMEOUTS, start=1):
         try:
             with transaction.atomic(using=connection.alias):
                 with connection.cursor() as cursor:
-                    cursor.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
+                    cursor.execute(f"SET LOCAL lock_timeout = '{lock_timeout}'")
                     cursor.execute(statement)
             return
         except OperationalError as exc:
@@ -70,7 +72,7 @@ def clear_in_database(apps, schema_editor):
                 cause, "pgcode", None)
             if (
                 state not in (LOCK_NOT_AVAILABLE, DEADLOCK_DETECTED)
-                or attempt == LOCK_ATTEMPTS
+                or attempt == len(LOCK_TIMEOUTS)
             ):
                 raise
             time.sleep(LOCK_BACKOFF_SECONDS)

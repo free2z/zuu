@@ -142,17 +142,30 @@ def test_escaped_and_nested_image_syntax_follows_the_renderer():
     ]
 
 
-@pytest.mark.parametrize("fragment", [
-    "![", "![\\", "![a](<", "![a](x (", "![a](", "![a](/uploadz/u/",
-])
-def test_unterminated_images_are_skipped_in_linear_time(fragment):
-    content = (
-        fragment * (100_000 // len(fragment))
-        + "\n\n![real](/uploadz/public/u/real.png)"
-    )
+def test_code_spans_close_on_a_run_of_the_same_length():
+    content = "\n".join([
+        "`` a ` ![x](/uploadz/public/u/in-code.png) `` after",
+        "`one` ![x](/uploadz/public/u/between.png) `two`",
+        "``unclosed ![x](/uploadz/public/u/after-unclosed.png)",
+        "` ![x](/uploadz/public/u/not-code.png) ``",
+    ])
+    assert body_image_upload_names(content) == [
+        "u/between.png", "u/after-unclosed.png", "u/not-code.png",
+    ]
+
+
+@pytest.mark.parametrize("line", [
+    *(fragment * (100_000 // len(fragment)) for fragment in (
+        "![", "![\\", "![a](<", "![a](x (", "![a](", "![a](/uploadz/u/",
+    )),
+    "a " + "`" * 2_000 + "a" * 97_000,
+    " a".join("`" * length for length in range(1, 440)),
+], ids=lambda line: line[:16])
+def test_unterminated_syntax_is_skipped_in_linear_time(line):
+    content = line + "\n\n![real](/uploadz/public/u/real.png)"
     started = time.monotonic()
     assert body_image_upload_names(content) == ["u/real.png"]
-    # Tens of milliseconds; a scan per opener takes half a minute or more.
+    # Tens of milliseconds; rescanning per opener takes half a minute or more.
     assert time.monotonic() - started < 5
 
 

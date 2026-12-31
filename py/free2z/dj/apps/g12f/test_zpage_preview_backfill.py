@@ -16,7 +16,7 @@ import pytest
 
 from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
-from django.db import connection
+from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.loader import MigrationLoader
 from django.db.utils import OperationalError
@@ -201,6 +201,40 @@ def test_a_page_saved_by_this_release_between_read_and_write_is_kept(
     assert _preview(page) == new.pk
 
 
+def test_a_change_of_creator_between_read_and_write_is_seen(
+    creator_factory, previous_release, monkeypatch,
+):
+    creator, successor = creator_factory(), creator_factory()
+    page = _page(creator, _body(_image(creator)))
+
+    def hand_over():
+        with previous_release.cursor() as cursor:
+            cursor.execute(
+                "UPDATE g12f_zpage SET creator_id = %s WHERE id = %s",
+                [successor.pk, page.pk])
+
+    _between_read_and_write(monkeypatch, hand_over)
+
+    assert _backfill() == (0, 0)
+
+    assert _preview(page) is None
+
+
+def test_a_page_settled_by_another_run_is_not_written_again(
+    creator_factory, monkeypatch,
+):
+    creator = creator_factory()
+    image = _image(creator)
+    page = _page(creator, _body(image))
+    _between_read_and_write(
+        monkeypatch,
+        lambda: zPage.objects.filter(pk=page.pk).update(body_image=image))
+
+    assert _backfill() == (0, 0)
+
+    assert _preview(page) == image.pk
+
+
 def test_the_write_waits_for_an_open_edit_and_then_rechecks(
     creator_factory, previous_release,
 ):
@@ -314,6 +348,96 @@ def test_an_upload_removed_between_read_and_write_is_never_stored(
     assert _preview(page) == second.pk
 
 
+def test_an_upload_cannot_be_deleted_while_its_page_is_being_written(
+    creator_factory, previous_release,
+):
+    creator = creator_factory()
+    image = _image(creator)
+    page = _page(creator, _body(image))
+    refused = []
+
+    def delete_before_the_write(execute, sql, params, many, context):
+        if sql.startswith('UPDATE "g12f_zpage"') and not refused:
+            with previous_release.cursor() as cursor:
+                cursor.execute("SET lock_timeout = '20ms'")
+            with pytest.raises(OperationalError, match="lock timeout"):
+                _old_delete(previous_release, image)
+            refused.append(True)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(delete_before_the_write):
+        assert _backfill() == (1, 0)
+
+    assert refused == [True]
+    assert _preview(page) == image.pk
+    _old_delete(previous_release, image)
+    assert _preview(page) is None
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_saving_a_page_survives_a_delete_of_the_upload_it_chose(
+    creator_factory, previous_release, monkeypatch, existing,
+):
+    creator = creator_factory()
+    first, second = _image(creator, "first"), _image(creator, "second")
+    if existing:
+        page = _page(creator, "No pictures.")
+        page.content = _body(first, second)
+    else:
+        page = zPage(
+            creator=creator, free2zaddr=str(uuid.uuid4()), title="A page",
+            content=_body(first, second))
+    _between_read_and_write(
+        monkeypatch, lambda: _old_delete(previous_release, first))
+
+    page.save()
+
+    assert page.body_image_id == second.pk
+    assert _preview(page) == second.pk
+
+
+def test_saving_a_page_does_not_deadlock_with_a_delete_of_its_preview(
+    creator_factory, previous_release,
+):
+    creator = creator_factory()
+    image = _image(creator)
+    page = _page(creator, _body(image), preview=image)
+    observer = connection.copy()
+    failures = []
+
+    def delete_as_django_does():
+        try:
+            previous_release.set_autocommit(False)
+            with previous_release.cursor() as cursor:
+                cursor.execute(
+                    "SELECT 1 FROM uploads_genericfile WHERE id = %s "
+                    "FOR UPDATE", [image.pk])
+                cursor.execute(
+                    "UPDATE g12f_zpage SET body_image_id = NULL "
+                    "WHERE body_image_id = %s", [image.pk])
+            _old_delete(previous_release, image)
+            previous_release.commit()
+        except Exception as exc:  # reported by the assertion below
+            failures.append(exc)
+            previous_release.rollback()
+
+    deleter = threading.Thread(target=delete_as_django_does)
+    previous_release.inc_thread_sharing()
+    try:
+        with transaction.atomic():
+            edited = zPage.objects.select_for_update().get(pk=page.pk)
+            deleter.start()
+            assert _wait_until_blocked(observer)
+            edited.content += "\n\nMore words."
+            edited.save(update_fields=["content"])
+    finally:
+        deleter.join()
+        observer.close()
+
+    assert failures == []
+    assert _preview(page) is None
+
+
 # ---------------------------------------------------------------------------
 # restart and second run
 # ---------------------------------------------------------------------------
@@ -409,16 +533,25 @@ def restore_schema():
 
 
 def test_migrating_from_the_release_without_the_column(
-    creator_factory, previous_release, restore_schema,
+    creator_factory, previous_release, restore_schema, monkeypatch,
 ):
     creator = creator_factory()
     image = _image(creator)
     page = _page(creator, f"![x](/uploadz/u/%00.png)\n\n{_body(image)}")
     freshness = _freshness()
     _migrate("0125_merge_low_balance_notice_and_language_detection_subscription")
+    backfill = preview_image.backfill_body_images
+    action_at_backfill = []
+
+    def observed(*args):
+        action_at_backfill.extend(action for _name, action in _foreign_key())
+        return backfill(*args)
+
+    monkeypatch.setattr(preview_image, "backfill_body_images", observed)
 
     _migrate("0128_zpage_body_image_consistency")
 
+    assert action_at_backfill == ["n"]
     assert _preview(page) == image.pk
     assert _freshness() == freshness
     assert [action for _name, action in _foreign_key()] == ["n"]
@@ -455,7 +588,7 @@ def test_the_constraint_change_retries_while_the_table_is_in_use(
 ):
     _migrate("0125_merge_low_balance_notice_and_language_detection_subscription")
     _migrate("0127_backfill_zpage_body_image")
-    monkeypatch.setattr(MIGRATION, "LOCK_TIMEOUT", "20ms")
+    monkeypatch.setattr(MIGRATION, "LOCK_TIMEOUTS", ("20ms",) * 3)
     previous_release.set_autocommit(False)
     with previous_release.cursor() as cursor:
         cursor.execute("SELECT count(*) FROM g12f_zpage")

@@ -531,8 +531,12 @@ class zPage(models.Model):
         # every save that writes ``content`` -- including a full save -- so a
         # removed image stops being the preview, and an upload that is no
         # longer eligible is dropped the next time the page is saved.
-        if update_fields is None or "content" in update_fields:
-            from dj.apps.g12f.preview_image import derive_body_image_id
+        writes_body = update_fields is None or "content" in update_fields
+        if writes_body:
+            from dj.apps.g12f.preview_image import (
+                derive_body_image_id,
+                hold_body_image_id,
+            )
             self.body_image_id = derive_body_image_id(
                 self.content, self.creator_id,
             )
@@ -588,8 +592,19 @@ class zPage(models.Model):
                 ).values(
                     "is_published", "published_at", "created_at",
                     "title", "content", "searchable_content_updated_at",
-                    "mention_notifications_processed_at",
+                    "mention_notifications_processed_at", "body_image_id",
                 ).first()
+                # Only a changed preview is checked against the uploads table.
+                # An unchanged one needs no lock, and taking it could deadlock:
+                # deleting that upload locks it first and this row second.
+                if writes_body and (
+                    not persisted
+                    or persisted["body_image_id"] != self.body_image_id
+                ):
+                    self.body_image_id = hold_body_image_id(
+                        self.body_image_id, self.content, self.creator_id,
+                        using,
+                    )
                 if persisted:
                     # The mention pass uses a queryset UPDATE while this
                     # instance may have been read by an older editor. A
@@ -683,14 +698,20 @@ class zPage(models.Model):
             self.published_at = timezone.now()
             if update_fields is not None:
                 kwargs["update_fields"] = update_fields | {"published_at"}
-        if not first_publication:
+        holds_preview = writes_body and self.body_image_id is not None
+        if not (first_publication or holds_preview):
             return super().save(*args, **kwargs)
         using = kwargs.get("using") or router.db_for_write(
             type(self), instance=self,
         )
         with transaction.atomic(using=using):
+            if holds_preview:
+                self.body_image_id = hold_body_image_id(
+                    self.body_image_id, self.content, self.creator_id, using,
+                )
             result = super().save(*args, **kwargs)
-            _send_first_publication(self.pk, using)
+            if first_publication:
+                _send_first_publication(self.pk, using)
         return result
 
     def get_featured_image(self) -> str:

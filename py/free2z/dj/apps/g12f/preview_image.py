@@ -66,14 +66,34 @@ MARKDOWN_IMAGE_RE = re.compile(
     r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\s*\)"
 )
 
-# Inline code spans: a run of backticks closed by a run of the same length on
-# the same line. Not a full CommonMark implementation; over-stripping only
-# makes a page fall back to the default image, which is the safe direction.
-INLINE_CODE_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+BACKTICKS_RE = re.compile(r"`+")
 
 
-def _blank(match):
-    return " " * len(match.group(0))
+def _blank_inline_code(line: str) -> str:
+    """Replace inline code spans with spaces.
+
+    A span is a run of backticks closed by the next run of exactly the same
+    length, as in CommonMark, but only on one line. Each run is visited once,
+    so a body full of unclosed runs costs no more than any other.
+    """
+    runs = [match.span() for match in BACKTICKS_RE.finditer(line)]
+    closer = [None] * len(runs)
+    next_of_length = {}
+    for index in range(len(runs) - 1, -1, -1):
+        length = runs[index][1] - runs[index][0]
+        closer[index] = next_of_length.get(length)
+        next_of_length[length] = index
+    parts = []
+    index = position = 0
+    while index < len(runs):
+        if closer[index] is None:
+            index += 1
+            continue
+        start, end = runs[index][0], runs[closer[index]][1]
+        parts += [line[position:start], " " * (end - start)]
+        position = end
+        index = closer[index] + 1
+    return "".join(parts) + line[position:]
 
 
 def body_image_upload_names(content: str):
@@ -86,7 +106,10 @@ def body_image_upload_names(content: str):
     """
     normalized = (content or "").replace("\r\n", "\n").replace("\r", "\n")
     normalized = FRONTMATTER_RE.sub("", normalized, count=1)
-    visible = INLINE_CODE_RE.sub(_blank, _strip_fenced_blocks(normalized))
+    visible = "\n".join(
+        _blank_inline_code(line)
+        for line in _strip_fenced_blocks(normalized).split("\n")
+    )
 
     found = []
     for match in MARKDOWN_IMAGE_RE.finditer(visible):
@@ -143,6 +166,30 @@ def derive_body_image_id(content: str, creator_id, files=None):
         if name in by_name:
             return by_name[name]
     return None
+
+
+def hold_body_image_id(derived, content: str, creator_id, using):
+    """``derived``, kept from being deleted until the transaction ends.
+
+    An upload can be deleted after it was chosen and before the page commits,
+    and the foreign key would then refuse the whole save. ``FOR KEY SHARE`` is
+    the lock that check takes itself: it makes a delete wait and nothing else.
+    If the upload is already gone, the next eligible one takes its place.
+    """
+    from dj.apps.uploads.models import GenericFile
+    table = connections[using].ops.quote_name(GenericFile._meta.db_table)
+    while derived is not None:
+        with connections[using].cursor() as cursor:
+            cursor.execute(
+                f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE",
+                [derived],
+            )
+            if cursor.fetchone():
+                break
+        derived = derive_body_image_id(
+            content, creator_id, GenericFile.objects.using(using),
+        )
+    return derived
 
 
 # How long one backfill write waits for a row an editor or a delete holds. It
