@@ -78,8 +78,9 @@ def test_swagger_ui_loads_only_files_of_this_site(api_client):
     script = api_client.get(start)
     assert script.status_code == 200
     assert script["Content-Type"].startswith("application/javascript")
-    # It holds the reader's CSRF token, so other origins may not load it.
+    # It holds the reader's CSRF token: for this origin only, and never stored.
     assert script["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert script["Cache-Control"] == "private, no-store"
     assert 'url: "/api/schema/' in script.content.decode()
 
 

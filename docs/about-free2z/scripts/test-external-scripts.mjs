@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { countInlineScripts, externalizeBuild, moveInlineScripts } from "./external-scripts.mjs";
+import { externalizeBuild, hasInlineScript, moveInlineScripts } from "./external-scripts.mjs";
 
 test("inline code moves to a file and keeps its place, order and attributes", () => {
   const saved = [];
@@ -24,7 +24,23 @@ test("inline code moves to a file and keeps its place, order and attributes", ()
 test("structured data stays in the page", () => {
   const html = '<script data-rh="true" type="application/ld+json">{"a":1}</script>';
   assert.equal(moveInlineScripts(html, assert.fail), html);
-  assert.equal(countInlineScripts(html), 0);
+  assert.equal(hasInlineScript(html), false);
+});
+
+test("attributes are read as a browser reads them", () => {
+  const saved = [];
+  const save = (code) => `/docs/${saved.push(code)}.js`;
+  for (const [html, moved] of [
+    ['<script data-a="1 > 0">a()</script>', '<script data-a="1 > 0" src="/docs/1.js"></script>'],
+    ["<script data-a='x src=y'>b()</script>", "<script data-a='x src=y' src=\"/docs/2.js\"></script>"],
+    ['<script type="text/ecmascript">c()</script>', '<script type="text/ecmascript" src="/docs/3.js"></script>'],
+    ["<SCRIPT async>d()</SCRIPT >", '<script async src="/docs/4.js"></script>'],
+    ["<script src=/docs/main.js></script>", "<script src=/docs/main.js></script>"],
+  ]) {
+    assert.equal(moveInlineScripts(html, save), moved);
+    assert.equal(hasInlineScript(moved), false);
+  }
+  assert.deepEqual(saved, ["a()", "b()", "c()", "d()"]);
 });
 
 test("a build ends with no inline code and one file per distinct script", () => {
@@ -41,7 +57,7 @@ test("a build ends with no inline code and one file per distinct script", () => 
     assert.equal(readFileSync(join(root, files[0]), "utf8"), "theme()");
     for (const page of ["index.html", "legal/index.html"]) {
       const html = readFileSync(join(root, page), "utf8");
-      assert.equal(countInlineScripts(html), 0);
+      assert.equal(hasInlineScript(html), false);
       assert.ok(html.includes(`<script src="/docs/${files[0]}"></script>`));
     }
   } finally {

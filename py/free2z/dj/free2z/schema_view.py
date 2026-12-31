@@ -69,11 +69,12 @@ class SwaggerView(SpectacularSwaggerSplitView):
 
     The page's policy admits scripts from this site and no inline script. The
     start-up script carries the reader's CSRF token, so only pages of this
-    origin may load it.
+    origin may load it, and no cache keeps it.
     """
 
     @extend_schema(exclude=True)
     def get(self, request, *args, **kwargs):
         response = super().get(request, *args, **kwargs)
         response['Cross-Origin-Resource-Policy'] = 'same-origin'
+        response['Cache-Control'] = 'private, no-store'
         return response

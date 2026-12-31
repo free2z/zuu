@@ -13,15 +13,25 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+// Quoted attribute values may hold any character, `>` included.
+const SCRIPT =
+  /<script\b((?:"[^"]*"|'[^']*'|[^"'>])*)>([\s\S]*?)<\/script\s*>/gi;
+const ATTRIBUTE =
+  /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+// The policy leaves data alone. Every other script without a file is code.
+const DATA_TYPES = new Set(["application/ld+json", "application/json"]);
 const DIRECTORY = "assets/js";
 
-// A script of any other type (JSON-LD) is data, which the policy leaves alone.
 function isInlineCode(attributes) {
-  const type = attributes.match(/\stype\s*=\s*["']?([^"'\s>]*)/i)?.[1] ?? "";
+  const values = new Map(
+    [...attributes.matchAll(ATTRIBUTE)].map(([, name, ...value]) => [
+      name.toLowerCase(),
+      value.find((part) => part !== undefined) ?? "",
+    ]),
+  );
   return (
-    !/\ssrc\s*=/i.test(attributes) &&
-    /^(|module|(text|application)\/javascript)$/i.test(type)
+    !values.has("src") &&
+    !DATA_TYPES.has((values.get("type") ?? "").trim().toLowerCase())
   );
 }
 
@@ -34,11 +44,12 @@ export function moveInlineScripts(html, save) {
   );
 }
 
-/** Counts opening tags, so a script the pattern above misses is still found. */
-export function countInlineScripts(html) {
-  return [...html.matchAll(/<script\b([^>]*)>/gi)].filter(([, attributes]) =>
-    isInlineCode(attributes),
-  ).length;
+/** Drops every script that may stay. Any other, well formed or not, is found. */
+export function hasInlineScript(html) {
+  const rest = html.replace(SCRIPT, (tag, attributes) =>
+    isInlineCode(attributes) ? tag : "",
+  );
+  return /<script\b/i.test(rest);
 }
 
 export function externalizeBuild(root, baseUrl) {
@@ -57,7 +68,7 @@ export function externalizeBuild(root, baseUrl) {
   for (const page of pages) {
     const html = readFileSync(page, "utf8");
     const moved = moveInlineScripts(html, save);
-    if (countInlineScripts(moved)) throw new Error(`inline script left in ${page}`);
+    if (hasInlineScript(moved)) throw new Error(`inline script left in ${page}`);
     if (moved !== html) writeFileSync(page, moved);
   }
 
