@@ -13,7 +13,7 @@ from django.conf import settings
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.http import Http404, HttpResponse, HttpRequest
-from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Exists, F, Max, Prefetch, Q, Subquery, Sum
 from django.contrib.contenttypes.models import ContentType
 
@@ -1114,7 +1114,7 @@ def webhook(request: HttpRequest):
             return HttpResponse('OK')
         if event_data.event == 'meeting.participantLeft':
             _observe_bound_host_departure(cm, event_data)
-    if event_data.event in ('meeting.participantJoined', 'meeting.participantLeft') and event_data.participant:
+    if event_data.event == 'meeting.participantLeft':
         token = event_data.participant.customParticipantId
         if isinstance(token, str) and token.startswith('pc_'):
             from .models import PpvCreditAdmission, ProviderParticipantBinding
@@ -1143,12 +1143,6 @@ def webhook(request: HttpRequest):
                         meeting_id=credit.meeting_id, participant_id=str(identity.participant_id))
                 except (requests.RequestException, ParticipantIdentityUnproven):
                     return _provider_retry_response()
-                if event_data.event == 'meeting.participantJoined':
-                    from .ppv_access import confirm_join
-                    joined = event_data.participant.joinedAt
-                    if joined is not None and timezone.is_aware(joined):
-                        confirm_join(credit, identity, joined)
-                    return HttpResponse('OK')
                 _process_credit_ppv_event(event_data=event_data, admission=credit, binding=binding,
                     provider_event_id=provider_event_id, payload=request.body)
                 return HttpResponse('OK')
@@ -1167,10 +1161,10 @@ def webhook(request: HttpRequest):
                         source__provider_session_id=str(event_data.meeting.sessionId)).exists():
                     admission_token=candidate
     if admission_token is not None:
-        # A historical cash admission has no credit hold. Preserve its original
-        # payee and verified interval for reconciliation without a new debit.
-        original = ServiceAdmission.objects.get(pk=admission_token)
-        _review_historical_ppv(event_data, original, provider_event_id, request.body)
+        # The room is reusable current state. A delayed callback follows its
+        # immutable original admission even after room/host/profile changes.
+        _process_compensated_ppv_event(event_data=event_data,
+            provider_event_id=provider_event_id,payload=request.body)
         return HttpResponse('OK')
     if cm is None:
         return _acknowledge_unresolved_meeting(
@@ -1221,31 +1215,26 @@ def _process_credit_ppv_event(*, event_data, admission, binding, provider_event_
     attempt_observation(observation.pk, raise_failure=True)
 
 
-def _record_charge_review(event_data, provider_event_id, host_id, reason, *,
-        binding_id=None, requested=None, collected=0, historical_id=None):
-    from .models import LivestreamChargeReview
-
-    LivestreamChargeReview.objects.create(
-        webhook_id=provider_event_id, host_id=host_id, binding_id=binding_id,
-        reason=reason, meeting_id=event_data.meeting.id,
-        provider_session_id=event_data.meeting.sessionId,
-        joined_at=event_data.participant.joinedAt, left_at=event_data.participant.leftAt,
-        historical_admission_id=historical_id,
-        requested_m2z=int(requested*1000) if requested is not None else None,
-        collected_m2z=int(collected*1000),
-    )
-
-
 @transaction.atomic
-def _review_historical_ppv(event_data, admission, provider_event_id, payload):
-    participant = event_data.participant
-    key = normalized_event_key('participant-left', event_data.meeting.id, event_data.meeting.sessionId,
-        participant.peerId, participant.customParticipantId, participant.joinedAt.isoformat(),
-        participant.leftAt.isoformat())
-    if claim_webhook_delivery(provider_event_id=provider_event_id, event_type=event_data.event,
-            endpoint='general', payload=payload, business_event_key=key):
-        _record_charge_review(event_data, provider_event_id, admission.creator_id,
-            'unreserved_cash', historical_id=admission.pk)
+def _process_compensated_ppv_event(*, event_data, provider_event_id, payload):
+    from dj.apps.economy.products import settle_livestream_delivery
+    token=event_data.participant.customParticipantId
+    try:
+        admission_id=uuid.UUID(hex=token[3:])
+    except (ValueError,TypeError) as exc:
+        raise EconomicRefusal('original_livestream_admission_unproven') from exc
+    key=normalized_event_key('participant-left',event_data.meeting.id,event_data.meeting.sessionId,
+        event_data.participant.peerId,token,event_data.participant.joinedAt.isoformat(),
+        event_data.participant.leftAt.isoformat())
+    pin_supported_policy()
+    if not claim_webhook_delivery(provider_event_id=provider_event_id,event_type=event_data.event,
+            endpoint='general',payload=payload,business_event_key=key):
+        return
+    settle_livestream_delivery(admission_id=admission_id,event_key=key,evidence={
+        'provider_event_id':str(provider_event_id),'payload_sha256':hashlib.sha256(payload).hexdigest(),
+        'meeting_id':str(event_data.meeting.id),'provider_session_id':str(event_data.meeting.sessionId),
+        'participant_id':token,'joined_at':event_data.participant.joinedAt.isoformat(),
+        'left_at':event_data.participant.leftAt.isoformat()})
 
 
 def _general_event_has_effect(event_data) -> bool:
@@ -1494,13 +1483,13 @@ def _process_webhook_event(*, event_data, cm, provider_event_id, payload, identi
             # the dispatcher's short transaction released its lock.
             return
     if event_data.event == 'meeting.participantLeft' and cm.meeting_type in (BROADCAST, PAY_PER_VIEW):
-        pin_supported_policy()
+        version=pin_supported_policy()
         if host_departure:
             _record_host_departure(cm, event_data, identity)
             return
-        if identity is None or not identity.bound or identity.binding_id is None:
-            raise ParticipantIdentityUnproven('financial_binding_required')
-        if identity.actor_id == cm.creator_id:
+        if (version == 1 and cm.meeting_type == PAY_PER_VIEW
+                and identity is not None and identity.bound
+                and identity.actor_id == cm.creator_id):
             return
     is_uploaded_recording = (
         event_data.event == 'recording.statusUpdate'
@@ -1594,23 +1583,112 @@ def _process_webhook_event(*, event_data, cm, provider_event_id, payload, identi
             pass
         elif meeting_type == BROADCAST:
             logger.info("broadcast")
-            # Record free intervals too. Each charge and any shortfall share
-            # the same unique webhook claim and commit together.
-            platform_fee = calculate_platform_fee(duration_minutes)
-            charged = ledger.debit_up_to(cm.creator, platform_fee, action="platform_fee")
-            Event.objects.create(
-                type="PLATFORM_FEE", receiving_user=cm.creator, amount=charged,
-                content_object=cm, provider_session_id=event_data.meeting.sessionId,
-            )
-            if charged < platform_fee:
-                _record_charge_review(event_data, provider_event_id, cm.creator_id,
-                    'host_fee_write_off', binding_id=identity.binding_id,
-                    requested=platform_fee, collected=charged)
+            # Only charge the creator if the participant is not the creator
+            # so people can play around a bit for free
+            if identity is None or identity.actor_id != cm.creator_id:
+                # Calculate the platform fee and update the creator's tuzis
+                platform_fee = calculate_platform_fee(duration_minutes)
+                logger.info(f"broadcast {platform_fee} from {cm.creator.username}")
+                # Atomic, clamped debit: the stream already
+                # happened, so collect what is there; never drive the balance
+                # negative, and record what was actually collected.
+                #
+                # Deliberately UNCONDITIONAL, including when platform_fee is 0
+                # (issue: a session of a minute or less is free). The row is
+                # the only per-session record we keep, and the abuse signature
+                # is thousands of sessions against a handful of concurrent
+                # participants — a ratio you can only see if the free sessions
+                # are still written down. Do not skip the Event to save a row.
+                with transaction.atomic():
+                    charged = ledger.debit_up_to(
+                        cm.creator, platform_fee, action="platform_fee")
+                    Event.objects.create(
+                        type="PLATFORM_FEE",
+                        receiving_user=cm.creator,
+                        amount=charged,
+                        content_object=cm,
+                        provider_session_id=(
+                            getattr(event_data.meeting, 'sessionId', None)
+                            or cm.provider_session_id
+                        ),
+                    )
         elif meeting_type == PAY_PER_VIEW:
-            # The held and historical-cash dispatchers run before this path.
-            # A legacy viewer has no captured price or reserved funds.
-            _record_charge_review(event_data, provider_event_id, cm.creator_id,
-                'unreserved_viewer', binding_id=identity.binding_id)
+            if pin_supported_policy() == 1:
+                # Old active sessions must drain or have an exact reviewed
+                # legacy receipt disposition before activation. The exclusive
+                # delivery adapter will consume captured ea_<admission> IDs.
+                raise EconomicRefusal('livestream_delivery_integration_unavailable')
+            # Only charge if it's not the creator
+            if identity is None:
+                raise EconomicRefusal('livestream_participant_identity_unproven')
+            if identity.actor_id != cm.creator_id:
+                logger.info("ppv")
+                participant = Creator.objects.get(pk=identity.actor_id)
+                price_per_minute = cm.price_per_minute
+                platform_fee = calculate_platform_fee(duration_minutes)
+                creator_fee = math.ceil(price_per_minute * duration_minutes)
+
+                # One transaction for the whole PPV settlement:
+                # platform fee, then the creator's cut. Previously these were
+                # four independent read-modify-write saves, so a failure
+                # part-way through left the participant charged and the
+                # creator unpaid.
+                #
+                # Also fixed here: the participant used to be debited the FULL
+                # `creator_fee` while the creator was only credited
+                # `min(creator_fee, balance)`. When the participant couldn't
+                # afford it, the difference was destroyed and the balance went
+                # negative. Now exactly what the creator receives is what the
+                # participant pays.
+                with transaction.atomic():
+                    # Acquire BOTH balance rows in primary-key order before
+                    # touching either. This block debits the participant, then
+                    # credits the creator — participant first regardless of
+                    # their ids — while ledger.transfer() (donations,
+                    # subscriptions) acquires in pk order. When
+                    # participant.pk > creator.pk those are opposite orders, so
+                    # a fan leaving a PPV stream while donating to that same
+                    # creator could deadlock and one of the two would die.
+                    ledger.lock_in_order(participant, cm.creator)
+                    charged_fee = ledger.debit_up_to(
+                        participant, platform_fee, action="platform_fee")
+                    Event.objects.create(
+                        type="PLATFORM_FEE",
+                        receiving_user=participant,
+                        amount=charged_fee,
+                    )
+                    logger.info("Platform fee of %s tuzis collected for participant departure", charged_fee)
+                    # Give whatever is available to the creator, up to the
+                    # total price.
+                    total_creator_fee = ledger.debit_up_to(
+                        participant, creator_fee, action="ppv")
+                    # The creator's cut: `sys:platform_revenue -> user`,
+                    # named and keyed by this delivery's provider event id
+                    # (claim_webhook_delivery already refuses a redelivery
+                    # before any money moves, so the key is a second wall,
+                    # not the first).
+                    ledger.credit(
+                        cm.creator, total_creator_fee,
+                        source="sys:platform_revenue",
+                        ref_kind="ppv",
+                        ref_id=str(provider_event_id),
+                        idem=f"ppv:{provider_event_id}",
+                    )
+                    Event.objects.create(
+                        type="PAY_PER_VIEW_REVENUE",
+                        receiving_user=cm.creator,
+                        contributor=participant,
+                        amount=total_creator_fee,
+                        payee=cm.creator,
+                    )
+                    Event.objects.create(
+                        type="PAY_PER_VIEW_SPEND",
+                        receiving_user=participant,
+                        contributor=participant,
+                        amount=total_creator_fee,
+                        payee=cm.creator,
+                    )
+                logger.info("%s tuzis transferred for participant departure", total_creator_fee)
 
     elif event_data.event == "recording.statusUpdate":
         recording = event_data.recording
@@ -2624,8 +2702,6 @@ class DyteMeeting(APIView):
     # GET is browser-polled, so it uses the generous 'anon-poll' scope. An
     # anonymous broadcast POST creates a paid-provider participant and uses a
     # separate, tighter scope. Authenticated calls keep the global user cap.
-    # Commit the admission and release actor locks before the provider call.
-    non_atomic_methods = frozenset({'POST'})
     permission_classes = [IsAuthenticatedOrPublicBroadcast]
     throttle_classes = DYTE_MEETING_THROTTLES
     schema = PublicBroadcastAutoSchema()
@@ -2820,6 +2896,11 @@ class DyteMeeting(APIView):
             request.user.is_authenticated and cm.creator_id == request.user.pk
         )
 
+        if meeting_type == PAY_PER_VIEW and not is_own_stream:
+            expected_actor = body.validated_data.get('expected_actor_id')
+            if expected_actor is not None and expected_actor != request.user.pk:
+                return Response({'code': 'actor_changed', 'error': 'The signed-in viewer changed. Review the original paid join.'}, status=409)
+
         # User must be subscribed for subscribers-only
         if meeting_type == SUBSCRIBERS_ONLY and not is_own_stream:
             subs = Subscription.objects.filter(
@@ -2848,14 +2929,14 @@ class DyteMeeting(APIView):
             # User must have enough tuzis
             price_per_minute = cm.price_per_minute
             # Minimum required balance: 30 minutes at the creator rate plus
-            # 15 2Z for platform fees. The ledger checks spendable funds below.
+            # 15 2Z for platform fees. This eligibility check creates no hold.
             total_price = ppv_join_threshold(price_per_minute)
             if total_price is None:
                 return Response(
                     status=status.HTTP_400_BAD_REQUEST,
                     data="This PPV stream has an invalid price",
                 )
-            if request.user.tuzis < total_price and not body.validated_data.get('admission_idempotency_key'):
+            if request.user.tuzis < total_price:
                 return Response(
                     status=status.HTTP_402_PAYMENT_REQUIRED,
                     data=ledger.insufficient_funds_payload(
@@ -2865,69 +2946,66 @@ class DyteMeeting(APIView):
                     ),
                 )
 
-            from .ppv_credits import (
-                bind_credit_participant, prepare_credit_admission, release_failed_admission,
-            )
-            if body.validated_data.get('expected_actor_id') != request.user.pk:
-                return Response({'code': 'actor_changed',
-                    'error': 'Confirm your account before joining a paid stream.'}, status=409)
-            admission_key = body.validated_data.get('admission_idempotency_key')
-            if admission_key is None:
-                return Response({
-                    'code': 'admission_idempotency_key_required',
-                    'error': 'Update the app to retry this paid join safely.',
-                }, status=400)
-            approved_price = body.validated_data.get('price_per_minute')
-            if approved_price is None:
-                return Response({'code': 'livestream_price_confirmation_required',
-                    'error': 'Update the app and confirm the price and renewal terms before joining.'}, status=409)
-            if approved_price != price_per_minute:
-                return Response({'code': 'livestream_price_changed',
-                    'error': 'Review the current stream price before joining.'}, status=409)
-            try:
-                credit_admission = prepare_credit_admission(host_id=cm.creator_id,
-                    viewer_id=request.user.pk, meeting_id=cm.meeting_id,
-                    price_per_minute=cm.price_per_minute,
-                    idempotency_key=str(admission_key),
-                    viewer_account_epoch=request.user.kt_account_epoch)
-            except ledger.InsufficientFunds as exc:
-                return Response(ledger.insufficient_funds_payload(exc), status=402)
-            except EconomicRefusal as exc:
-                return Response({'code': str(exc),
-                    'error': 'Paid livestream access is temporarily unavailable.'}, status=409)
-            except (ParticipantIdentityUnproven, DatabaseError):
-                return _provider_retry_response()
-            participant_custom_id = f'pc_{credit_admission.pk.hex}'
-
-        # No caller receives a token until the binding has committed. A failed
-        # or ambiguous provider result never authorizes another mint on this key.
-        delivered = False
+        if meeting_type == PAY_PER_VIEW and not is_own_stream:
+            with transaction.atomic():
+                version = pin_supported_policy()
+                expected_actor = body.validated_data.get('expected_actor_id')
+                if (expected_actor is not None and expected_actor != request.user.pk) or (version == 1 and expected_actor != request.user.pk):
+                    return Response({'code': 'actor_changed', 'error': 'The signed-in viewer changed. Review the original paid join.'}, status=409)
+                admission_key = body.validated_data.get('admission_idempotency_key')
+                if version == 1 and admission_key is None:
+                    # Pre-v1 cached clients cannot safely identify a retry
+                    # after an ambiguous provider response. Refuse before
+                    # reserving or delivering anything; compatibility must
+                    # come from updating the client, never inventing a key
+                    # per HTTP attempt and risking a duplicate admission.
+                    return Response({
+                        'code': 'admission_idempotency_key_required',
+                        'error': 'Update the app to retry this paid join safely.',
+                    }, status=400)
+                if version == 1:
+                    actors = {actor.pk: actor for actor in Creator.objects.select_for_update().filter(
+                        pk__in=sorted({cm.creator_id, request.user.pk})).order_by('pk')}
+                    viewer = actors.get(request.user.pk)
+                    if viewer is None or not viewer.is_active or viewer.kt_account_epoch != request.user.kt_account_epoch:
+                        return Response({'code': 'actor_authentication_changed', 'error': 'Viewer authorization changed. Authenticate again.'}, status=409)
+                    from .ppv_credits import prepare_credit_admission
+                    try:
+                        credit_admission = prepare_credit_admission(host_id=cm.creator_id,
+                            viewer_id=request.user.pk, meeting_id=cm.meeting_id,
+                            price_per_minute=cm.price_per_minute,
+                            idempotency_key=str(admission_key),
+                            viewer_account_epoch=request.user.kt_account_epoch)
+                    except EconomicRefusal as exc:
+                        return Response({'code': str(exc), 'error': 'Paid livestream access is temporarily unavailable.'}, status=409)
+                    except ParticipantIdentityUnproven:
+                        return _provider_retry_response()
+        logger.info(f"Adding Participant! {request.user.username}")
+        # role=viewer, always: this branch must never hand out the host
+        # preset, whoever the caller is.
         try:
-            resp = dc.add_participant(request.user, cm.meeting_id, role=VIEWER_ROLE,
-                custom_participant_id=participant_custom_id, cm=cm)
-            auth_token = _viewer_token(resp)
-            if not auth_token:
-                return _provider_retry_response()
-            participant_id = resp.json()['data'].get('id')
             if credit_admission is not None:
-                bind_credit_participant(credit_admission, participant_id)
+                resp = dc.add_participant(request.user, cm.meeting_id, role=VIEWER_ROLE,
+                    custom_participant_id=f'pc_{credit_admission.pk.hex}', cm=cm)
             else:
-                bind_participant(meeting_id=cm.meeting_id,
-                    participant_id=participant_id, creator_id=cm.creator_id,
-                    actor_id=request.user.pk if request.user.is_authenticated else None,
-                    role=VIEWER_ROLE, custom_id=participant_custom_id)
-            delivered = True
-        except (requests.RequestException, ParticipantIdentityUnproven,
-                EconomicRefusal, DatabaseError, CreatorMeeting.DoesNotExist) as exc:
-            logger.warning("Viewer admission failed (%s)", type(exc).__name__)
+                resp = dc.add_participant(
+                    request.user, cm.meeting_id, role=VIEWER_ROLE,
+                    custom_participant_id=participant_custom_id, cm=cm,
+                )
+            auth_token = _viewer_token(resp)
+        except requests.RequestException as exc:
+            logger.warning("public viewer join provider request failed (%s)", type(exc).__name__)
             return _provider_retry_response()
-        finally:
-            if credit_admission is not None and not delivered:
-                try:
-                    release_failed_admission(credit_admission)
-                except (EconomicRefusal, DatabaseError):
-                    # The ledger expiry worker is the durable fallback.
-                    logger.error("PPV reservation release pending admission=%s", credit_admission.pk)
+        if auth_token is None:
+            return _provider_retry_response()
+        try:
+            bind_participant(meeting_id=cm.meeting_id,
+                participant_id=resp.json()['data'].get('id'), creator_id=cm.creator_id,
+                actor_id=request.user.pk if request.user.is_authenticated else None,
+                role=VIEWER_ROLE, custom_id=(f'pc_{credit_admission.pk.hex}'
+                    if credit_admission is not None else participant_custom_id))
+        except (requests.RequestException, ParticipantIdentityUnproven):
+            return _provider_retry_response()
         # Neither resp.text nor resp.json() may be logged: the success
         # body carries data.token, a bearer credential for joining this
         # meeting, and root logging is INFO in prod. DyteClient.

@@ -640,7 +640,6 @@ function JoinPanel({
             ...(stream.kind === "ppv"
               ? {
                   expectedActorId: user?.id,
-                  approvedPrice: String(stream.price_per_minute),
                   admissionIdempotencyKey: (ppvAdmissionKey.current ??=
                     crypto.randomUUID()),
                 }
@@ -1056,7 +1055,7 @@ function JoinPanel({
             )}
 
             <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-              <DialogContent className="max-h-[90dvh] max-w-sm overflow-y-auto">
+              <DialogContent className="max-w-sm">
                 <DialogHeader>
                   <DialogTitle>Confirm your seat</DialogTitle>
                   <DialogDescription>

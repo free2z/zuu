@@ -448,6 +448,7 @@ def test_completed_session_delivery_order_cannot_reopen_paid_admission(
 
 @pytest.mark.parametrize('kind', ['meeting.participantJoined', 'meeting.participantLeft'])
 def test_nonhost_new_session_observation_closes_old_paid_presence(api_client, actors, provider, keypair, kind):
+    from dj.apps.economy.services import EconomicRefusal
     host, viewer = actors
     _, initial, host_participant, session = live_host(api_client, host, provider, keypair)
     meeting = dict(initial, sessionId=str(uuid.uuid4()),
@@ -456,7 +457,8 @@ def test_nonhost_new_session_observation_closes_old_paid_presence(api_client, ac
     if kind.endswith('Left'):
         # The unknown viewer's financial refusal cannot roll back the signed
         # room observation and resurrect readiness from the previous session.
-        assert event(api_client, keypair, meeting, kind, departure(participant)).status_code == 503
+        with pytest.raises(EconomicRefusal, match='livestream_delivery_integration_unavailable'):
+            event(api_client, keypair, meeting, kind, departure(participant))
     else:
         assert event(api_client, keypair, meeting, kind, participant).status_code == 200
     assert _seat(api_client, host, session, 'heartbeat').status_code == 200

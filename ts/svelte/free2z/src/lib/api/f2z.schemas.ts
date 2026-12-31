@@ -3769,16 +3769,16 @@ export const RoleEnum = {
  * Body of a start/join POST to a public meeting.
  */
 export interface MeetingJoinRequestSchema {
-  /** The original viewer account ID is required for every paid PPV join. */
+  /** Original viewer account ID; required for a first-party paid PPV join under the active economic policy. */
   expected_actor_id?: number;
   /** @maxLength 255 */
   title?: string;
   /**
-     * PPV rate per minute. Hosts set it when starting a session. Paid viewers must send the approved rate after confirming the reservation and renewal terms.
+     * Host only, PPV only. Ignored when resuming or taking over a live session: a live stream's price never changes mid-session.
      * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
      */
   price_per_minute?: string;
-  /** A stable UUID is required for each paid PPV join. Reuse it when retrying an ambiguous provider response; generate a new one for a new join. */
+  /** Stable UUID for one paid PPV join attempt. Reuse it when retrying an ambiguous provider response; generate a new one for a new join. */
   admission_idempotency_key?: string;
   /**
      * `host` starts (or resumes) the caller's own broadcast from this tab. `viewer` joins as an audience member, which is what the creator's own public stream page sends so it can never publish or claim the broadcaster seat. Omitted: legacy inference -- the creator is a host, anyone else a viewer. Only meaningful for the creator; everyone else is always a viewer.

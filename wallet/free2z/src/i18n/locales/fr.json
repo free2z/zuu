@@ -175,9 +175,9 @@
     "ppv": {
       "rate": "Tarif",
       "rateUnit": "2Z / minute",
-      "join": "Rejoindre (réserver {reserve})",
-      "confirm": "La connexion réserve {minimum} pour 30 minutes. Cinq minutes avant chaque échéance, nous essayons de réserver automatiquement 30 minutes de plus. Si le renouvellement échoue, la séance se termine à la fin de la période réservée. La durée maximale est de 23 h 30 par séance. Chaque minute entamée est facturée, avec un total arrondi au 2Z supérieur, plus 1 2Z par paire de minutes. Le solde inutilisé est libéré au traitement de votre départ ou à l’expiration de la réserve.",
-      "minimumBalance": "Réserve initiale",
+      "join": "Rejoindre (solde minimum {reserve})",
+      "confirm": "La connexion vérifie un solde minimum de {minimum} ; ce montant n'est pas débité. L'utilisation mesurée est réglée après confirmation de votre départ par le fournisseur, ce qui peut prendre du temps.",
+      "minimumBalance": "Solde minimum requis",
       "confirmButton": "Rejoindre la diffusion"
     },
     "failure": {

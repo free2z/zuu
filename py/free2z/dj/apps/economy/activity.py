@@ -25,7 +25,6 @@ by one with ``issuance.status = 'unavailable'``.
 import base64
 import hashlib
 import json
-import uuid
 from datetime import datetime
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -224,24 +223,6 @@ def _visible_counterparties(account_ids):
         owner__deleted_at__isnull=True).values_list('pk', 'owner__username'))
 
 
-def _ppv_debits(actor_id, rows):
-    """Fixed reservations share one ledger code. Match only this viewer's PPV receipts."""
-    from dj.apps.dyte.models import PpvCreditDelivery
-
-    holds = []
-    for row in rows:
-        if row['code'] == 'ai_settle' and row['ref_kind'] == 'hold':
-            try:
-                holds.append(uuid.UUID(str(row['ref_id'])))
-            except ValueError:
-                continue
-    if not holds:
-        return set()
-    return {(str(hold), transfer) for hold, transfer in PpvCreditDelivery.objects.filter(
-        admission__viewer_id=actor_id, admission__hold_id__in=holds,
-    ).values_list('admission__hold_id', 'evidence__hold_transfer_id')}
-
-
 def page(*, actor_id, cursor=None, page_size=PAGE_SIZE):
     """One page of the actor's posted activity. Read-only; bounded per statement."""
     page_size = min(max(int(page_size), 1), MAX_PAGE_SIZE)
@@ -279,15 +260,12 @@ def page(*, actor_id, cursor=None, page_size=PAGE_SIZE):
     counterparty_kinds = dict(Account.objects.filter(pk__in=others).values_list('pk', 'kind')) if others else {}
     visible = _visible_counterparties({pk for pk, kind in counterparty_kinds.items() if kind == 'user'})
 
-    ppv_debits = _ppv_debits(actor_id, rows)
     results = []
     for row in rows:
         item = _entry(actor_id, row, own=own, proven=proven, received=received,
                       rail_by_account=rail_by_account, counterparty_kinds=counterparty_kinds,
                       visible=visible)
         if item is not None:
-            if (row['ref_id'], row['id']) in ppv_debits:
-                item['action'] = 'livestream'
             results.append(item)
     next_cursor = encode_cursor(actor_id, *_key(rows[-1])) if has_more and rows else None
     return {'results': results, 'next_cursor': next_cursor, 'page_size': page_size,
