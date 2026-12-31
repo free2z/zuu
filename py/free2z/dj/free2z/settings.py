@@ -525,7 +525,8 @@ ZUULI_RELEASE_POLICY = {
     "cache_max_age_seconds": 300,
 }
 
-# Override in production
+# Override in production. dj/free2z/asgi.py also admits WebSocket handshakes
+# from exactly these origins.
 CSRF_TRUSTED_ORIGINS = [
     'http://localhost:3000',
     'https://localhost:3000',
@@ -535,6 +536,9 @@ CSRF_TRUSTED_ORIGINS = [
     'https://127.0.0.1:3000',
     'https://127.0.0.1:8000',
     'http://127.0.0.1:8000',
+    # `npm run dev` in ts/svelte/free2z, which proxies /api and /ws.
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
 ]
 
 # Server-generated checkout URLs need a public base even for clients that do
@@ -1352,6 +1356,10 @@ REST_FRAMEWORK = {
         # human-paced and the machine-paced traffic must not share a bucket.
         'anon-oidc-authorize': '120/minute',
         'anon-oidc-token': '600/minute',
+        # /api/oauth/internal/epoch/<sub>/ without the AI gateway's bearer.
+        # The gateway itself is never counted, so nothing legitimate is paced
+        # here; the number only leaves room for an operator's curl.
+        'internal-epoch': '30/minute',
         'mcp-registration': '10/hour',
         # Signed Checkout return URLs are replayable for their bounded lifetime
         # and success performs one Stripe lookup with five-second network-
@@ -1409,9 +1417,17 @@ REST_FRAMEWORK = {
         # before Redis; see OAuthCompletionAnonRateThrottle).
         'anon-oauth-complete': '600/minute',
 
-        # Credential-stuffing brake on the OTP login/enable views. One second
-        # is the window, so this one really is a per-request pacer.
+        # Credential-stuffing brake on the native password login and the TOTP
+        # settings views. One second is the window, so this one really is a
+        # per-request pacer.
         'brute': '1/second',
+
+        # Changing a password, per logged-in account, across both routes that
+        # do it. A person submits that form a few times, with a pause to read
+        # each answer; 10/minute clears that and bounds the hashing one
+        # account can ask for. Wrong current passwords have their own, longer
+        # count in dj.apps.otp.password_admission.
+        'password-change': '10/minute',
 
         # Key-transparency handle assertions (dj.apps.ktauth). Per logged-in
         # account, never per IP -- the view is IsAuthenticated and
@@ -2340,6 +2356,16 @@ GS_FILE_OVERWRITE = False
 # 2621440
 # FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024 * 2.5  # 2MB
 
+# The most pixels an uploaded JPEG, PNG, GIF or WebP may have, read from its
+# header before anything decodes it. Decoding costs 4 bytes per pixel whatever
+# the size of the file, and twice that while a photo is rotated: at 65 MP,
+# about 500 MiB for an ordinary photo and up to 1 GiB for some encodings. That
+# admits every ordinary still: 50 MP phones (8192x6144), 61 MP full-frame
+# cameras, 63 MP panoramas, 64 MP phones (9248x6936). Pillow's own warning
+# threshold, about 89 MP, stays an upper bound whatever this is.
+UPLOAD_MAX_IMAGE_PIXELS = int(
+    os.environ.get("UPLOAD_MAX_IMAGE_PIXELS", "65000000"))
+
 NAMESPACE = os.environ.get("NAMESPACE", "test")
 PROJECT_ID = os.environ.get("PROJECT_ID", "local-free2z")
 
@@ -2383,6 +2409,15 @@ PUBSUB = {
 # `pubsub`, the path that already works.
 COMMENT_TAGGING_TRANSPORT = _lenient_choice_env(
     "COMMENT_TAGGING_TRANSPORT", {"pubsub", "task"}, "pubsub",
+)
+
+# COMMENT_REWARD_DAILY_LIMIT_2Z -- the most 2Z one account can receive from
+# `sys:promo` for AI-scored comments in any rolling 24 hours. A single reward
+# is also never more than that comment cost its author. Read by the
+# `aiscore_comments` worker. Whole 2Z only; 0 turns the rewards off (comments
+# are still scored).
+COMMENT_REWARD_DAILY_LIMIT_2Z = _int_env(
+    "COMMENT_REWARD_DAILY_LIMIT_2Z", 10, minimum=0,
 )
 
 # Where django_redis logs the exceptions it SWALLOWS.

@@ -167,7 +167,7 @@ test("?reason=email-changed explains the sign-out inside the login modal", async
   );
   const notice = page.getByTestId("auth-modal-notice");
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("Your email address was changed");
+  await expect(notice).toContainText("You asked to change your email address");
   await expect(notice).toContainText("signed out on every device");
 
   // Unknown reasons render nothing rather than whatever the URL says.
@@ -353,7 +353,7 @@ test("email status failure blocks ownership changes until a successful retry", a
     `/login?next=${encodeURIComponent(SETTINGS_PATH)}&reason=email-changed`,
   );
   await expect(page.getByTestId("auth-modal-notice")).toContainText(
-    "Your email address was changed",
+    "You asked to change your email address",
   );
   expect(updates).toBe(1);
 });

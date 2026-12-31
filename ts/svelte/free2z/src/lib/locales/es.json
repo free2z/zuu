@@ -390,12 +390,13 @@
     "revenueShare": "Verificación de creadores",
     "checkingSession": "Comprobando tu sesión…",
     "signedOut": {
-      "emailChanged": "Tu dirección de correo electrónico cambió, así que por seguridad se cerró tu sesión en todos los dispositivos. Vuelve a iniciar sesión para continuar.",
+      "emailChanged": "Pediste cambiar tu dirección de correo electrónico, así que por seguridad se cerró tu sesión en todos los dispositivos. Vuelve a iniciar sesión y comprueba en Configuración qué dirección está registrada.",
       "emailRemoved": "Tu dirección de correo electrónico se eliminó, así que por seguridad se cerró tu sesión en todos los dispositivos. Vuelve a iniciar sesión para continuar.",
       "sessionExpired": "Tu sesión terminó. Vuelve a iniciar sesión para continuar.",
       "reauthenticate": "La app que estás conectando te pidió que confirmes que eres tú. Vuelve a iniciar sesión para continuar.",
       "confirmLimit": "Para subir el límite de gasto de una app hace falta un inicio de sesión reciente. Vuelve a iniciar sesión para continuar.",
-      "deleteAccount": "Para eliminar tu cuenta necesitas haber iniciado sesión recientemente. Vuelve a iniciar sesión para continuar."
+      "deleteAccount": "Para eliminar tu cuenta necesitas haber iniciado sesión recientemente. Vuelve a iniciar sesión para continuar.",
+      "confirmLink": "Para conectar tu cuenta a un asistente hace falta un inicio de sesión nuevo. Vuelve a iniciar sesión para continuar."
     },
     "signInAgain": "Vuelve a iniciar sesión"
   },
@@ -2698,6 +2699,7 @@
       "updating": "Actualizando...",
       "signOutEverywhereWarning": "Por seguridad, cambiar o eliminar tu correo electrónico confirmado cierra tu sesión en todos tus dispositivos, incluido este.",
       "reauthenticate": "Vuelve a iniciar sesión para actualizar tu correo de recuperación. Vuelve a escribir la dirección después de iniciar sesión.",
+      "reauthenticateRemoval": "Vuelve a iniciar sesión para eliminar tu correo de recuperación.",
       "deleteAccount": "Eliminar cuenta",
       "deleteAccountDescription": "Elimina esta cuenta de forma permanente y cierra la sesión en todas partes.",
       "deleteAccountLink": "Eliminar cuenta…",
@@ -2801,7 +2803,7 @@
     },
     "ppv": {
       "description": "Esta es una transmisión de pago por visualización. Se te cobrará por minuto mientras la ves.",
-      "entryReserve": "Al entrar se reservan {amount} 2Z para 30 minutos. Cinco minutos antes de cada límite intentamos reservar otros 30 minutos automáticamente. Si falla la renovación, la sesión termina al agotarse el tiempo reservado. El límite es de 23 h 30 min por sesión. Pagas cada minuto iniciado, con el total redondeado hacia arriba a 2Z enteros, más 1 2Z por cada dos minutos. Liberamos el saldo no utilizado al procesar tu salida o al vencer la reserva.",
+      "entryReserve": "Para unirte, mantén al menos {amount} 2Z en tu saldo. No se cobra nada por adelantado: pagas por los minutos que ves.",
       "loginRequired": "Inicia sesión para desbloquearla.",
       "pricePerMinute": "Precio: {amount} 2Z por minuto",
       "priceUnavailable": "no disponible",
@@ -3222,7 +3224,15 @@
       "createLink": "Crear enlace de consentimiento",
       "reviewLink": "Continuar al consentimiento de la cuenta",
       "linkExpiry": "Este enlace caduca en 10 minutos. Tras aprobarlo, pide a tu asistente que vuelva a listar las cuentas.",
-      "addFailed": "No se pudo confirmar la solicitud de enlace de cuenta. No se concede acceso hasta que la cuenta indicada lo apruebe. Revisa las aplicaciones conectadas antes de intentarlo de nuevo."
+      "addFailed": "No se pudo confirmar la solicitud de enlace de cuenta. No se concede acceso hasta que la cuenta indicada lo apruebe. Revisa las aplicaciones conectadas antes de intentarlo de nuevo.",
+      "reauth": "Para aprobar estos permisos, vuelve a iniciar sesión. Si tu cuenta usa la autenticación de dos factores, necesitarás tu código. Se cerrará tu sesión de Free2Z y volverás a esta solicitud."
+    },
+    "selfRegistered": {
+      "title": "App sin verificar",
+      "body": "Esta app se registró por su cuenta. Free2Z no ha comprobado su nombre ni quién la creó.",
+      "site": "Si permites el acceso, se enviará a este sitio:",
+      "device": "Si permites el acceso, se enviará a una app de este dispositivo:",
+      "check": "Continúa solo si iniciaste tú esta conexión y reconoces su destino."
     }
   },
   "translationJobs": {

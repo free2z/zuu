@@ -2,7 +2,8 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand
 
-from dj.apps.uploads.models import EXIF_TYPES, GenericFile, IMAGE_MIME_TYPES, remove_exif_data
+from dj.apps.uploads.image_metadata import remove_exif_data
+from dj.apps.uploads.models import EXIF_TYPES, GenericFile
 
 
 class Command(BaseCommand):

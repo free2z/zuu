@@ -269,6 +269,7 @@ test("parseLoginReason only admits the reasons the login page can explain", () =
   assert.equal(parseLoginReason("session-expired"), "session-expired");
   assert.equal(parseLoginReason("reauthenticate"), "reauthenticate");
   assert.equal(parseLoginReason("confirm-limit"), "confirm-limit");
+  assert.equal(parseLoginReason("confirm-link"), "confirm-link");
   assert.equal(parseLoginReason("You have been hacked, call +1-800"), null);
   assert.equal(parseLoginReason(""), null);
   assert.equal(parseLoginReason(null), null);
@@ -514,7 +515,10 @@ test("the new copy exists in all four catalogs", () => {
     en.settings.account.signOutEverywhereWarning,
     /all your devices/,
   );
-  assert.match(en.auth.signedOut.emailChanged, /email address was changed/);
+  assert.match(
+    en.auth.signedOut.emailChanged,
+    /asked to change your email address/,
+  );
   // The interpolation the notice depends on to name the owner.
   for (const locale of ["en", "es", "fr", "pt-BR"]) {
     const catalog = JSON.parse(read(`src/lib/locales/${locale}.json`));

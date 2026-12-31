@@ -1,10 +1,16 @@
 """Public shapes for browser consent and MCP connection management."""
 from rest_framework import serializers
 
+from .serializers import SELF_REGISTERED_HELP
+
 
 class MCPApplicationSerializer(serializers.Serializer):
     name = serializers.CharField()
     client_id = serializers.CharField()
+
+
+class MCPLinkApplicationSerializer(MCPApplicationSerializer):
+    self_registered = serializers.BooleanField(help_text=SELF_REGISTERED_HELP)
 
 
 class MCPAccountSerializer(serializers.Serializer):
@@ -65,7 +71,7 @@ class MCPLinkEvaluationSerializer(serializers.Serializer):
     expected_username = serializers.CharField()
     signed_in_username = serializers.CharField()
     account_matches = serializers.BooleanField()
-    application = MCPApplicationSerializer()
+    application = MCPLinkApplicationSerializer()
     connection = MCPLinkConnectionSerializer()
     scopes = serializers.ListField(child=serializers.CharField())
     scope_descriptions = serializers.DictField(child=serializers.CharField())

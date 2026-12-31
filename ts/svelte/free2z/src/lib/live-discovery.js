@@ -64,6 +64,22 @@ export function freshParticipantCount(
 }
 
 /**
+ * Viewers across a creator's streams. One unknown count makes the total
+ * unknown (`null`); it is never added as a zero.
+ *
+ * @param {{participant_count?: number | null}[]} streams
+ * @returns {number | null}
+ */
+export function totalParticipantCount(streams) {
+  let total = 0;
+  for (const { participant_count: count } of streams) {
+    if (count == null) return null;
+    total += count;
+  }
+  return total;
+}
+
+/**
  * Resolve the status a creator card may safely use from the shared snapshot.
  * `undefined` means discovery is unavailable or incomplete for this creator,
  * so LiveIndicator must keep its own live-status polling enabled. `null` is a

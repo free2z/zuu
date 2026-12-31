@@ -68,6 +68,7 @@ import mimetypes
 import os
 import re
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from PIL import Image, UnidentifiedImageError
 
@@ -471,6 +472,42 @@ _PILLOW_FORMATS = {
 }
 
 
+class ImageTooLargeError(UploadTypeError):
+    """An image with more pixels than we are willing to decode."""
+
+
+def open_bounded_image(fileobj):
+    """
+    `Image.open`, refusing by its header an image that is too large to decode.
+
+    `Image.open` parses the header and allocates no bitmap, so `size` is known
+    before the pixels cost anything: decoded size is width * height * 4 bytes,
+    unrelated to the size of the file. The bound is `UPLOAD_MAX_IMAGE_PIXELS`.
+    Pillow's own guard stays on beneath it, and its warning threshold is a
+    refusal here even if the setting is raised past it.
+
+    Every server-side reader of an upload decodes a single frame, so for an
+    animation the size of one frame is the size that counts.
+    """
+    limit = settings.UPLOAD_MAX_IMAGE_PIXELS
+    if Image.MAX_IMAGE_PIXELS is not None:
+        limit = min(limit, Image.MAX_IMAGE_PIXELS)
+    try:
+        image = Image.open(fileobj)
+    except Image.DecompressionBombError as exc:
+        raise ImageTooLargeError(
+            'This image has too many pixels. The largest accepted is '
+            f'{limit // 1_000_000} megapixels. Make it smaller and try again.'
+        ) from exc
+    if image.width * image.height > limit:
+        raise ImageTooLargeError(
+            f'This image is {image.width} x {image.height} pixels. The '
+            f'largest accepted is {limit // 1_000_000} megapixels. Make it '
+            'smaller and try again.'
+        )
+    return image
+
+
 def _confirm_raster(fileobj, sniffed: str) -> bool:
     expected = _PILLOW_FORMATS.get(sniffed)
     if expected is None:
@@ -480,12 +517,12 @@ def _confirm_raster(fileobj, sniffed: str) -> bool:
         # Deliberately not a context manager: Pillow's __exit__ can close a
         # file object it was handed (GIF/TIFF keep a second handle), and the
         # caller still needs to read these bytes to store them.
-        image = Image.open(fileobj)
+        image = open_bounded_image(fileobj)
         return image.format in expected
-    except (
-        UnidentifiedImageError, OSError, ValueError,
-        Image.DecompressionBombError,
-    ):
+    except ImageTooLargeError:
+        # Not a mismatch: the caller tells the uploader what is wrong.
+        raise
+    except (UnidentifiedImageError, OSError, ValueError):
         return False
     finally:
         try:

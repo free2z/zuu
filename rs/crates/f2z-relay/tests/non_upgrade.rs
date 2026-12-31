@@ -332,6 +332,225 @@ async fn per_source_rate_limit_returns_a_constant_http_429() {
     server.shutdown().await;
 }
 
+/// `request` with one more header line at the end of its head.
+fn with_field(request: &str, field: &str) -> String {
+    request.replacen("\r\n\r\n", &format!("\r\n{field}\r\n\r\n"), 1)
+}
+
+fn with_forwarded_for(request: &str, value: &str) -> String {
+    with_field(request, &format!("X-Forwarded-For: {value}"))
+}
+
+/// Open a WebSocket through `stream` for the client `value` names, and return
+/// the response's status line with the stream that must stay open to hold it.
+async fn upgrade_as<S>(mut stream: S, addr: SocketAddr, value: &str) -> (String, S)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let request = with_forwarded_for(&handshake_for(addr, "/relay/v1"), value);
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("the request is written");
+    let head = response_head(&mut stream).await;
+    let status = head.lines().next().unwrap_or_default().to_owned();
+    (status, stream)
+}
+
+const UPGRADED: &str = "HTTP/1.1 101 Switching Protocols";
+const REFUSED: &str = "HTTP/1.1 429 Too Many Requests";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn behind_a_trusted_proxy_the_per_source_limit_counts_the_reported_client() {
+    for tls in [false, true] {
+        let mut config = if tls { tls_base() } else { base() };
+        config.antiabuse.per_source_limits = true;
+        config.limits.max_connections_per_source = 1;
+        config.limits.new_connections_per_source_per_second = 100;
+        config.listen.trusted_proxies = vec!["127.0.0.0/8".to_owned()];
+        let server = Server::start(config).await.expect("the relay starts");
+        let protocol = server.protocol_addr();
+
+        let mut held = Vec::new();
+        for (value, wanted) in [
+            ("203.0.113.10,198.51.100.5", UPGRADED),
+            // The same client again, whatever it wrote to the left.
+            ("203.0.113.10,198.51.100.5", REFUSED),
+            ("192.0.2.1, 203.0.113.10,198.51.100.5", REFUSED),
+            // Another client, over the same proxy, is its own source.
+            ("203.0.113.11,198.51.100.5", UPGRADED),
+            // An IPv6 client is its /64.
+            ("2001:db8:1:2::1,198.51.100.5", UPGRADED),
+            ("2001:db8:1:2:a:b:c:d,198.51.100.5", REFUSED),
+            ("2001:db8:1:3::1,198.51.100.5", UPGRADED),
+            // An unusable header is the proxy's own address: one more source.
+            ("nonsense", UPGRADED),
+            ("203.0.113.12", REFUSED),
+        ] {
+            let status = if tls {
+                let (status, stream) =
+                    upgrade_as(connect_tls(protocol).await, protocol, value).await;
+                held.push(Box::new(stream) as Box<dyn std::any::Any + Send>);
+                status
+            } else {
+                let stream = tokio::net::TcpStream::connect(protocol)
+                    .await
+                    .expect("the protocol listener accepts");
+                let (status, stream) = upgrade_as(stream, protocol, value).await;
+                held.push(Box::new(stream));
+                status
+            };
+            assert_eq!(status, wanted, "tls {tls}: {value:?}");
+        }
+
+        drop(held);
+        server.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_head_through_a_trusted_proxy_is_counted_the_same_way() {
+    let mut config = base();
+    config.antiabuse.per_source_limits = true;
+    config.limits.max_connections_per_source = 1;
+    config.limits.new_connections_per_source_per_second = 100;
+    config.listen.trusted_proxies = vec!["127.0.0.0/8".to_owned()];
+    let server = Server::start(config).await.expect("the relay starts");
+    let protocol = server.protocol_addr();
+
+    // The proxy appends its field last, so it follows whatever made the head
+    // large.
+    let request = |cookie: usize, client: &str| {
+        with_forwarded_for(
+            &with_field(
+                &handshake_for(protocol, "/relay/v1"),
+                &format!("Cookie: {}", "c".repeat(cookie)),
+            ),
+            &format!("{client},198.51.100.5"),
+        )
+    };
+    let mut held = Vec::new();
+    for (cookie, client, wanted) in [
+        (0, "203.0.113.10", UPGRADED),
+        (17_000, "203.0.113.10", REFUSED),
+        (58_000, "203.0.113.10", REFUSED),
+        (17_000, "203.0.113.11", UPGRADED),
+        (58_000, "203.0.113.12", UPGRADED),
+        (58_000, "203.0.113.11", REFUSED),
+        (70_000, "203.0.113.13", TOO_LARGE),
+    ] {
+        let mut stream = tokio::net::TcpStream::connect(protocol)
+            .await
+            .expect("the protocol listener accepts");
+        stream
+            .write_all(request(cookie, client).as_bytes())
+            .await
+            .expect("the request is written");
+        let head = response_head(&mut stream).await;
+        assert_eq!(head.lines().next(), Some(wanted), "{client} {cookie}");
+        held.push(stream);
+    }
+
+    drop(held);
+    server.shutdown().await;
+}
+
+/// Larger than a load balancer forwards: answered, and not served.
+const TOO_LARGE: &str = "HTTP/1.1 431 Request Header Fields Too Large";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_head_just_over_the_proxied_limit_is_answered_however_it_is_split() {
+    let mut config = base();
+    config.listen.trusted_proxies = vec!["127.0.0.0/8".to_owned()];
+    let server = Server::start(config).await.expect("the relay starts");
+    let protocol = server.protocol_addr();
+
+    let sized = |total: usize| {
+        let build = |cookie: usize| {
+            with_forwarded_for(
+                &with_field(
+                    &handshake_for(protocol, "/relay/v1"),
+                    &format!("Cookie: {}", "c".repeat(cookie)),
+                ),
+                "203.0.113.10,198.51.100.5",
+            )
+        };
+        let request = build(total - build(0).len());
+        assert_eq!(request.len(), total);
+        request
+    };
+    for (total, wanted) in [
+        (65_536, UPGRADED),
+        (65_537, TOO_LARGE),
+        (65_600, TOO_LARGE),
+        (67_000, TOO_LARGE),
+    ] {
+        // Off the listener's own read boundaries, so the last read is short.
+        let request = sized(total);
+        let (first, rest) = request.as_bytes().split_at(1_000);
+        let mut stream = tokio::net::TcpStream::connect(protocol)
+            .await
+            .expect("the protocol listener accepts");
+        stream.set_nodelay(true).expect("nodelay is settable");
+        stream.write_all(first).await.expect("the start is written");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stream.write_all(rest).await.expect("the rest is written");
+        let head = response_head(&mut stream).await;
+        assert_eq!(head.lines().next(), Some(wanted), "{total}");
+    }
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_that_is_not_a_trusted_proxy_is_counted_as_itself() {
+    // The default (no proxy listed), and a list that does not include the peer.
+    for trusted in [vec![], vec!["35.191.0.0/16".to_owned()]] {
+        let mut config = base();
+        config.antiabuse.per_source_limits = true;
+        config.limits.max_connections_per_source = 1;
+        config.limits.new_connections_per_source_per_second = 100;
+        config.listen.trusted_proxies = trusted;
+        let server = Server::start(config).await.expect("the relay starts");
+        let protocol = server.protocol_addr();
+
+        let connect = || async {
+            tokio::net::TcpStream::connect(protocol)
+                .await
+                .expect("the protocol listener accepts")
+        };
+        let (first, _held) =
+            upgrade_as(connect().await, protocol, "203.0.113.10,198.51.100.5").await;
+        assert_eq!(first, UPGRADED);
+        let mut second = connect().await;
+        let response = checked_http_exchange_until_eof(
+            &mut second,
+            "GET / HTTP/1.1\r\nX-Forwarded-For: 203.0.113.11,198.51.100.5\r\n\r\n",
+        )
+        .await;
+        assert!(response.starts_with(REFUSED.as_bytes()), "{response:?}");
+
+        server.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_request_through_a_trusted_proxy_is_still_answered() {
+    let mut config = base();
+    config.antiabuse.per_source_limits = true;
+    config.listen.trusted_proxies = vec!["127.0.0.0/8".to_owned()];
+    let server = Server::start(config).await.expect("the relay starts");
+    let request = with_forwarded_for(
+        "GET / HTTP/1.1\r\nHost: relay.free2z.cash\r\n\r\n",
+        "203.0.113.10,198.51.100.5",
+    );
+    let response = exchange_until_close(server.protocol_addr(), &request).await;
+    assert!(
+        response.starts_with("HTTP/1.1 426 Upgrade Required\r\n"),
+        "{response:?}"
+    );
+    server.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tls_rate_limit_returns_encrypted_429_and_keeps_allowed_upgrade() {
     let server = Server::start(tls_base())

@@ -6,7 +6,6 @@ leave NO context behind, so a test that passes because "something" wrote a
 row cannot pass here. The amr each path records:
 
 * ``/api/auth/login/``          pwd                (+ otp mfa with TOTP)
-* ``/api/otp/login/``           pwd otp mfa
 * ``/api/token/login/``         inherited from the presenting credential
 * ``/api/auth/social/<p>/``     fed:<p>            (+ otp mfa with TOTP)
 * ``/api/auth/zcash/login/``    zec                (+ otp mfa with TOTP)
@@ -215,53 +214,6 @@ def test_inactive_password_login_is_clear_and_creates_no_credential(
     assert response.json()["non_field_errors"] == [
         "This account is inactive and cannot sign in."
     ]
-    assert "_auth_user_id" not in api_client.session
-    assert not AuthToken.objects.filter(user=user).exists()
-    assert not AuthContext.objects.filter(creator=user).exists()
-
-
-# --------------------------------------------------------------------------- #
-# Password + OTP: /api/otp/login/
-# --------------------------------------------------------------------------- #
-def test_otp_login_records_pwd_otp_mfa(api_client, creator_factory):
-    user = creator_factory(password=PASSWORD)
-    _enable_totp(user)
-
-    response = api_client.post("/api/otp/login/", {
-        "username": user.username, "password": PASSWORD, "token": _totp(),
-    }, format="json")
-
-    assert response.status_code == 200, response.content
-    _assert_fresh(_session_context(api_client, user), ["pwd", "otp", "mfa"], ACR_MFA)
-
-
-def test_a_failed_otp_login_records_nothing(api_client, creator_factory):
-    user = creator_factory(password=PASSWORD)
-    _enable_totp(user)
-
-    response = api_client.post("/api/otp/login/", {
-        "username": user.username, "password": PASSWORD, "token": "000000",
-    }, format="json")
-
-    assert response.status_code == 400
-    assert not AuthContext.objects.exists()
-
-
-def test_inactive_totp_login_is_clear_and_creates_no_credential(
-    api_client, creator_factory,
-):
-    user = creator_factory(password=PASSWORD)
-    _enable_totp(user)
-    Creator.objects.filter(pk=user.pk).update(is_active=False)
-
-    response = api_client.post("/api/otp/login/", {
-        "username": user.username, "password": PASSWORD, "token": _totp(),
-    }, format="json")
-
-    assert response.status_code == 403
-    assert response.json()["message"] == (
-        "This account is inactive and cannot sign in."
-    )
     assert "_auth_user_id" not in api_client.session
     assert not AuthToken.objects.filter(user=user).exists()
     assert not AuthContext.objects.filter(creator=user).exists()

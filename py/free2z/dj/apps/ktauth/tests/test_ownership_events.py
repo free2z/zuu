@@ -439,13 +439,14 @@ def test_a_second_concurrent_twitter_delete_counts_nothing(creator_factory):
 
 
 def test_deleting_a_confirmed_recovery_address_is_an_ownership_event(
-    creator_factory,
+    creator_factory, recent_login,
 ):
     """A deletion revokes as surely as a replacement (codex adversarial review)."""
     user = creator_factory()
     confirmed_email(user, "delete-me@example.com")
     client = APIClient()
     client.force_authenticate(user=user)
+    recent_login(client, user)
     before = epoch_of(user)
 
     response = client.delete("/api/emails/delete")
@@ -455,7 +456,7 @@ def test_deleting_a_confirmed_recovery_address_is_an_ownership_event(
 
 
 def test_deleting_an_unconfirmed_address_is_not_an_ownership_event(
-    creator_factory,
+    creator_factory, recent_login,
 ):
     """It was never a recovery principal, so nothing was revoked."""
     user = creator_factory()
@@ -467,6 +468,7 @@ def test_deleting_an_unconfirmed_address_is_not_an_ownership_event(
     )
     client = APIClient()
     client.force_authenticate(user=user)
+    recent_login(client, user)
     before = epoch_of(user)
 
     response = client.delete("/api/emails/delete")

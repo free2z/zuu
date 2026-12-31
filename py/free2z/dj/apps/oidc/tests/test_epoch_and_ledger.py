@@ -144,6 +144,44 @@ def test_internal_epoch_endpoint(settings, signed_in, user, web_app):
     assert APIClient().get(url, HTTP_AUTHORIZATION="Bearer eyJ.eyJ.sig").status_code == 401
 
 
+def test_internal_epoch_paces_every_caller_but_the_gateway(settings, user, monkeypatch):
+    """The gateway asks for every user at once from one address when the Redis
+    publication is missing: its bearer is never counted, and requests without
+    it cannot use up anything the gateway needs."""
+    from django.core.cache import cache
+    from rest_framework.throttling import SimpleRateThrottle
+
+    cache.clear()
+    monkeypatch.setattr(SimpleRateThrottle, "THROTTLE_RATES", {
+        **SimpleRateThrottle.THROTTLE_RATES, "internal-epoch": "2/minute"})
+    settings.OIDC_INTERNAL_API_TOKEN = "s3cret"
+    url = f"/api/oauth/internal/epoch/{user.public_id}/"
+    client = APIClient(REMOTE_ADDR="198.51.100.7")
+
+    def ask(token=None):
+        extra = {} if token is None else {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+        return client.get(url, **extra).status_code
+
+    try:
+        assert [ask("s3cret") for _ in range(6)] == [200] * 6
+        assert [ask(), ask("wrong"), ask(), ask("wrong")] == [401, 401, 429, 429]
+        assert ask("s3cret") == 200
+        # Another client has its own budget.
+        assert APIClient(REMOTE_ADDR="198.51.100.8").get(url).status_code == 401
+    finally:
+        cache.clear()
+
+
+def test_internal_epoch_refuses_an_undecodable_bearer(settings, user):
+    settings.OIDC_INTERNAL_API_TOKEN = "s3cret"
+    response = APIClient().get(
+        f"/api/oauth/internal/epoch/{user.public_id}/",
+        HTTP_AUTHORIZATION="Bearer s3cr\u00e9t",
+    )
+    assert response.status_code == 401
+    assert response["WWW-Authenticate"] == 'Bearer realm="f2z-internal"'
+
+
 # ------------------------------------------------------------ ledger seam
 def test_with_the_l2_tables_the_seam_writes_the_projection(user, web_app, developer, caplog):
     web_app.markup_bps = 1500

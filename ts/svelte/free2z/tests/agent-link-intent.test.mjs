@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  agentLinkSelection,
   takeAgentLinkIntent,
   clearAgentLinkIntent,
+  keepAgentLinkScopes,
 } from "../src/lib/oidc/agent-link-intent.ts";
 
 function tab() {
@@ -95,4 +97,31 @@ test("an invalid replacement or old tab cannot revive a previous request", () =>
     ),
     null,
   );
+});
+
+test("a sign-in on the way keeps the permissions the person left selected", () => {
+  const storage = tab();
+  const link = (token) =>
+    new URL(`https://free2z.cash/account/agent-link#intent=${token}`);
+  const offered = ["mcp:read", "mcp:write", "mcp:transfer"];
+
+  keepAgentLinkScopes(storage, ["mcp:read"]);
+  assert.deepEqual(agentLinkSelection(storage, offered), offered);
+
+  takeAgentLinkIntent(link("x".repeat(43)), storage, () => {}, 100);
+  assert.deepEqual(agentLinkSelection(storage, offered), offered);
+  keepAgentLinkScopes(storage, ["mcp:write", "mcp:read"]);
+  const back = new URL("https://free2z.cash/account/agent-link");
+  assert.equal(
+    takeAgentLinkIntent(back, storage, () => {}, 200),
+    "x".repeat(43),
+  );
+  assert.deepEqual(agentLinkSelection(storage, offered), [
+    "mcp:read",
+    "mcp:write",
+  ]);
+
+  // Another request starts from everything it offers.
+  takeAgentLinkIntent(link("y".repeat(43)), storage, () => {}, 300);
+  assert.deepEqual(agentLinkSelection(storage, offered), offered);
 });

@@ -294,8 +294,9 @@ def upload_name_for_embed(value: str):
     # Defence in depth: a name is `<username>/<file>` and nothing else. A
     # traversal segment cannot reach another row through an exact `file`
     # match anyway, but refusing it keeps the shape stated rather than
-    # inferred.
-    if not name or ".." in name.split("/"):
+    # inferred. PostgreSQL text cannot hold NUL, so no upload has one in its
+    # name and the lookup itself would raise.
+    if not name or "\x00" in name or ".." in name.split("/"):
         return None
     return name
 

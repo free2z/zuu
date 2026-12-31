@@ -114,9 +114,9 @@ def test_anonymous_head_is_charged_to_the_polling_budget(
         is_public=True,
         live_now=True,
     )
-    get_participants_count = mocker.patch(
-        "dj.apps.dyte.views.DyteClient.get_cached_participants_count",
-        return_value=1,
+    observe_participants = mocker.patch(
+        "dj.apps.dyte.views.DyteClient.observe_participants",
+        return_value={"count": 1},
     )
     rates = {
         **SimpleRateThrottle.THROTTLE_RATES,
@@ -133,7 +133,7 @@ def test_anonymous_head_is_charged_to_the_polling_budget(
     ]
 
     assert statuses == [200, 200, 429]
-    assert get_participants_count.call_count == 2
+    assert observe_participants.call_count == 2
 
 
 @pytest.mark.django_db

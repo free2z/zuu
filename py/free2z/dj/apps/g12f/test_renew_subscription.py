@@ -479,6 +479,7 @@ def test_subscribe_endpoint_charges_once_and_schedules_renewal(
 
     resp = api_client.post(
         f"/api/tuzis/subscribe/{star.username}",
+        {"expected_price": "10"}, format="json",
         HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
     )
     assert resp.status_code == 200
@@ -508,6 +509,7 @@ def test_legacy_subscribe_can_resubscribe_after_cancellation(
 
     first = api_client.post(
         f"/api/tuzis/subscribe/{star.username}",
+        {"expected_price": "10"}, format="json",
         HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
     )
     assert first.status_code == 200
@@ -522,6 +524,7 @@ def test_legacy_subscribe_can_resubscribe_after_cancellation(
     )
     second = api_client.post(
         f"/api/tuzis/subscribe/{star.username}",
+        {"expected_price": "10"}, format="json",
         HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
     )
 
@@ -538,6 +541,7 @@ def test_legacy_subscribe_accepts_a_creator_price_increase(
 
     first = api_client.post(
         f"/api/tuzis/subscribe/{star.username}",
+        {"expected_price": "10"}, format="json",
         HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
     )
     assert first.status_code == 200
@@ -548,6 +552,7 @@ def test_legacy_subscribe_accepts_a_creator_price_increase(
 
     second = api_client.post(
         f"/api/tuzis/subscribe/{star.username}",
+        {"expected_price": "20"}, format="json",
         HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
     )
 

@@ -629,12 +629,28 @@ export interface ConsentApplication {
   privacy_url: string;
   terms_url: string;
   first_party: boolean;
+  /** The app registered itself through `/api/oauth/register` and no account owns it: nobody has verified its name or who made it. */
+  self_registered: boolean;
   /** The developer registered the app as directed to children or to all ages: the screen addresses the adult account holder. */
   child_directed: boolean;
   /** The app's EFFECTIVE markup right now (min of requested and approved). */
   markup_bps: number;
   markup_approval: MarkupApprovalEnum;
 }
+
+/**
+ * * `https` - https
+ * * `loopback` - loopback
+ * * `private_scheme` - private_scheme
+ */
+export type RedirectKindEnum = typeof RedirectKindEnum[keyof typeof RedirectKindEnum];
+
+
+export const RedirectKindEnum = {
+  https: 'https',
+  loopback: 'loopback',
+  private_scheme: 'private_scheme',
+} as const;
 
 /**
  * * `day` - per day
@@ -685,6 +701,19 @@ export type ConsentPromptScopeDescriptions = {[key: string]: string};
 export interface ConsentPrompt {
   signed_in_username: string;
   application: ConsentApplication;
+  /**
+     * Where the authorization code goes: an `https` site, or an app on this device (`loopback`, `private_scheme`).
+     *
+     * * `https` - https
+     * * `loopback` - loopback
+     * * `private_scheme` - private_scheme
+     */
+  redirect_kind: RedirectKindEnum;
+  /**
+     * The host (with any non-default port) this request's redirect goes to, as a browser writes it; the scheme for `private_scheme`. Null when it is not a plain ASCII host, which a self-registered app may not use.
+     * @nullable
+     */
+  redirect_host: string | null;
   /** The requested scopes, in request order. */
   scopes: string[];
   scope_descriptions: ConsentPromptScopeDescriptions;
@@ -3701,6 +3730,13 @@ export interface MCPIntent {
   intent: string;
 }
 
+export interface MCPLinkApplication {
+  name: string;
+  client_id: string;
+  /** The app registered itself through `/api/oauth/register` and no account owns it: nobody has verified its name or who made it. */
+  self_registered: boolean;
+}
+
 export interface MCPLinkConnection {
   id: string;
   primary_username: string;
@@ -3722,7 +3758,7 @@ export interface MCPLinkEvaluation {
   expected_username: string;
   signed_in_username: string;
   account_matches: boolean;
-  application: MCPApplication;
+  application: MCPLinkApplication;
   connection: MCPLinkConnection;
   scopes: string[];
   scope_descriptions: MCPLinkEvaluationScopeDescriptions;
@@ -3769,16 +3805,16 @@ export const RoleEnum = {
  * Body of a start/join POST to a public meeting.
  */
 export interface MeetingJoinRequestSchema {
-  /** The original viewer account ID is required for every paid PPV join. */
+  /** Original viewer account ID; required for a first-party paid PPV join under the active economic policy. */
   expected_actor_id?: number;
   /** @maxLength 255 */
   title?: string;
   /**
-     * PPV rate per minute. Hosts set it when starting a session. Paid viewers must send the approved rate after confirming the reservation and renewal terms.
+     * Host only, PPV only. Ignored when resuming or taking over a live session: a live stream's price never changes mid-session.
      * @pattern ^-?\d{0,4}(?:\.\d{0,2})?$
      */
   price_per_minute?: string;
-  /** A stable UUID is required for each paid PPV join. Reuse it when retrying an ambiguous provider response; generate a new one for a new join. */
+  /** Stable UUID for one paid PPV join attempt. Reuse it when retrying an ambiguous provider response; generate a new one for a new join. */
   admission_idempotency_key?: string;
   /**
      * `host` starts (or resumes) the caller's own broadcast from this tab. `viewer` joins as an audience member, which is what the creator's own public stream page sends so it can never publish or claim the broadcaster seat. Omitted: legacy inference -- the creator is a host, anyone else a viewer. Only meaningful for the creator; everyone else is always a viewer.
@@ -6793,6 +6829,13 @@ export type AiConversationsPromptresponsesListParams = {
   page_size?: number;
 };
 
+export type AiConversationsPublicRetrieveParams = {
+  /** A page number within the paginated result set. */
+  page?: number;
+  /** Number of results to return per page. */
+  page_size?: number;
+};
+
 export type AiModelsListParams = {
   /** A page number within the paginated result set. */
   page?: number;
@@ -7328,14 +7371,19 @@ export type TuzisSubscribeCreate200 = {
 
 export type TuzisSubscribeCreate400 = {
   error: string;
-  /** Present as `invalid_idempotency_key` when an Idempotency-Key header was sent but is not a canonical UUIDv4. Nothing was charged; do NOT discard the key and mint another on a retry -- check my-subscriptions first, because the original request under that key may have completed. */
+  /** Present as `invalid_idempotency_key` when an Idempotency-Key header was sent but is not a canonical UUIDv4. Nothing was charged; do NOT discard the key and mint another on a retry -- check my-subscriptions first, because the original request under that key may have completed. `invalid_request` when a new purchase has no valid expected_price; nothing was charged and the key is not spent. */
   code?: string;
 };
 
 export type TuzisSubscribeCreate409 = {
   error: string;
-  /** `idempotency_mismatch` when this key is already spent on a different request for THIS creator -- including one made on POST /api/tuzis/subscribe-confirmed/{username}/, whose keys share this namespace, or one recorded there without a recipient id and so no longer attributable to a creator at all. A confirmed receipt that is positively another creator's is not this request and is charged normally under this route's per-creator scope. It also covers a key spent on a membership that has since ENDED, on either route: that receipt is real, but the month it bought is over, so it is neither replayed (you are not subscribed) nor charged again under the same key -- `key_resolved: true` says to retire it and buy under a fresh one. `invalid_idempotency_record` when a receipt exists but cannot be replayed safely -- a stored body this route cannot read, or one with no membership recorded at all. Absent on the in-flight answer. `subscription_retryable` means a lock timeout left the request undecided; reuse the SAME Idempotency-Key. `subscription_intent_abandoned` means authenticated recovery fenced this key; retire it and use a fresh key for a deliberate new purchase. */
+  /** `idempotency_mismatch` when this key is already spent on a different request for THIS creator -- including one made on POST /api/tuzis/subscribe-confirmed/{username}/, whose keys share this namespace, or one recorded there without a recipient id and so no longer attributable to a creator at all. A confirmed receipt that is positively another creator's is not this request and is charged normally under this route's per-creator scope. It also covers a key spent on a membership that has since ENDED, on either route: that receipt is real, but the month it bought is over, so it is neither replayed (you are not subscribed) nor charged again under the same key -- `key_resolved: true` says to retire it and buy under a fresh one. `invalid_idempotency_record` when a receipt exists but cannot be replayed safely -- a stored body this route cannot read, or one with no membership recorded at all. Absent on the in-flight answer. `subscription_retryable` means a lock timeout left the request undecided; reuse the SAME Idempotency-Key. `subscription_intent_abandoned` means authenticated recovery fenced this key; retire it and use a fresh key for a deliberate new purchase. `price_changed` means the creator's price is no longer expected_price (`current_price` carries it); nothing was charged and the key is not spent. `creator_changed` means creator_id is not the creator in the URL; this request charged nothing, but the key was not looked up, so check my-subscriptions before retiring it. */
   code?: string;
+  /**
+     * Only on `price_changed`: the price to show the fan before asking again.
+     * @nullable
+     */
+  current_price?: string | null;
   /** Only on `idempotency_mismatch`, and only when this endpoint can prove it: true means the request recorded under your Idempotency-Key has FINISHED and cannot be the one you are making now -- another creator's, or a membership that has since ended -- so retire that key and mint a new one. It is NOT merely "a different request finished": a finished receipt for a membership you are still holding is your own purchase and replays as a 200 instead, because retiring the key there would buy a second month. False means it may still be committing -- reuse the SAME key. Absent means the endpoint could not tell (a receipt it cannot attribute), which is also a reason to reuse the same key. Without this a client that keeps one key per purchase intent can be answered 409 for the receipt's whole retention horizon with no way to recover. */
   key_resolved?: boolean;
 };

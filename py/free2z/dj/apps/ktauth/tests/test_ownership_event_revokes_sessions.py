@@ -143,7 +143,7 @@ def test_a_live_token_cannot_obtain_an_assertion_after_an_ownership_event(
 
     first = client.post(
         url,
-        {"identity_key": identity_key_b64, "intent": "reset"},
+        {"identity_key": identity_key_b64, "intent": "bind"},
         format="json",
     )
     assert first.status_code == 200, first.data
@@ -152,7 +152,7 @@ def test_a_live_token_cannot_obtain_an_assertion_after_an_ownership_event(
 
     second = client.post(
         url,
-        {"identity_key": identity_key_b64, "intent": "reset"},
+        {"identity_key": identity_key_b64, "intent": "bind"},
         format="json",
     )
     # Knox raises AuthenticationFailed without a WWW-Authenticate header, so

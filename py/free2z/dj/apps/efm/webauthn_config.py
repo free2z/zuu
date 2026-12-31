@@ -17,8 +17,8 @@ header choose them meant request metadata shaped what got persisted, which is
 exactly the rule  exists to enforce.
 
 The bound was ``ALLOWED_HOSTS``, and in production that list is a set of
-wildcards (``.free2z.com``, ``.free2z.cash``, ``.free2give.xyz``,
-``.googleusercontent.com`` — see ``prod_settings.py``). So ``rp_id`` was not a
+wildcards (``.free2z.com``, ``.free2z.cash``, ``.free2give.xyz``, and at the
+time ``.googleusercontent.com``). So ``rp_id`` was not a
 constant, with two concrete consequences:
 
 * a passkey registered while the browser was on one hostname simply fails to

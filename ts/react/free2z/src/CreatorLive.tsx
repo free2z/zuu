@@ -263,16 +263,6 @@ export default function CreatorLive() {
           throw new Error(
             "Paid stream joined, but retry storage could not be cleared. Clear this stream's session storage before rejoining.",
           );
-        const rate = String(liveStatus.ppv.price_per_minute);
-        if (!/^\d{1,4}(?:\.\d{1,2})?$/.test(rate) || Number(rate) <= 0)
-          throw new Error("The paid stream price is unavailable.");
-        const cents = Math.round(Number(rate) * 100);
-        const reserve = Math.ceil((cents * 30) / 100) + 15;
-        if (!window.confirm(`Watch at ${rate} 2Z per minute? Joining reserves ${reserve} 2Z for 30 minutes. Five minutes before each limit we try to reserve another 30 minutes automatically. If renewal fails, access ends when the reserved time runs out. The limit is 23 h 30 min per join. You pay for each minute started, rounded up to whole 2Z in total, plus 1 2Z per pair of minutes. Unused funds are released after your departure is processed or the hold expires.`)) {
-          setLoading(false);
-          navigate(`/${owner}`);
-          return;
-        }
         originalViewer.admissionKey ??= paidJoinKey(
           owner,
           originalViewer.id,
@@ -281,14 +271,12 @@ export default function CreatorLive() {
         body = {
           ...instruction,
           admission_idempotency_key: originalViewer.admissionKey,
-          price_per_minute: rate,
         };
       }
       return axios.post(`/api/dyte/${owner}/${type}`, body);
     };
     join()
       .then((res) => {
-        if (!res) return;
         if (
           paidViewer &&
           (cancelled ||

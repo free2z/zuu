@@ -39,6 +39,7 @@ use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use f2z_client_addr::TrustedProxies;
 use f2z_relay_proto::SeenSet;
 use serde::Deserialize;
 
@@ -125,6 +126,14 @@ pub struct Listen {
     pub tls_cert: String,
     /// PEM private key.
     pub tls_key: String,
+    /// The load balancer or reverse proxy networks in front of this relay, as
+    /// CIDRs. §13.1's per-source limits count the client such a peer reports in
+    /// `X-Forwarded-For`, and every other peer's own address. Empty by
+    /// default: a relay reached directly has no proxy to believe. The header
+    /// rule is in `f2z_client_addr`, and it is Google's external Application
+    /// Load Balancer's; list only proxies that append to the header the same
+    /// way.
+    pub trusted_proxies: Vec<String>,
     /// §2.5's cap between accept and a valid `HELLO`.
     pub handshake_timeout_ms: u32,
     /// §2.4's server-driven Ping interval.
@@ -402,6 +411,7 @@ impl Default for Listen {
             insecure: false,
             tls_cert: String::new(),
             tls_key: String::new(),
+            trusted_proxies: Vec::new(),
             handshake_timeout_ms: 10_000,
             ping_interval_seconds: 25,
             missed_pongs_before_close: 2,
@@ -620,6 +630,7 @@ impl Config {
             "listen_insecure" => self.listen.insecure = boolean("listen_insecure", value)?,
             "listen_tls_cert" => self.listen.tls_cert = value.to_owned(),
             "listen_tls_key" => self.listen.tls_key = value.to_owned(),
+            "listen_trusted_proxies" => self.listen.trusted_proxies = text_list(value),
             "listen_handshake_timeout_ms" => {
                 self.listen.handshake_timeout_ms = number("listen_handshake_timeout_ms", value)?;
             }
@@ -819,6 +830,16 @@ impl Config {
             .map_err(|_| ConfigError::Invalid("health.address", self.health.address.clone()))
     }
 
+    /// The parsed proxy networks.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Invalid`] naming the entry that is not a usable network.
+    pub fn trusted_proxies(&self) -> Result<TrustedProxies> {
+        TrustedProxies::parse(&self.listen.trusted_proxies)
+            .map_err(|error| ConfigError::Invalid("listen.trusted_proxies", error.to_string()))
+    }
+
     /// Whether the listener terminates TLS itself.
     #[must_use]
     pub fn tls_enabled(&self) -> bool {
@@ -868,6 +889,7 @@ impl Config {
     )]
     pub fn check(&self) -> Result<()> {
         let listen = self.listen_addr()?;
+        self.trusted_proxies()?;
         self.log_level()?;
         let mode = self.creation_mode()?;
 
@@ -1224,6 +1246,7 @@ impl Config {
         let _ = writeln!(out, "insecure = {}", self.listen.insecure);
         let _ = writeln!(out, "tls_cert = {:?}", self.listen.tls_cert);
         let _ = writeln!(out, "tls_key = {:?}", self.listen.tls_key);
+        let _ = writeln!(out, "trusted_proxies = {:?}", self.listen.trusted_proxies);
         let _ = writeln!(
             out,
             "handshake_timeout_ms = {}",
@@ -1497,12 +1520,18 @@ fn number<T: std::str::FromStr>(key: &'static str, value: &str) -> Result<T> {
 }
 
 fn number_list(key: &'static str, value: &str) -> Result<Vec<u32>> {
+    parts(value).map(|part| number(key, part)).collect()
+}
+
+fn text_list(value: &str) -> Vec<String> {
+    parts(value).map(str::to_owned).collect()
+}
+
+fn parts(value: &str) -> impl Iterator<Item = &str> {
     value
         .split(',')
         .map(str::trim)
         .filter(|part| !part.is_empty())
-        .map(|part| number(key, part))
-        .collect()
 }
 
 #[cfg(test)]
@@ -1702,6 +1731,48 @@ mod tests {
         assert_eq!(config.limits.max_inflight, 4);
         assert_eq!(config.padding.sizes, vec![512, 1024]);
         assert!(!config.admin.enabled);
+    }
+
+    #[test]
+    fn no_proxy_is_trusted_unless_it_is_listed() {
+        let mut config = Config::default();
+        assert_eq!(config.trusted_proxies().unwrap(), TrustedProxies::default());
+
+        // The value a deployment behind Google's load balancer sets.
+        config
+            .apply_env([(
+                "F2Z_RELAY_LISTEN_TRUSTED_PROXIES".to_owned(),
+                "35.191.0.0/16, 130.211.0.0/22".to_owned(),
+            )])
+            .unwrap();
+        config.check().unwrap();
+        let trusted = config.trusted_proxies().unwrap();
+        assert!(trusted.contains("35.191.10.20".parse().unwrap()));
+        assert!(!trusted.contains("10.8.2.30".parse().unwrap()));
+
+        // The file spells the same list, and `--print-config` prints it back.
+        let file = Config::from_toml_str(
+            "[listen]\ntrusted_proxies = [\"35.191.0.0/16\", \"130.211.0.0/22\"]\n",
+        )
+        .unwrap();
+        assert_eq!(file.listen, config.listen);
+        let printed = Config::from_toml_str(&config.to_redacted_toml()).unwrap();
+        assert_eq!(printed.listen, config.listen);
+
+        // Set but empty is the default, not an error.
+        config
+            .apply_env([("F2Z_RELAY_LISTEN_TRUSTED_PROXIES".to_owned(), String::new())])
+            .unwrap();
+        assert_eq!(config.trusted_proxies().unwrap(), TrustedProxies::default());
+    }
+
+    #[test]
+    fn an_unusable_proxy_network_is_refused_at_startup() {
+        let mut config = Config::default();
+        config.listen.trusted_proxies = vec!["35.191.0.0/16".to_owned(), "google".to_owned()];
+        let error = config.check().unwrap_err().to_string();
+        assert!(error.contains("listen.trusted_proxies"), "{error}");
+        assert!(error.contains("google"), "{error}");
     }
 
     #[test]

@@ -129,13 +129,12 @@ fn the_subscription_table_never_renders_an_address() {
 fn a_source_key_is_not_an_address_and_does_not_render() {
     let guard =
         f2z_relay::abuse::AbuseGuard::new(f2z_relay::config::Limits::default(), true, [0x5a; 32]);
-    let peer = std::net::SocketAddr::from(([203, 0, 113, 7], 44_000));
-    let key = guard.key_for(&peer);
+    let key = guard.key_for(std::net::IpAddr::from([203, 0, 113, 7]));
     let rendered = format!("{key:?}");
     assert_eq!(rendered, "SourceKey(<redacted>)");
     // Not the address in any form either — including the decimal octets, which
     // is how a derived `Debug` on `[u8; 4]` would have printed it.
-    for needle in ["203.0.113.7", "203, 0, 113, 7", "cb00", "44000"] {
+    for needle in ["203.0.113.7", "203, 0, 113, 7", "cb00"] {
         assert!(!rendered.contains(needle), "the peer leaked: {rendered}");
     }
 }

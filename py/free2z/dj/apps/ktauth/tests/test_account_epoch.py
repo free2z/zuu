@@ -138,7 +138,7 @@ def account_epoch_of(response) -> int:
     return int.from_bytes(raw[cursor:cursor + 4], "big")
 
 
-def mint(api_client, url, identity_key_b64, intent="reset"):
+def mint(api_client, url, identity_key_b64, intent="bind"):
     response = api_client.post(
         url,
         {"identity_key": identity_key_b64, "intent": intent},
@@ -318,7 +318,7 @@ def test_an_ownership_event_during_signing_refuses_the_assertion(
 
     response = api_client.post(
         url,
-        {"identity_key": identity_key_b64, "intent": "reset"},
+        {"identity_key": identity_key_b64, "intent": "bind"},
         format="json",
     )
 
@@ -341,7 +341,7 @@ def test_a_counter_out_of_range_refuses_rather_than_substituting(
         Creator.objects.filter(pk=caller.pk).update(kt_account_epoch=unusable)
         response = api_client.post(
             url,
-            {"identity_key": identity_key_b64, "intent": "reset"},
+            {"identity_key": identity_key_b64, "intent": "bind"},
             format="json",
         )
         assert response.status_code == 503, response.data

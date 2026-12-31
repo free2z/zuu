@@ -55,12 +55,14 @@ def test_efm_http_paths_return_404(path):
 
 
 def _websocket_url_router(application):
-    """Unwrap ProtocolTypeRouter -> AuthMiddlewareStack -> URLRouter."""
+    """Unwrap ProtocolTypeRouter -> (OriginValidator ->) AuthMiddlewareStack -> URLRouter."""
     node = application.application_mapping["websocket"]
     for _ in range(10):
         if isinstance(node, URLRouter):
             return node
-        node = getattr(node, "inner", None)
+        # OriginValidator calls the wrapped app `application`; the auth and
+        # session middleware call it `inner`.
+        node = getattr(node, "inner", None) or getattr(node, "application", None)
         if node is None:
             break
     raise AssertionError("no URLRouter found under the websocket protocol")

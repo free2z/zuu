@@ -146,65 +146,6 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return createMutation(getOtpEnableCreateMutationOptions(options));
     }
-    export const otpLoginCreate = (
-
- options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
-) => {
-
-
-      return customInstance<void>(
-      {url: `/api/otp/login/`, method: 'POST', signal
-    },
-      options);
-    }
-
-
-
-
-export const getOtpLoginCreateMutationKey = () => ['otpLoginCreate'] as const;
-
-export const getOtpLoginCreateMutationOptions = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpLoginCreate>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
-): CreateMutationOptions<Awaited<ReturnType<typeof otpLoginCreate>>, TError,void, TContext> => {
-
-const mutationKey = getOtpLoginCreateMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof otpLoginCreate>>, void> = () => {
-
-
-          return  otpLoginCreate(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type OtpLoginCreateMutationResult = NonNullable<Awaited<ReturnType<typeof otpLoginCreate>>>
-
-    export type OtpLoginCreateMutationError = unknown
-
-
-    export const createOtpLoginCreate = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpLoginCreate>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient): CreateMutationResult<
-        Awaited<ReturnType<typeof otpLoginCreate>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return createMutation(getOtpLoginCreateMutationOptions(options));
-    }
     /**
  * Begin MFA enrolment and return a new, unverified TOTP secret.
  *

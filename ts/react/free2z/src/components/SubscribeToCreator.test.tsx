@@ -1,12 +1,5 @@
-//  for the CLASSIC bundle. Issue  names this exact call site, and
-// classic is reachable: nginx serves it from `^~ /classic-ui/` and from
-// `@classic_fallback` on `location /` whenever the SSR app is unavailable.
-//
-// The failure it fixes: creator sets 10, the fan's dialog renders "For 10
-// 2Zs per month", the creator raises the price to 999999, the fan clicks
-// SUBSCRIBE on the page they already had open, and the legacy price-less POST
-// charges 999999 -- every server-side check passing, because the request
-// itself resolves the new price. member_price allows six digits.
+// The CLASSIC bundle's membership dialog: it confirms the price it rendered,
+// and a price that changed since is shown and confirmed again, never charged.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
 import { readFileSync } from "fs";
@@ -394,7 +387,7 @@ it("buys on the price-bound route, sending the price it rendered", async () => {
 
   await waitFor(() => expect(mocked.post).toHaveBeenCalled());
   const [url, body, options] = mocked.post.mock.calls[0];
-  // The legacy route carries no price at all; it must not be used here.
+  // The confirmed route, with the price the dialog showed.
   expect(url).toBe("/api/tuzis/subscribe-confirmed/astar");
   expect(body).toEqual({ expected_price: "10", creator_id: 200 });
   expect((options as any).headers["Idempotency-Key"]).toMatch(

@@ -16,12 +16,10 @@ from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 
+from .image_metadata import remove_exif_data
 from .image_utils import create_thumbnail
 from .limits import max_upload_bytes_for
-from .models import (
-    EXIF_TYPES, GenericFile, ImageVariant, Webp,
-    remove_exif_data,
-)
+from .models import EXIF_TYPES, GenericFile, ImageVariant, Webp
 from .serializers import FeaturedImageSerializer, GenericFileSerializer
 from .filters import GenericFileFilter
 from .validation import UploadTypeError, validate_upload
@@ -59,7 +57,7 @@ def _bad_request(detail):
 
 def try_strip_metadata(file, mime_type=None):
     """
-    Strip EXIF from jpeg/png. `mime_type` is the *sniffed* type from
+    Strip EXIF from jpeg/png/webp. `mime_type` is the *sniffed* type from
     `validate_upload` — before  this keyed off the client-supplied
     `file.content_type`, so a lie about the type also skipped the strip.
     """

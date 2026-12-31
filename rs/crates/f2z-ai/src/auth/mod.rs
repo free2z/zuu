@@ -248,7 +248,11 @@ pub fn from_config(config: &crate::config::AuthConfig) -> Result<Arc<dyn Gatekee
         config.jwks_min_refetch,
     ));
     let store: Option<Arc<dyn store::Store>> = match &config.redis_url {
-        Some(url) => Some(Arc::new(store::RedisStore::new(url, config.redis_timeout)?)),
+        Some(url) => Some(Arc::new(store::RedisStore::new(
+            url,
+            config.redis_tls_ca.as_deref(),
+            config.redis_timeout,
+        )?)),
         None => {
             tracing::warn!(
                 "no Redis configured: revocation goes to the epoch endpoint on every call and \

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from . import redirects
 from .models import CapPeriod
 from .scopes import ALL_SCOPES
 
@@ -58,6 +59,12 @@ class AuthorizationRequestSerializer(serializers.Serializer):
     )
 
 
+SELF_REGISTERED_HELP = (
+    "The app registered itself through `/api/oauth/register` and no account "
+    "owns it: nobody has verified its name or who made it."
+)
+
+
 class ConsentApplicationSerializer(serializers.Serializer):
     client_id = serializers.CharField()
     name = serializers.CharField()
@@ -66,6 +73,7 @@ class ConsentApplicationSerializer(serializers.Serializer):
     privacy_url = serializers.CharField(allow_blank=True)
     terms_url = serializers.CharField(allow_blank=True)
     first_party = serializers.BooleanField()
+    self_registered = serializers.BooleanField(help_text=SELF_REGISTERED_HELP)
     child_directed = serializers.BooleanField(
         help_text="The developer registered the app as directed to children or "
                   "to all ages: the screen addresses the adult account holder.",
@@ -86,6 +94,18 @@ class ConsentPromptSerializer(serializers.Serializer):
 
     signed_in_username = serializers.CharField()
     application = ConsentApplicationSerializer()
+    redirect_kind = serializers.ChoiceField(
+        choices=[redirects.KIND_HTTPS, redirects.KIND_LOOPBACK, redirects.KIND_PRIVATE_SCHEME],
+        help_text="Where the authorization code goes: an `https` site, or an "
+                  "app on this device (`loopback`, `private_scheme`).",
+    )
+    redirect_host = serializers.CharField(
+        allow_null=True,
+        help_text="The host (with any non-default port) this request's "
+                  "redirect goes to, as a browser writes it; the scheme for "
+                  "`private_scheme`. Null when it is not a plain ASCII host, "
+                  "which a self-registered app may not use.",
+    )
     scopes = serializers.ListField(
         child=serializers.CharField(),
         help_text="The requested scopes, in request order.",

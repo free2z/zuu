@@ -1205,7 +1205,12 @@ async fn the_redis_store_against_a_real_redis() {
         return;
     };
     use f2z_ai::auth::store::RedisStore;
-    let store = RedisStore::new(&SecretString::from(url.clone()), Duration::from_secs(2)).unwrap();
+    let store = RedisStore::new(
+        &SecretString::from(url.clone()),
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
     let client = redis::Client::open(url).unwrap();
     let mut raw = client.get_multiplexed_async_connection().await.unwrap();
     let ns = format!("f2zaitest{}", std::process::id());
@@ -1317,7 +1322,12 @@ async fn the_form_reservation_against_a_real_redis() {
     use f2z_ai::auth::store::RedisStore;
     use f2z_ai::idempotency::FormStore;
     let store = Arc::new(
-        RedisStore::new(&SecretString::from(url.clone()), Duration::from_secs(2)).unwrap(),
+        RedisStore::new(
+            &SecretString::from(url.clone()),
+            None,
+            Duration::from_secs(2),
+        )
+        .unwrap(),
     );
     let ns = format!("f2zaiform{}", std::process::id());
     let (a, b) = (format!("{ns}:a"), format!("{ns}:b"));
@@ -1448,7 +1458,7 @@ async fn the_gate_on_a_real_redis() {
     set(format!("{ns}:agen:{CLIENT}:{SUB}"), "2").await;
 
     let store: Arc<dyn Store> =
-        Arc::new(RedisStore::new(&SecretString::from(url), Duration::from_secs(1)).unwrap());
+        Arc::new(RedisStore::new(&SecretString::from(url), None, Duration::from_secs(1)).unwrap());
     let endpoint =
         reqwest::Url::parse(&format!("{}/api/oauth/internal/epoch/", h.idp.issuer)).unwrap();
     h.idp.set_epoch(EpochMode::Status(503));
@@ -1681,6 +1691,7 @@ async fn real_redis_outage_refuses_admission_and_recovers_without_app_bucket() {
     let store = Arc::new(
         f2z_ai::auth::store::RedisStore::new(
             &SecretString::from(proxy_url.to_string()),
+            None,
             Duration::from_millis(150),
         )
         .unwrap(),

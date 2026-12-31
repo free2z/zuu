@@ -135,14 +135,10 @@ _MAX_LOGGED_FIELD_CHARS = 200
 #``IGNORE_EXCEPTIONS`` is False or absent (a misconfiguration this exists
 #to survive).
 #* ``CompressorError`` — django_redis failed to decompress a cached payload.
-#* ``pickle.UnpicklingError`` / ``EOFError`` — the value under the key is
-#corrupt or was written by something else. django_redis wraps the *transport*
-#only; deserialization happens after that guard, so these arrive raw. This
-#is still a counter-store fault, and the alternative is a 500 for every
-#caller sharing that key until it expires — a fail-*closed* regression the
-#old catch-all did not have. A hostile pickle payload can technically raise
-#anything at all; those residual types 500, which is the right answer for
-#something that is no longer "the cache misbehaved".
+#* ``pickle.UnpicklingError`` / ``EOFError`` — a cache that pickles its values
+#(``LocMemCache``) could not read one back. The shared Redis caches store
+#JSON, and their client answers an unreadable value as a miss
+#(``dj.free2z.cache_values``), so neither type comes from them.
 #* ``redis.RedisError`` — the whole redis-py family. django_redis's
 #``omit_exception`` re-raises ``e.__cause__`` rather than its own wrapper
 #when exceptions are not ignored, so the *raw* ``redis.exceptions.*``
@@ -1166,11 +1162,6 @@ DEFAULT_ANON_EXEMPT_VIEWS = frozenset({
     # not retry, so throttling them loses recordings.
     "dj.apps.dyte.views.webhook",
     "dj.apps.dyte.views.webhook_recording_status_update",
-    # Answers only the AI gateway's shared-secret bearer, and is what the
-    # gateway falls back to when the Redis publication is missing -- a
-    # per-address bucket on the gateway's few egress addresses would turn a
-    # Redis blip into a gateway outage. The secret is the admission control.
-    "dj.apps.oidc.views.InternalEpochView",
     # Crawlers must not be rate-limited.
     "dj.apps.g12f.views.sitemap.SitemapIndexView",
     "dj.apps.g12f.views.sitemap.SitemapChunkView",
@@ -1206,6 +1197,27 @@ class DefaultAnonRateThrottle(PublicAnonRateThrottle):
         if request.user and request.user.is_authenticated:
             return None
         if view is not None and view_label(type(view)) in DEFAULT_ANON_EXEMPT_VIEWS:
+            return None
+        ident = anonymous_client_ident(request)
+        if ident is None:
+            return None
+        return self.cache_format % {'scope': self.scope, 'ident': ident}
+
+
+class InternalEpochRateThrottle(PublicAnonRateThrottle):
+    """Requests to the internal epoch endpoint that are not the AI gateway's.
+
+    The gateway falls back to that endpoint when the Redis publication is
+    missing, for every user at once and from a few egress addresses, so a
+    request carrying its bearer is never counted: a per-address bucket would
+    turn a Redis blip into a gateway outage. Everything else is refused by the
+    view anyway and is paced here, per public client.
+    """
+
+    scope = 'internal-epoch'
+
+    def get_cache_key(self, request, view):
+        if view is not None and view.is_gateway_request(request):
             return None
         ident = anonymous_client_ident(request)
         if ident is None:
@@ -1411,6 +1423,9 @@ OIDC_AUTHORIZE_THROTTLES = _public(OIDCAuthorizeAnonRateThrottle)
 #Machine-paced; isolated from the consent step.
 OIDC_TOKEN_THROTTLES = _public(OIDCTokenAnonRateThrottle)
 
+#The AI gateway's epoch lookup. Counts only callers that are not the gateway.
+INTERNAL_EPOCH_THROTTLES = _public(InternalEpochRateThrottle)
+
 #Stateless Zcash challenge issuance needs a bounded admission brake. The
 #first custom throttle atomically charges the authoritative client and parses
 #the bounded body. Lazy inherited authentication then runs in the normal user
@@ -1430,6 +1445,29 @@ ZCASH_CHALLENGE_THROTTLES = [
 #authenticated association; issuance traffic cannot consume it.
 ZCASH_LOGIN_THROTTLES = [
     ZcashLoginAdmissionThrottle,
+    AuthenticatedUserRateThrottle,
+]
+
+
+class PasswordChangeRateThrottle(
+    FailClosedAuthThrottleMixin, AuthenticatedUserRateThrottle
+):
+    """Per-account pacer for the two routes that change a password.
+
+    Both ask for the current password and hash it, so this is a credential
+    scope and refuses when its counter store is down. Keyed on the account
+    and never on an address (inherited). It paces requests; the count of
+    *failed* passwords is kept by ``dj.apps.otp.password_admission``.
+    """
+
+    scope = 'password-change'
+
+
+#``/api/emails/change-password`` and ``/api/auth/password/change/``: one
+#shared bucket, then the global authenticated ceiling that setting
+#``throttle_classes`` would otherwise replace.
+PASSWORD_CHANGE_THROTTLES = [
+    PasswordChangeRateThrottle,
     AuthenticatedUserRateThrottle,
 ]
 

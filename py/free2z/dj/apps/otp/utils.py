@@ -18,6 +18,10 @@ from .models import OTPSecret
 INVALID_OTP_TOKEN_MESSAGE = "Invalid OTP token."
 TOTP_ATTEMPT_LIMIT = 5
 TOTP_ATTEMPT_TTL_SECONDS = 300
+# Which per-account count a guess belongs to. Turning two-factor on or off
+# keeps its own, so slips in the settings never delay a sign-in or a reset.
+TOTP_ACCOUNT_SCOPE = 'account'
+TOTP_SETTINGS_SCOPE = 'settings'
 
 logger = logging.getLogger(__name__)
 
@@ -151,14 +155,18 @@ def factor_binding(factor):
     ).hexdigest()
 
 
-def lock_factor(user):
+def lock_factor(user, *, no_key=False):
     """Account first, then existing factor, including pending enrolment.
 
     The account lock closes the absent-row gap. Call inside the issuer's
     transaction and retain it until credential issuance has completed.
     All enrolment mutations use this same order.
+
+    ``no_key`` takes the account FOR NO KEY UPDATE. That still excludes every
+    enrolment mutation (they take FOR UPDATE) but admits the KEY SHARE of a
+    foreign-key check, for an issuer that goes on to wait for another row.
     """
-    get_user_model().objects.select_for_update().only('pk').get(pk=user.pk)
+    get_user_model().objects.select_for_update(no_key=no_key).only('pk').get(pk=user.pk)
     return OTPSecret.objects.select_for_update().filter(user_id=user.pk).first()
 
 
@@ -201,18 +209,37 @@ def check_user_totp(user, token) -> TotpGate:
         user._verified_totp_binding = ''
         if otp_secret is None or not otp_secret.is_active:
             return TotpGate.NOT_ENROLLED
-        # A shared per-account budget complements source-IP throttles. New
-        # clients, routes or source addresses must not reopen six-digit guesses.
-        attempt = claim_totp_attempt('account', user.pk, TOTP_ATTEMPT_TTL_SECONDS)
-        if attempt is None:
-            return TotpGate.REFUSED
-        if attempt > TOTP_ATTEMPT_LIMIT:
-            return TotpGate.EXHAUSTED
-        if consume_token(otp_secret, token):
-            user._verified_totp_binding = factor_binding(otp_secret)
-            clear_totp_attempt('account', user.pk)
-            return TotpGate.VERIFIED
+        return check_locked_factor(user, otp_secret, token)
+
+
+def check_locked_factor(
+    user, otp_secret, token, *, scope=TOTP_ACCOUNT_SCOPE,
+) -> TotpGate:
+    """Count one guess against a per-account budget, then verify it.
+
+    The one place a code is compared. ``scope`` names the budget; every route
+    that signs somebody in or issues a credential uses the default, shared
+    one.
+
+    ``otp_secret`` is the row :func:`lock_factor` returned, still locked by
+    the caller's transaction, and it is judged whether or not it is active
+    yet: enrolment verifies a pending row, and turning the factor off verifies
+    whichever row is there. So the answer is ``VERIFIED``, ``REFUSED`` or
+    ``EXHAUSTED``, never ``NOT_ENROLLED``. A caller that lets accounts without
+    a factor through wants :func:`check_user_totp`.
+    """
+    # A shared per-account budget complements source-IP throttles. New
+    # clients, routes or source addresses must not reopen six-digit guesses.
+    attempt = claim_totp_attempt(scope, user.pk, TOTP_ATTEMPT_TTL_SECONDS)
+    if attempt is None:
         return TotpGate.REFUSED
+    if attempt > TOTP_ATTEMPT_LIMIT:
+        return TotpGate.EXHAUSTED
+    if consume_token(otp_secret, token):
+        user._verified_totp_binding = factor_binding(otp_secret)
+        clear_totp_attempt(scope, user.pk)
+        return TotpGate.VERIFIED
+    return TotpGate.REFUSED
 
 
 def verify_user_totp(user, token):

@@ -17,7 +17,7 @@ from dj.apps.g12f.serializers.creator import (
     CreatorLoginSerializer,
     CreatorPasswordChangeSerializer,
 )
-from dj.apps.g12f.views.creator import CreatorLoginView
+from dj.apps.g12f.views.creator import CreatorLoginView, CreatorPasswordChangeView
 
 
 def test_dj_rest_auth_resolves_creator_auth_serializers():
@@ -41,7 +41,9 @@ def test_dj_rest_auth_resolves_creator_auth_serializers():
     # custom serializer, which is what this test has always been about.
     assert login_view is CreatorLoginView
     assert issubclass(login_view, LoginView)
-    assert password_change_view is PasswordChangeView
+    # Likewise a throttled subclass, and nothing else about it changed.
+    assert password_change_view is CreatorPasswordChangeView
+    assert issubclass(password_change_view, PasswordChangeView)
 
     # /api/auth/login/ is the only enforcement point for reCAPTCHA. The
     # password-change serializer also owns the shared TOTP gate, while this

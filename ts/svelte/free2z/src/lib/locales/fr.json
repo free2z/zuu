@@ -390,12 +390,13 @@
     "revenueShare": "Vérification des créateurs",
     "checkingSession": "Vérification de votre session…",
     "signedOut": {
-      "emailChanged": "Votre adresse e-mail a été modifiée ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous pour continuer.",
+      "emailChanged": "Vous avez demandé à modifier votre adresse e-mail ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous, puis vérifiez l’adresse enregistrée dans les paramètres.",
       "emailRemoved": "Votre adresse e-mail a été supprimée ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous pour continuer.",
       "sessionExpired": "Votre session est terminée. Reconnectez-vous pour continuer.",
       "reauthenticate": "L'app que vous connectez vous demande de confirmer qu'il s'agit bien de vous. Reconnectez-vous pour continuer.",
       "confirmLimit": "Augmenter la limite de dépense d’une app nécessite une connexion récente. Reconnectez-vous pour continuer.",
-      "deleteAccount": "La suppression de votre compte nécessite une connexion récente. Reconnectez-vous pour continuer."
+      "deleteAccount": "La suppression de votre compte nécessite une connexion récente. Reconnectez-vous pour continuer.",
+      "confirmLink": "Pour connecter votre compte à un assistant, une nouvelle connexion est nécessaire. Reconnectez-vous pour continuer."
     },
     "signInAgain": "Reconnectez-vous"
   },
@@ -2698,6 +2699,7 @@
       "updating": "Mise à jour…",
       "signOutEverywhereWarning": "Par sécurité, modifier ou supprimer votre adresse e-mail confirmée vous déconnecte sur tous vos appareils, y compris celui-ci.",
       "reauthenticate": "Reconnectez-vous pour modifier votre adresse de récupération. Saisissez à nouveau l’adresse après la connexion.",
+      "reauthenticateRemoval": "Reconnectez-vous pour supprimer votre adresse de récupération.",
       "deleteAccount": "Supprimer le compte",
       "deleteAccountDescription": "Supprimer définitivement ce compte et vous déconnecter partout.",
       "deleteAccountLink": "Supprimer le compte…",
@@ -2801,7 +2803,7 @@
     },
     "ppv": {
       "description": "Cette diffusion est accessible à la carte. Vous serez facturé à la minute pendant le visionnage.",
-      "entryReserve": "La connexion réserve {amount} 2Z pour 30 minutes. Cinq minutes avant chaque échéance, nous essayons de réserver automatiquement 30 minutes de plus. Si le renouvellement échoue, la séance se termine à la fin de la période réservée. La durée maximale est de 23 h 30 par séance. Chaque minute entamée est facturée, avec un total arrondi au 2Z supérieur, plus 1 2Z par paire de minutes. Le solde inutilisé est libéré au traitement de votre départ ou à l’expiration de la réserve.",
+      "entryReserve": "Pour rejoindre, gardez au moins {amount} 2Z sur votre solde. Rien n'est prélevé à l'avance : vous payez les minutes que vous regardez.",
       "loginRequired": "Veuillez vous connecter pour débloquer la diffusion.",
       "pricePerMinute": "Prix : {amount} 2Z par minute",
       "priceUnavailable": "indisponible",
@@ -3222,7 +3224,15 @@
       "createLink": "Créer un lien de consentement",
       "reviewLink": "Continuer vers le consentement du compte",
       "linkExpiry": "Ce lien expire dans 10 minutes. Après approbation, demandez à votre assistant de lister à nouveau les comptes.",
-      "addFailed": "La demande de liaison du compte n’a pas pu être confirmée. Aucun accès n’est accordé tant que le compte indiqué ne l’a pas approuvé. Vérifiez les applications connectées avant de réessayer."
+      "addFailed": "La demande de liaison du compte n’a pas pu être confirmée. Aucun accès n’est accordé tant que le compte indiqué ne l’a pas approuvé. Vérifiez les applications connectées avant de réessayer.",
+      "reauth": "Pour approuver ces autorisations, reconnectez-vous. Si votre compte utilise l’authentification à deux facteurs, vous aurez besoin de votre code. Vous serez déconnecté de Free2Z puis ramené à cette demande."
+    },
+    "selfRegistered": {
+      "title": "App non vérifiée",
+      "body": "Cette app s’est enregistrée elle-même. Free2Z n’a vérifié ni son nom ni son créateur.",
+      "site": "Si vous autorisez l’accès, il sera envoyé à ce site :",
+      "device": "Si vous autorisez l’accès, il sera envoyé à une app de cet appareil :",
+      "check": "Ne continuez que si vous avez lancé cette connexion vous-même et reconnaissez sa destination."
     }
   },
   "translationJobs": {

@@ -33,6 +33,11 @@ page was saved stops being advertised immediately, and a subscriber-only
 page never exposes a body image at all: its body is paid content.
 """
 import re
+import time
+from typing import NamedTuple
+
+from django.db import OperationalError, connections, transaction
+from django.db.models import Q
 
 from dj.apps.g12f.embedded_media import (
     EMBED_DIRECTIVE_RE,
@@ -50,20 +55,45 @@ MAX_BODY_IMAGE_CANDIDATES = 20
 # Inline Markdown image: ``![alt](dest)``, ``![alt](<dest>)`` and either form
 # followed by a quoted or parenthesized title. Reference-style images
 # (``![alt][ref]``) are not supported by the editor and are not matched.
+#
+# An escaped ``\![`` opens no image. Neither the alt text, the ``<dest>`` nor a
+# parenthesized title may contain its own opener, as in CommonMark for the last
+# two; for alt text the nested image is matched on its own instead. That also
+# keeps the scan linear when a body holds many unterminated openers.
 MARKDOWN_IMAGE_RE = re.compile(
-    r"!\[(?:[^\]\\\n]|\\.)*\]"
-    r"\(\s*(?:<([^>\n]+)>|([^\s()<>]+))"
-    r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\)))?\s*\)"
+    r"(?<!\\)(?:\\\\)*!\[(?:(?!!\[)[^\]\\\n]|\\.)*\]"
+    r"\(\s*(?:<([^<>\n]+)>|([^\s()<>]+))"
+    r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\s*\)"
 )
 
-# Inline code spans: a run of backticks closed by a run of the same length on
-# the same line. Not a full CommonMark implementation; over-stripping only
-# makes a page fall back to the default image, which is the safe direction.
-INLINE_CODE_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+BACKTICKS_RE = re.compile(r"`+")
 
 
-def _blank(match):
-    return " " * len(match.group(0))
+def _blank_inline_code(line: str) -> str:
+    """Replace inline code spans with spaces.
+
+    A span is a run of backticks closed by the next run of exactly the same
+    length, as in CommonMark, but only on one line. Each run is visited once,
+    so a body full of unclosed runs costs no more than any other.
+    """
+    runs = [match.span() for match in BACKTICKS_RE.finditer(line)]
+    closer = [None] * len(runs)
+    next_of_length = {}
+    for index in range(len(runs) - 1, -1, -1):
+        length = runs[index][1] - runs[index][0]
+        closer[index] = next_of_length.get(length)
+        next_of_length[length] = index
+    parts = []
+    index = position = 0
+    while index < len(runs):
+        if closer[index] is None:
+            index += 1
+            continue
+        start, end = runs[index][0], runs[closer[index]][1]
+        parts += [line[position:start], " " * (end - start)]
+        position = end
+        index = closer[index] + 1
+    return "".join(parts) + line[position:]
 
 
 def body_image_upload_names(content: str):
@@ -76,7 +106,10 @@ def body_image_upload_names(content: str):
     """
     normalized = (content or "").replace("\r\n", "\n").replace("\r", "\n")
     normalized = FRONTMATTER_RE.sub("", normalized, count=1)
-    visible = INLINE_CODE_RE.sub(_blank, _strip_fenced_blocks(normalized))
+    visible = "\n".join(
+        _blank_inline_code(line)
+        for line in _strip_fenced_blocks(normalized).split("\n")
+    )
 
     found = []
     for match in MARKDOWN_IMAGE_RE.finditer(visible):
@@ -135,28 +168,131 @@ def derive_body_image_id(content: str, creator_id, files=None):
     return None
 
 
-def backfill_body_images(zpage_model, files, using, batch_size=500):
-    """Set ``body_image`` for every existing page from its current body.
+def hold_body_image_id(derived, content: str, creator_id, using):
+    """``derived``, kept from being deleted until the transaction ends.
 
-    Idempotent and batched by primary key. Writes ``body_image`` only, via a
-    queryset update, so ``updated_at`` and every freshness timestamp are left
-    alone: deriving a preview is not an edit.
+    An upload can be deleted after it was chosen and before the page commits,
+    and the foreign key would then refuse the whole save. ``FOR KEY SHARE`` is
+    the lock that check takes itself: it makes a delete wait and nothing else.
+    If the upload is already gone, the next eligible one takes its place.
+    """
+    from dj.apps.uploads.models import GenericFile
+    table = connections[using].ops.quote_name(GenericFile._meta.db_table)
+    while derived is not None:
+        with connections[using].cursor() as cursor:
+            cursor.execute(
+                f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE",
+                [derived],
+            )
+            if cursor.fetchone():
+                break
+        derived = derive_body_image_id(
+            content, creator_id, GenericFile.objects.using(using),
+        )
+    return derived
+
+
+# How long one backfill write waits for a row an editor or a delete holds. It
+# is shorter than PostgreSQL's one-second ``deadlock_timeout``, so if the two
+# ever wait on each other it is the backfill that yields, not the request.
+BACKFILL_LOCK_TIMEOUT = "500ms"
+BACKFILL_ATTEMPTS = 5
+BACKFILL_FIELDS = ("pk", "content", "creator_id", "body_image_id")
+LOCK_NOT_AVAILABLE = "55P03"
+DEADLOCK_DETECTED = "40P01"
+
+
+class BackfillResult(NamedTuple):
+    """``changed`` pages were rewritten. ``contended`` pages kept changing or
+    stayed locked through every attempt; run it again to settle them."""
+
+    changed: int
+    contended: int
+
+
+def _store_if_unchanged(queryset, files, using, row, derived):
+    """Write ``derived`` only if the page is still exactly ``row``.
+
+    The comparison is part of the ``UPDATE``, so PostgreSQL re-evaluates it
+    against the committed row after waiting for a concurrent writer. The chosen
+    upload is locked first, the order an upload delete uses, so it cannot be
+    deleted or switched to another access level before this commits.
+    """
+    pk, content, creator_id, current = row
+    with transaction.atomic(using=using):
+        with connections[using].cursor() as cursor:
+            cursor.execute(f"SET LOCAL lock_timeout = '{BACKFILL_LOCK_TIMEOUT}'")
+        if derived is not None and not files.filter(
+            pk=derived, **eligible_body_image_filter(creator_id),
+        ).select_for_update(no_key=True).values_list("pk", flat=True).first():
+            return False
+        return bool(
+            queryset.filter(
+                pk=pk, content=content, creator_id=creator_id,
+                body_image_id=current,
+            ).update(body_image_id=derived)
+        )
+
+
+def _converge_page(queryset, files, using, row):
+    """Make one page's stored preview match its body.
+
+    ``True`` if it was rewritten, ``False`` if nothing was needed, ``None`` if
+    it could not be settled within ``BACKFILL_ATTEMPTS``.
+    """
+    pk, *_ = row
+    for attempt in range(BACKFILL_ATTEMPTS):
+        if attempt:
+            time.sleep(0.1 * attempt)
+            row = queryset.filter(pk=pk).values_list(*BACKFILL_FIELDS).first()
+            if row is None:
+                return False
+        _pk, content, creator_id, current = row
+        derived = derive_body_image_id(content, creator_id, files)
+        if derived == current:
+            return False
+        try:
+            if _store_if_unchanged(queryset, files, using, row, derived):
+                return True
+        except OperationalError as exc:
+            # psycopg 3 names it ``sqlstate``, psycopg2 ``pgcode``.
+            cause = exc.__cause__
+            state = getattr(cause, "sqlstate", None) or getattr(
+                cause, "pgcode", None)
+            if state not in (LOCK_NOT_AVAILABLE, DEADLOCK_DETECTED):
+                raise
+    return None
+
+
+def backfill_body_images(zpage_model, files, using, batch_size=500):
+    """Make every page's ``body_image`` match its current body.
+
+    Safe to run while pages are being edited, to stop at any point and to run
+    again: each page commits on its own and a page that already matches is not
+    written. Pages that no longer reference an upload but still store a preview
+    are included, because a release that predates the column can leave them that
+    way. Writes ``body_image`` only, via a queryset update, so ``updated_at``
+    and every freshness timestamp are left alone: deriving a preview is not an
+    edit. See ``docs/free2z/backend/zpage-preview-image-rollout.md``.
     """
     queryset = zpage_model._base_manager.using(using)
+    candidates = queryset.filter(
+        Q(content__contains="/uploadz/") | Q(body_image_id__isnull=False)
+    )
     last_pk = 0
-    changed = 0
+    changed = contended = 0
     while True:
         rows = list(
-            queryset.filter(pk__gt=last_pk, content__contains="/uploadz/")
+            candidates.filter(pk__gt=last_pk)
             .order_by("pk")
-            .values_list("pk", "content", "creator_id", "body_image_id")
-            [:batch_size]
+            .values_list(*BACKFILL_FIELDS)[:batch_size]
         )
         if not rows:
-            return changed
-        for pk, content, creator_id, current in rows:
-            derived = derive_body_image_id(content, creator_id, files)
-            if derived != current:
-                queryset.filter(pk=pk).update(body_image_id=derived)
+            return BackfillResult(changed, contended)
+        for row in rows:
+            outcome = _converge_page(queryset, files, using, row)
+            if outcome is None:
+                contended += 1
+            elif outcome:
                 changed += 1
         last_pk = rows[-1][0]

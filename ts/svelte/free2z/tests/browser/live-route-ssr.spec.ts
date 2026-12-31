@@ -317,7 +317,6 @@ test.describe("#2420 paid-stream links unfurl as the creator's card", () => {
               streams: [
                 {
                   type: "ppv",
-                  price_per_minute: "2.00",
                   participant_count: 1,
                   session_id: "00000000-0000-4000-8000-000000000012",
                 },
@@ -364,11 +363,6 @@ test.describe("#2420 paid-stream links unfurl as the creator's card", () => {
               id: 4498,
               username: "profilefixture",
             });
-          await page
-            .locator(
-              '[data-testid="ppv-start-watching"], [data-testid="ppv-retry-join"]',
-            )
-            .click();
           await expect
             .poll(
               () =>

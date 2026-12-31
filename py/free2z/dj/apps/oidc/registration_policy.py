@@ -152,7 +152,7 @@ def host_is_first_party_site(host: str | None) -> bool:
 _DNS_HOST = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*")
 
 
-def _serialized_host(host: str) -> str | None:
+def serialized_host(host: str) -> str | None:
     """``host`` as a browser serializes it in ``Origin``, or ``None`` when
     it is not one this module can vouch for. The shapes a browser would
     REWRITE (``127.1``, ``0x7f.1``, a padded IPv6, percent-escapes) are
@@ -160,9 +160,13 @@ def _serialized_host(host: str) -> str | None:
     CORS check fails is the silent misconfiguration this exists to stop."""
     if ":" in host:
         try:
-            return f"[{ipaddress.IPv6Address(host).compressed}]"
+            address = ipaddress.IPv6Address(host)
         except ValueError:
             return None
+        # Browsers refuse a zone id and write an IPv4-mapped address in hex.
+        if address.scope_id or address.ipv4_mapped:
+            return None
+        return f"[{address.compressed}]"
     if not _DNS_HOST.fullmatch(host):
         return None
     # WHATWG: a host whose last label is numeric is parsed as IPv4, so it
@@ -215,7 +219,7 @@ def origin_problem(origin: str) -> str | None:
     if host_is_first_party_site(ascii_host):
         return ("an origin on a Free2Z domain is not allowed: it is same-site "
                 "with Free2Z and would receive its cookies")
-    netloc_host = _serialized_host(ascii_host)
+    netloc_host = serialized_host(ascii_host)
     if netloc_host is None:
         return "not a valid host name"
     canonical = f"https://{netloc_host}" + (f":{port}" if port not in (None, 443) else "")

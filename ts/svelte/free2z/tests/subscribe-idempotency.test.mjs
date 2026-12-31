@@ -1225,13 +1225,11 @@ for (const relative of CALL_SITES) {
   });
 }
 
-//the legacy POST /subscribe/ carries no price, so a creator who
-// raises theirs between the dialog rendering and the click is paid the new
-// amount while the fan confirmed the old one. Both surfaces now use the
-// confirmed route and send the price they RENDERED as `expected_price`; the
-// server binds the debit to it under the creator row lock and answers
-// 409 `price_changed` (with `current_price`) instead of charging anything
-// else. These are source assertions for the same reason as above: the click
+// Both surfaces use the confirmed route and send the price they RENDERED as
+// `expected_price`; the server binds the debit to it under the creator row
+// lock and answers 409 `price_changed` (with `current_price`) instead of
+// charging anything else. These are source assertions for the same reason as
+// above: the click
 // path needs a session and a real dialog.
 for (const relative of CALL_SITES) {
   test(`${relative} binds the debit to the price it rendered (#1584)`, () => {
@@ -1239,7 +1237,7 @@ for (const relative of CALL_SITES) {
     assert.doesNotMatch(
       source,
       /tuzisSubscribeCreate\b/,
-      "the legacy price-less subscribe POST must not be called from the UI",
+      "the UI must buy memberships through the confirmed route",
     );
     // `expectedPrice` is the rendered `price`, captured before the request;
     // a re-read at send time would be the very thing the issue describes.

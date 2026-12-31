@@ -83,6 +83,15 @@ the user's server alias in their name without implying a verified or
 first-party application. Names containing controls or invisible characters
 are rejected.
 
+The consent step marks a client that registered itself and has no owning
+account with `application.self_registered: true`. Every consent answer also
+carries `redirect_kind` (`https`, `loopback` or `private_scheme`) and
+`redirect_host`: the host, with any non-default port, that the authorization
+code goes to, or the scheme for `private_scheme`. The consent page shows the
+marker and the destination for these clients. Their redirect hosts must be
+plain ASCII, written as a browser writes them, so that what is shown is where
+the browser goes.
+
 Mobile guidance, both platforms equal:
 
 - **iOS:** `ASWebAuthenticationSession` with the claimed universal link as

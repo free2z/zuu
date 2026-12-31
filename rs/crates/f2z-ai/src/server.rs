@@ -55,6 +55,7 @@ use axum::http::{HeaderValue, Request, Response, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use f2z_ai_proto::ErrorCode;
+use f2z_client_addr::TrustedProxies;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -246,6 +247,7 @@ impl Gateway {
                 header_read: config.header_read_timeout,
                 write_stall: config.delivery_stall,
             },
+            config.trusted_proxies.clone(),
             Some((Arc::clone(&metrics), crate::metrics::Listener::Public)),
             public_rx,
             config.abort_grace,
@@ -258,6 +260,7 @@ impl Gateway {
                 header_read: config.header_read_timeout,
                 write_stall: config.delivery_stall,
             },
+            TrustedProxies::default(),
             Some((Arc::clone(&metrics), crate::metrics::Listener::Admin)),
             admin_rx,
             Duration::from_secs(1),

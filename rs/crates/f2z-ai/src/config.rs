@@ -54,12 +54,15 @@
 //! auth_epoch_endpoint = "http://web.tuzi.svc:8000/api/oauth/internal/epoch/"
 //! auth_epoch_token_file = "/var/run/secrets/oidc-internal"   # or F2Z_AI_AUTH_EPOCH_TOKEN
 //! redis_url_file = "/var/run/secrets/redis-url"              # or F2Z_AI_REDIS_URL
+//! redis_tls_ca_file = "/etc/redis/ca.pem"  # or the PEM text itself in `redis_tls_ca`
 //! redis_namespace = "free2z"   # the IdP's OIDC_EPOCH_REDIS_NAMESPACE (its DBNAME)
 //! ```
 //!
 //! Token verification is **on** when `auth_epoch_endpoint` and its token are
 //! configured, and then every `/v1/chat` needs a valid token. Without them
 //! the gateway refuses every call `503` — it never serves unauthenticated.
+//! A `rediss://` URL connects with TLS and always verifies the server; its CA
+//! is `redis_tls_ca`, or `redis_tls_ca_file`, unless a public one signed it.
 //! Redis is optional: without it revocation always asks the endpoint and the
 //! limits are per pod. The epoch endpoint may be plain `http://` (an
 //! in-cluster Service); the issuer and `auth_jwks_uri` must be `https://`
@@ -71,6 +74,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use f2z_client_addr::TrustedProxies;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 
@@ -141,6 +145,9 @@ pub struct AuthConfig {
     /// The shared Redis. `None` = revocation via the endpoint only, limits
     /// per pod.
     pub redis_url: Option<SecretString>,
+    /// PEM certificates of the CA that signed the certificate of a `rediss://`
+    /// server ([`crate::auth::store::client`]). `None` = Mozilla's roots.
+    pub redis_tls_ca: Option<String>,
     /// The key namespace the IdP publishes under.
     pub redis_namespace: String,
     /// Per Redis call.
@@ -178,6 +185,7 @@ impl Default for AuthConfig {
             epoch_token: None,
             epoch_timeout: Duration::from_millis(1000),
             redis_url: None,
+            redis_tls_ca: None,
             redis_namespace: "free2z".to_owned(),
             redis_timeout: Duration::from_millis(250),
             rate_user_per_minute: 60,
@@ -204,6 +212,7 @@ impl fmt::Debug for AuthConfig {
             )
             .field("epoch_timeout", &self.epoch_timeout)
             .field("redis_url", &self.redis_url.as_ref().map(|_| "[REDACTED]"))
+            .field("redis_tls_ca", &self.redis_tls_ca.is_some())
             .field("redis_namespace", &self.redis_namespace)
             .field("redis_timeout", &self.redis_timeout)
             .field("rate_user_per_minute", &self.rate_user_per_minute)
@@ -297,10 +306,16 @@ pub struct Config {
     /// `Retry-After`. Without it, `max_concurrent_calls` × 20 MiB would be
     /// the memory bound.
     pub max_upload_buffer_bytes: usize,
-    /// Pending authentication checks sharing one accepted socket peer IP.
-    /// Size for ingress fan-in and authentication latency; forwarded headers
-    /// do not change peer attribution. Valid range: 1..=65,536.
+    /// Pending authentication checks per client address: the socket peer, or
+    /// the client a peer in `trusted_proxies` reports. An ingress that is not
+    /// listed there counts as one client, so size for its fan-in and the
+    /// authentication latency. Valid range: 1..=65,536.
     pub max_pre_auth_uploads_per_peer: usize,
+    /// The load balancer or reverse proxy networks in front of the public
+    /// listener, as CIDRs. `X-Forwarded-For` is read from these peers only,
+    /// by the rule in [`f2z_client_addr`]. Empty, the default, reads it from
+    /// nobody.
+    pub trusted_proxies: TrustedProxies,
     /// How often the catalogue source is polled.
     pub catalog_poll: Duration,
     /// How far (seconds of `issued_at`) below the newest catalogue installed
@@ -386,6 +401,7 @@ impl Default for Config {
             max_body_bytes_with_images: DEFAULT_MAX_BODY_BYTES_WITH_IMAGES,
             max_upload_buffer_bytes: DEFAULT_MAX_UPLOAD_BUFFER_BYTES,
             max_pre_auth_uploads_per_peer: 16,
+            trusted_proxies: TrustedProxies::default(),
             catalog_poll: Duration::from_secs(30),
             catalog_version_regression_bound: Duration::from_secs(
                 crate::catalog::DEFAULT_VERSION_REGRESSION_BOUND_SECS,
@@ -486,6 +502,7 @@ struct Raw {
     max_body_bytes_with_images: Option<u64>,
     max_upload_buffer_bytes: Option<u64>,
     max_pre_auth_uploads_per_peer: Option<u64>,
+    trusted_proxies: Option<Vec<String>>,
     catalog_poll_secs: Option<u64>,
     catalog_version_regression_bound_secs: Option<u64>,
     delivery_buffer_bytes: Option<u64>,
@@ -503,6 +520,8 @@ struct Raw {
     auth_epoch_token_file: Option<PathBuf>,
     auth_epoch_timeout_ms: Option<u64>,
     redis_url_file: Option<PathBuf>,
+    redis_tls_ca: Option<String>,
+    redis_tls_ca_file: Option<PathBuf>,
     redis_namespace: Option<String>,
     redis_timeout_ms: Option<u64>,
     rate_user_per_minute: Option<u64>,
@@ -556,6 +575,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("max_body_bytes_with_images", Kind::Integer),
     ("max_upload_buffer_bytes", Kind::Integer),
     ("max_pre_auth_uploads_per_peer", Kind::Integer),
+    ("trusted_proxies", Kind::TextArray),
     ("catalog_poll_secs", Kind::Integer),
     ("catalog_version_regression_bound_secs", Kind::Integer),
     ("delivery_buffer_bytes", Kind::Integer),
@@ -572,6 +592,8 @@ const KEYS: &[(&str, Kind)] = &[
     ("auth_epoch_token_file", Kind::Text),
     ("auth_epoch_timeout_ms", Kind::Integer),
     ("redis_url_file", Kind::Text),
+    ("redis_tls_ca", Kind::Text),
+    ("redis_tls_ca_file", Kind::Text),
     ("redis_namespace", Kind::Text),
     ("redis_timeout_ms", Kind::Integer),
     ("rate_user_per_minute", Kind::Integer),
@@ -698,7 +720,7 @@ impl Config {
                 Kind::Text => toml::Value::String(value),
                 Kind::TextArray => value
                     .parse::<toml::Value>()
-                    .map_err(|_| err(format!("`{name}` must be a TOML array of model IDs")))?,
+                    .map_err(|_| err(format!("`{name}` must be a TOML array of strings")))?,
                 Kind::Integer => toml::Value::Integer(
                     value
                         .trim()
@@ -855,6 +877,8 @@ impl Config {
                 raw.max_pre_auth_uploads_per_peer,
                 defaults.max_pre_auth_uploads_per_peer,
             )?,
+            trusted_proxies: TrustedProxies::parse(raw.trusted_proxies.unwrap_or_default())
+                .map_err(|error| err(format!("`trusted_proxies`: {error}")))?,
             max_upload_buffer_bytes: size(
                 "max_upload_buffer_bytes",
                 raw.max_upload_buffer_bytes,
@@ -1106,6 +1130,21 @@ fn auth(
         "redis_url_file",
         raw.redis_url_file.take(),
     )?;
+    let redis_tls_ca = match (raw.redis_tls_ca.take(), raw.redis_tls_ca_file.take()) {
+        (Some(_), Some(_)) => {
+            return Err(err(
+                "both `redis_tls_ca` and `redis_tls_ca_file` are set; choose one",
+            ));
+        }
+        (Some(text), None) => Some(text),
+        (None, Some(path)) => Some(
+            std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?,
+        ),
+        (None, None) => None,
+    };
+    if let Some(url) = &redis_url {
+        crate::auth::store::client(url, redis_tls_ca.as_deref()).map_err(err)?;
+    }
     let namespace = raw
         .redis_namespace
         .take()
@@ -1135,6 +1174,7 @@ fn auth(
             defaults.epoch_timeout,
         )?,
         redis_url,
+        redis_tls_ca,
         redis_namespace: namespace,
         redis_timeout: millis(
             "redis_timeout_ms",
@@ -1575,6 +1615,88 @@ mod tests {
         assert!(error.contains("max_body_bytes"), "{error}");
     }
 
+    /// A CA certificate; its key was never kept.
+    const CA: &str = include_str!("../tests/fixtures/redis-tls/ca.pem");
+    const TLS_URL: &str = "rediss://:redis-canary@10.0.0.5:6378/1";
+
+    #[test]
+    fn a_tls_redis_takes_its_ca_as_text_or_from_a_file() {
+        let load = |file: Option<&Path>, vars: &[(&str, &str)]| {
+            Config::load(file, env(vars)).map_err(|error| error.to_string())
+        };
+        let url = ("F2Z_AI_REDIS_URL", TLS_URL);
+        let pem = file(CA);
+        let path = pem.path().to_str().unwrap();
+
+        let text = load(None, &[url, ("F2Z_AI_REDIS_TLS_CA", CA)]).unwrap();
+        assert_eq!(text.auth.redis_tls_ca.as_deref(), Some(CA));
+        assert!(!format!("{text:?}").contains("redis-canary"));
+        let from_file = load(None, &[url, ("F2Z_AI_REDIS_TLS_CA_FILE", path)]).unwrap();
+        assert_eq!(from_file.auth.redis_tls_ca.as_deref(), Some(CA));
+        let toml = file(&format!("redis_tls_ca = {CA:?}\n"));
+        let inline = load(Some(toml.path()), &[url]).unwrap();
+        assert_eq!(inline.auth.redis_tls_ca.as_deref(), Some(CA));
+        load(None, &[url, ("F2Z_AI_REDIS_TLS_CA", &CA.repeat(2))]).unwrap();
+        // A server a public CA can sign for needs no CA of its own.
+        for public in ["rediss://:pw@redis.example.com/1", "rediss://8.8.8.8/1"] {
+            let config = load(None, &[("F2Z_AI_REDIS_URL", public)]).unwrap();
+            assert_eq!(config.auth.redis_tls_ca, None);
+        }
+
+        let both = [
+            url,
+            ("F2Z_AI_REDIS_TLS_CA", CA),
+            ("F2Z_AI_REDIS_TLS_CA_FILE", path),
+        ];
+        assert!(load(None, &both).unwrap_err().contains("choose one"));
+    }
+
+    #[test]
+    fn a_redis_that_could_never_be_verified_is_refused_at_startup() {
+        let broken = CA.replace("MII", "!!!");
+        for (url, ca, wanted) in [
+            (TLS_URL, "", "not readable PEM"),
+            (TLS_URL, "not a certificate", "not readable PEM"),
+            (TLS_URL, broken.as_str(), "not readable PEM"),
+            // One good certificate does not excuse an unreadable one.
+            (TLS_URL, &format!("{CA}{broken}"), "not readable PEM"),
+            // Two that were joined without a line break between them.
+            (
+                TLS_URL,
+                &format!("{};{CA}", CA.trim_end()),
+                "not readable PEM",
+            ),
+            (
+                "rediss://:redis-canary@10.0.0.5:6378/1#insecure",
+                CA,
+                "not supported",
+            ),
+            ("https://:redis-canary@10.0.0.5", CA, "not a valid"),
+        ] {
+            let vars = [("F2Z_AI_REDIS_URL", url), ("F2Z_AI_REDIS_TLS_CA", ca)];
+            let error = Config::load(None, env(&vars)).unwrap_err().to_string();
+            assert!(error.contains(wanted), "{url} {ca:?}: {error}");
+            assert!(!error.contains("redis-canary"), "{error}");
+        }
+        for url in [TLS_URL, "rediss://:pw@[fd00::5]:6378/1"] {
+            let error = Config::load(None, env(&[("F2Z_AI_REDIS_URL", url)]))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("`redis_tls_ca`"), "{url}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_plain_redis_url_ignores_the_ca() {
+        // So the CA can be configured before the URL changes, and stay if it
+        // changes back.
+        let url = ("F2Z_AI_REDIS_URL", "redis://:pw@10.0.0.5:6379/1");
+        for ca in ["", CA, "not a certificate"] {
+            Config::load(None, env(&[url, ("F2Z_AI_REDIS_TLS_CA", ca)])).unwrap();
+        }
+        Config::load(None, env(&[url])).unwrap();
+    }
+
     #[test]
     fn a_provider_key_comes_from_the_environment_or_a_file_never_inline() {
         let config = Config::load(
@@ -1763,6 +1885,38 @@ mod tests {
         );
         for value in ["0", "65537", "18446744073709551615"] {
             assert!(Config::load(None, env(&[(key, value)])).is_err());
+        }
+    }
+    #[test]
+    fn no_proxy_is_trusted_unless_it_is_listed() {
+        let inside = "35.191.10.20".parse().unwrap();
+        let none = Config::load(None, env(&[])).unwrap();
+        assert_eq!(none.trusted_proxies, TrustedProxies::default());
+
+        let path = file("trusted_proxies = ['35.191.0.0/16', '130.211.0.0/22']");
+        let from_file = Config::load(Some(path.path()), env(&[])).unwrap();
+        assert!(from_file.trusted_proxies.contains(inside));
+        assert!(
+            !from_file
+                .trusted_proxies
+                .contains("10.8.2.30".parse().unwrap())
+        );
+
+        let key = "F2Z_AI_TRUSTED_PROXIES";
+        let from_env = env(&[(key, "['35.191.0.0/16', '130.211.0.0/22']")]);
+        assert_eq!(
+            Config::load(None, from_env).unwrap().trusted_proxies,
+            from_file.trusted_proxies
+        );
+        let cleared = Config::load(Some(path.path()), env(&[(key, "[]")])).unwrap();
+        assert_eq!(cleared.trusted_proxies, TrustedProxies::default());
+
+        for invalid in ["35.191.0.0/16", "['google']", "['35.191.0.1/16']", "['']"] {
+            let error = Config::load(None, env(&[(key, invalid)]))
+                .unwrap_err()
+                .to_string()
+                .to_ascii_lowercase();
+            assert!(error.contains("trusted_proxies"), "{invalid}: {error}");
         }
     }
     #[test]

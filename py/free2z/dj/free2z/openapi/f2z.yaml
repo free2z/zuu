@@ -539,6 +539,19 @@ paths:
     get:
       operationId: ai_conversations_public_retrieve
       description: This is to get your own conversations and fork others.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
       tags:
       - ai
       security:
@@ -549,7 +562,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Conversation'
+                $ref: '#/components/schemas/PaginatedConversationList'
           description: ''
   /api/ai/creator-options/:
     get:
@@ -4261,7 +4274,12 @@ paths:
       - knoxApiToken: []
       responses:
         '204':
-          description: No response body
+          description: The address was removed.
+        '401':
+          description: 'Signed out, or `insufficient_user_authentication`: no sign-in
+            within the last 5 minutes. Sign in again and retry.'
+        '404':
+          description: No address on this account.
   /api/emails/do-reset-password:
     post:
       operationId: emails_do_reset_password_create
@@ -5326,6 +5344,8 @@ paths:
         Signs a short-lived HandleAssertion (docs/free2z/messaging/KT.md in free2z/zuu) binding the authenticated account's messaging handle to an Ed25519 identity key, for submission to the key-transparency log.
 
         The handle is derived from the authenticated account and cannot be requested. The assertion is a bearer document and authorizes nothing on its own: the submission carrying it must also be signed by the identity key it names.
+
+        `intent: reset` needs a sign-in from the last five minutes that verified the account's current two-factor method, if it has one; otherwise 401 with `code: insufficient_user_authentication`.
 
         This implements a PROPOSAL (free2z/zuu#594), not ratified spec.
       summary: Mint a key-transparency handle-ownership assertion
@@ -6625,6 +6645,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/MCPLinkResult'
           description: ''
+        '401':
+          description: 'Not signed in, or `insufficient_user_authentication`: approving
+            needs a sign-in that verified the account''s current second factor, if
+            it has one, and a recent sign-in for `mcp:transfer`, `mcp:spend`, `mcp:renew`
+            or `mcp:delete`. The request stays open; sign in again and repeat it.'
   /api/oauth/mcp/link/evaluate/:
     post:
       operationId: mcp_link_evaluate
@@ -6929,18 +6954,6 @@ paths:
       security:
       - cookieAuth: []
       - knoxApiToken: []
-      responses:
-        '200':
-          description: No response body
-  /api/otp/login/:
-    post:
-      operationId: otp_login_create
-      tags:
-      - otp
-      security:
-      - cookieAuth: []
-      - knoxApiToken: []
-      - {}
       responses:
         '200':
           description: No response body
@@ -8589,31 +8602,30 @@ paths:
         rather than claimed anew, so a client may move an outstanding purchase intent
         from that route to this one without paying twice. That replay is the ONE 200
         on this route that expected_price does not constrain, and it cannot be: the
-        legacy route binds no price and records none, so the amount it debited is
-        not recoverable from its receipt. Read it as ''this key already bought this
-        membership, on a route that charged whatever the price was then'' -- nothing
-        is charged now, and `balance` is the fan''s real balance either way. The same
-        applies to a receipt reached through X-Superseded-Idempotency-Key. That carry-over
-        replay only happens while the membership it bought is still running: receipts
-        are kept far longer than 30 days, so a receipt whose month has already ENDED
-        is not replayed -- you are not subscribed and it would be false -- and is
-        not charged under that key either. It is 409 `idempotency_mismatch` with `key_resolved:
-        true`, and the month is bought by the next request, under the fresh key that
-        answer tells you to mint. Every replay on this route is guarded that way,
-        including the replay of a receipt recorded under this very key. One other
-        200 is unbound for the same kind of reason: if your key already completed
-        a purchase HERE, of a membership you are STILL holding from this creator,
-        a retry of it at a different expected_price replays that purchase (replayed:
-        true, nothing charged) rather than refusing. That key bought the month you
-        are holding, so reporting it is the honest answer, and telling you to mint
-        a fresh one would buy a second month for a fan trying to recover one purchase.
-        Retire the key on that 200 like any other, and a deliberate extra month is
-        then a normal purchase at the current price. Once the membership has lapsed
-        the same retry is a 409 `idempotency_mismatch` with `key_resolved: true`,
-        because then the receipt really does describe a request that is over. A NEW
-        debit is always bound to expected_price. expected_price 0 confirms a FREE
-        membership (a free follow): it grants the same 30 days and moves no 2Z, so
-        `charged: true` there means the membership was extended, not that 2Z moved.
+        legacy route records no price, so the amount it debited is not recoverable
+        from its receipt. Read it as ''this key already bought this membership'' --
+        nothing is charged now, and `balance` is the fan''s real balance either way.
+        The same applies to a receipt reached through X-Superseded-Idempotency-Key.
+        That carry-over replay only happens while the membership it bought is still
+        running: receipts are kept far longer than 30 days, so a receipt whose month
+        has already ENDED is not replayed -- you are not subscribed and it would be
+        false -- and is not charged under that key either. It is 409 `idempotency_mismatch`
+        with `key_resolved: true`, and the month is bought by the next request, under
+        the fresh key that answer tells you to mint. Every replay on this route is
+        guarded that way, including the replay of a receipt recorded under this very
+        key. One other 200 is unbound for the same kind of reason: if your key already
+        completed a purchase HERE, of a membership you are STILL holding from this
+        creator, a retry of it at a different expected_price replays that purchase
+        (replayed: true, nothing charged) rather than refusing. That key bought the
+        month you are holding, so reporting it is the honest answer, and telling you
+        to mint a fresh one would buy a second month for a fan trying to recover one
+        purchase. Retire the key on that 200 like any other, and a deliberate extra
+        month is then a normal purchase at the current price. Once the membership
+        has lapsed the same retry is a 409 `idempotency_mismatch` with `key_resolved:
+        true`, because then the receipt really does describe a request that is over.
+        A NEW debit is always bound to expected_price. expected_price 0 confirms a
+        FREE membership (a free follow): it grants the same 30 days and moves no 2Z,
+        so `charged: true` there means the membership was extended, not that 2Z moved.
         On every 200, `balance` is the fan''s balance as of this reply, including
         a replay; `charged` and `expires` describe the original request.'
       parameters:
@@ -8782,10 +8794,7 @@ paths:
   /api/tuzis/subscribe/{username}:
     get:
       operationId: tuzis_subscribe_retrieve
-      description: |-
-        Subscribe the request.user as a fan to the star in the urls.
-
-        Add another 30 days if repeated... hrm...
+      description: Subscribe the request.user as a fan to the star in the urls.
       parameters:
       - in: path
         name: username
@@ -8802,10 +8811,11 @@ paths:
           description: No response body
     post:
       operationId: tuzis_subscribe_create
-      description: |-
-        Subscribe the request.user as a fan to the star in the urls.
-
-        Add another 30 days if repeated... hrm...
+      description: 'Buy 30 days of the creator''s membership at the price the fan
+        agreed to. expected_price is required for a new charge, exactly as on POST
+        /api/tuzis/subscribe-confirmed/{username}, which new clients should use: it
+        also returns the fan''s balance and the subscription. A key that already completed
+        replays here with or without expected_price and charges nothing.'
       parameters:
       - in: header
         name: Idempotency-Key
@@ -8864,11 +8874,11 @@ paths:
           username no longer resolves, the stored request fingerprint is used for
           the same replay-or-conflict decision. Omit the header entirely and every
           POST is an independent request, protected only by a coarse 60-second server-side
-          debounce -- a retry after that window charges another month. This endpoint
-          also binds no price: it charges the creator''s price as of the request.
-          Interactive clients that showed the fan a price should use POST /api/tuzis/subscribe-confirmed/{username}/
-          with expected_price instead, which refuses (409 `price_changed`) rather
-          than charge an amount the fan never saw.'
+          debounce -- a retry after that window charges another month. A new charge
+          is always bound to expected_price, exactly as on POST /api/tuzis/subscribe-confirmed/{username}/:
+          409 `price_changed` when the creator''s current price differs, 400 `invalid_request`
+          when no price was sent. A key that already completed still replays without
+          one, because a replay charges nothing.'
       - in: path
         name: username
         schema:
@@ -8876,6 +8886,18 @@ paths:
         required: true
       tags:
       - tuzis
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmedSubscriptionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConfirmedSubscriptionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ConfirmedSubscriptionRequest'
+        required: true
       security:
       - cookieAuth: []
       - knoxApiToken: []
@@ -8928,10 +8950,12 @@ paths:
                       header was sent but is not a canonical UUIDv4. Nothing was charged;
                       do NOT discard the key and mint another on a retry -- check
                       my-subscriptions first, because the original request under that
-                      key may have completed.
+                      key may have completed. `invalid_request` when a new purchase
+                      has no valid expected_price; nothing was charged and the key
+                      is not spent.
           description: 'Not chargeable: subscribing to yourself, the creator set no
-            member price, or the Idempotency-Key header is present but is not a UUIDv4
-            (`code` says which).'
+            member price, expected_price is missing or invalid, or the Idempotency-Key
+            header is present but is not a UUIDv4 (`code` says which).'
         '402':
           content:
             application/json:
@@ -8968,7 +8992,18 @@ paths:
                       means a lock timeout left the request undecided; reuse the SAME
                       Idempotency-Key. `subscription_intent_abandoned` means authenticated
                       recovery fenced this key; retire it and use a fresh key for
-                      a deliberate new purchase.'
+                      a deliberate new purchase. `price_changed` means the creator''s
+                      price is no longer expected_price (`current_price` carries it);
+                      nothing was charged and the key is not spent. `creator_changed`
+                      means creator_id is not the creator in the URL; this request
+                      charged nothing, but the key was not looked up, so check my-subscriptions
+                      before retiring it.'
+                  current_price:
+                    type: string
+                    format: decimal
+                    nullable: true
+                    description: 'Only on `price_changed`: the price to show the fan
+                      before asking again.'
                   key_resolved:
                     type: boolean
                     description: 'Only on `idempotency_mismatch`, and only when this
@@ -13012,6 +13047,10 @@ components:
           type: string
         first_party:
           type: boolean
+        self_registered:
+          type: boolean
+          description: 'The app registered itself through `/api/oauth/register` and
+            no account owns it: nobody has verified its name or who made it.'
         child_directed:
           type: boolean
           description: 'The developer registered the app as directed to children or
@@ -13032,6 +13071,7 @@ components:
       - markup_bps
       - name
       - privacy_url
+      - self_registered
       - terms_url
     ConsentDecision:
       type: object
@@ -13070,6 +13110,22 @@ components:
           type: string
         application:
           $ref: '#/components/schemas/ConsentApplication'
+        redirect_kind:
+          allOf:
+          - $ref: '#/components/schemas/RedirectKindEnum'
+          description: |-
+            Where the authorization code goes: an `https` site, or an app on this device (`loopback`, `private_scheme`).
+
+            * `https` - https
+            * `loopback` - loopback
+            * `private_scheme` - private_scheme
+        redirect_host:
+          type: string
+          nullable: true
+          description: The host (with any non-default port) this request's redirect
+            goes to, as a browser writes it; the scheme for `private_scheme`. Null
+            when it is not a plain ASCII host, which a self-registered app may not
+            use.
         scopes:
           type: array
           items:
@@ -13124,6 +13180,8 @@ components:
       - cap_required
       - current_spend_cap
       - is_raise_step_up_required
+      - redirect_host
+      - redirect_kind
       - scope_descriptions
       - scopes
       - signed_in_username
@@ -16178,6 +16236,21 @@ components:
           minLength: 43
       required:
       - intent
+    MCPLinkApplication:
+      type: object
+      properties:
+        name:
+          type: string
+        client_id:
+          type: string
+        self_registered:
+          type: boolean
+          description: 'The app registered itself through `/api/oauth/register` and
+            no account owns it: nobody has verified its name or who made it.'
+      required:
+      - client_id
+      - name
+      - self_registered
     MCPLinkConnection:
       type: object
       properties:
@@ -16216,7 +16289,7 @@ components:
         account_matches:
           type: boolean
         application:
-          $ref: '#/components/schemas/MCPApplication'
+          $ref: '#/components/schemas/MCPLinkApplication'
         connection:
           $ref: '#/components/schemas/MCPLinkConnection'
         scopes:
@@ -16317,8 +16390,8 @@ components:
       properties:
         expected_actor_id:
           type: integer
-          description: The original viewer account ID is required for every paid PPV
-            join.
+          description: Original viewer account ID; required for a first-party paid
+            PPV join under the active economic policy.
         title:
           type: string
           maxLength: 255
@@ -16326,15 +16399,13 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          description: PPV rate per minute. Hosts set it when starting a session.
-            Paid viewers must send the approved rate after confirming the reservation
-            and renewal terms.
+          description: 'Host only, PPV only. Ignored when resuming or taking over
+            a live session: a live stream''s price never changes mid-session.'
         admission_idempotency_key:
           type: string
           format: uuid
-          description: A stable UUID is required for each paid PPV join. Reuse it
-            when retrying an ambiguous provider response; generate a new one for a
-            new join.
+          description: Stable UUID for one paid PPV join attempt. Reuse it when retrying
+            an ambiguous provider response; generate a new one for a new join.
         role:
           allOf:
           - $ref: '#/components/schemas/RoleEnum'
@@ -18782,6 +18853,16 @@ components:
       - next_step
       - password_set
       - risk
+    RedirectKindEnum:
+      enum:
+      - https
+      - loopback
+      - private_scheme
+      type: string
+      description: |-
+        * `https` - https
+        * `loopback` - loopback
+        * `private_scheme` - private_scheme
     Registration:
       type: object
       properties:

@@ -95,6 +95,81 @@ test("recovery email step-up requires re-entering the draft after sign-in", asyn
   await expect(acknowledgement).toHaveCount(0);
 });
 
+test("removing the recovery email asks for a fresh sign-in, then succeeds", async ({
+  page,
+}) => {
+  let recent = false;
+  let onFile: string | null = null;
+  let attempts = 0;
+  await page.context().addCookies([
+    {
+      name: "sessionid",
+      value: "billing-fixture-session",
+      domain: "127.0.0.1",
+      path: "/",
+    },
+  ]);
+  await page.route("**/api/auth/login/", (route) => {
+    recent = true;
+    return route.fulfill({ json: { key: "session" } });
+  });
+  await page.route("**/api/auth/user/", (route) =>
+    route.fulfill({
+      json: { id: 8106, username: USER, full_name: "Fixture Owner" },
+    }),
+  );
+  await page.route("**/api/emails/delete", (route) => {
+    attempts++;
+    if (!recent) return route.fulfill({ status: 401, json: CHALLENGE });
+    onFile = null;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route("**/api/emails/add", (route) => {
+    onFile = route.request().postDataJSON().email;
+    return route.fulfill({ status: 201, json: {} });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const recoveryReads = await installSettingsAccountFixture(page);
+  // Registered last, so it answers instead of the empty fixture.
+  await page.route("**/api/emails/status", (route) =>
+    route.fulfill({
+      json: {
+        email: onFile,
+        confirmed: false,
+        pending: onFile !== null,
+        is_public: false,
+        get_notifications: false,
+      },
+    }),
+  );
+  await openHydratedSettings(page, SETTINGS, recoveryReads, "Account");
+  await page
+    .getByLabel("Email Address", { exact: true })
+    .fill("pending@example.com");
+  await page.getByRole("button", { name: "Update", exact: true }).click();
+  const cancel = page
+    .getByRole("tabpanel", { name: "Account" })
+    .getByRole("button", { name: "Cancel", exact: true });
+  await cancel.click();
+  const notice = page.getByTestId("email-reauthentication");
+  await expect(notice).toContainText(
+    "Sign in again to remove your recovery email.",
+  );
+  expect(attempts).toBe(1);
+  await notice.getByRole("button", { name: "Sign in again" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("remove your recovery email");
+  await dialog.locator("#username").fill(USER);
+  await dialog.locator("#password").fill("correct-password");
+  await dialog.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await cancel.click();
+  await expect.poll(() => attempts).toBe(2);
+  await expect(cancel).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await expect(page).toHaveURL(SETTINGS);
+});
+
 for (const method of [
   "wallet",
   "google",

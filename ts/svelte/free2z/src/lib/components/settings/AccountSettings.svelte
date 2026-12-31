@@ -61,7 +61,8 @@
   let emailPublic = false;
   let emailNotifications = false;
   let emailDirty = false;
-  let emailNeedsReauth = false;
+  // Which email change the server wants a recent sign-in for, if any.
+  let emailNeedsReauth: "update" | "remove" | null = null;
   let mentionNotifications = false;
   let mentionPreferenceLoading = false;
   let lowBalanceNotice = false;
@@ -326,7 +327,7 @@
       recoveryStatusError = false;
       email = "";
       emailDirty = false;
-      emailNeedsReauth = false;
+      emailNeedsReauth = null;
       emailActionLoading = false;
       emailPublic = false;
       emailNotifications = false;
@@ -376,7 +377,8 @@
         const failure = await readApiError(response);
         if (!owns()) return;
         const data = failure.data as { code?: string } | null;
-        emailNeedsReauth = data?.code === "insufficient_user_authentication";
+        emailNeedsReauth =
+          data?.code === "insufficient_user_authentication" ? "update" : null;
         operationNotice.error(
           failure.message ||
             $t(
@@ -386,7 +388,7 @@
         );
         return;
       }
-      emailNeedsReauth = false;
+      emailNeedsReauth = null;
       if (signsOutEverywhere) {
         leaveForLogin("email-changed");
         return;
@@ -406,19 +408,27 @@
     }
   }
 
+  $: emailReauthCopy =
+    emailNeedsReauth === "remove"
+      ? $t(
+          "settings.account.reauthenticateRemoval",
+          "Sign in again to remove your recovery email.",
+        )
+      : $t(
+          "settings.account.reauthenticate",
+          "Sign in again to update your recovery email. Re-enter the address after signing in.",
+        );
+
   function reauthenticateEmail() {
     const generation = uiGeneration;
     const owns = captureOwner();
     if (!owns()) return;
     requestLogin({
       reauthentication: true,
-      notice: $t(
-        "settings.account.reauthenticate",
-        "Sign in again to update your recovery email. Re-enter the address after signing in.",
-      ),
+      notice: emailReauthCopy,
       onSuccess: () => {
         if (!owns() || generation !== uiGeneration) return;
-        emailNeedsReauth = false;
+        emailNeedsReauth = null;
       },
     });
   }
@@ -472,11 +482,21 @@
       });
       if (!owns()) return;
       if (!response.ok) {
+        const failure = await readApiError(response);
+        if (!owns()) return;
+        const data = failure.data as { code?: string } | null;
+        emailNeedsReauth =
+          data?.code === "insufficient_user_authentication" ? "remove" : null;
         operationNotice.error(
-          $t("settings.account.errors.deleteEmail", "Failed to delete email."),
+          failure.message ||
+            $t(
+              "settings.account.errors.deleteEmail",
+              "Failed to delete email.",
+            ),
         );
         return;
       }
+      emailNeedsReauth = null;
       if (signsOutEverywhere) {
         leaveForLogin("email-removed");
         return;
@@ -674,7 +694,7 @@
     emailStatus = null;
     emailStatusLoading = false;
     emailActionLoading = false;
-    emailNeedsReauth = false;
+    emailNeedsReauth = null;
     recoverySuppressed = false;
     recoveryStatusError = false;
   });
@@ -763,10 +783,7 @@
             data-testid="email-reauthentication"
           >
             <p class="text-sm">
-              {$t(
-                "settings.account.reauthenticate",
-                "Sign in again to update your recovery email. Re-enter the address after signing in.",
-              )}
+              {emailReauthCopy}
             </p>
             <Button variant="outline" onclick={reauthenticateEmail}>
               {$t("auth.signInAgain", "Sign in again")}

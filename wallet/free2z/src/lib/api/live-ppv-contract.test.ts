@@ -93,7 +93,6 @@ describe("PPV livestream HTTP contract", () => {
     await expect(
       live.join("alice", stream!.kind, undefined, "participant", {
         expectedActorId: 31,
-        approvedPrice: stream!.price_per_minute!,
         admissionIdempotencyKey: "admission-attempt-1",
       }),
     ).resolves.toMatchObject({
@@ -110,7 +109,6 @@ describe("PPV livestream HTTP contract", () => {
       method: "POST",
       body: {
         expected_actor_id: 31,
-        price_per_minute: "2.00",
         admission_idempotency_key: "admission-attempt-1",
       },
     });

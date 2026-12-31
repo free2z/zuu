@@ -1,7 +1,5 @@
-import io
 import os
 import urllib.request
-from PIL import Image, ExifTags
 
 from django.db import models
 from django.conf import settings
@@ -38,7 +36,7 @@ IMAGE_MIME_TYPES = [
     # ['image/x-icon', 'image/x-icon'],
 ]
 
-EXIF_TYPES = ['image/jpeg', 'image/png']
+EXIF_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 # https://developer.mozilla.org/en-US/docs/Web/HTTP/Basics_of_HTTP/MIME_types#audio_and_video_types
 VIDEO_MIME_TYPES = [
@@ -70,55 +68,6 @@ DOCUMENT_MIME_TYPES = [
 MIME_TYPE_CHOICES = [
     [mime, mime] for mime in ALLOWED_TYPE_EXTENSIONS
 ]
-
-
-def print_exif_data(exif):
-    for tag, value in exif.items():
-        tag_name = ExifTags.TAGS.get(tag, tag)
-        print(f"{tag_name}: {value}")
-
-
-def apply_orientation(image):
-    try:
-        exif = image._getexif()
-        if not exif:
-            return None
-
-        orientation_key = next((k for k, v in ExifTags.TAGS.items() if v == 'Orientation'), None)
-        if orientation_key is None:
-            return image
-
-        orientation = exif.get(orientation_key)
-        if orientation == 3:
-            image = image.rotate(180, expand=True)
-        elif orientation == 6:
-            image = image.rotate(270, expand=True)
-        elif orientation == 8:
-            image = image.rotate(90, expand=True)
-    except (AttributeError, KeyError, IndexError, TypeError):
-        # Cases where the image doesn't have EXIF data or tag is not present
-        pass
-
-    return image
-
-
-def remove_exif_data(image):
-    # Open the image using an in-memory file
-    in_mem_file = io.BytesIO(image.read())
-    with Image.open(in_mem_file) as img:
-        # Apply orientation based on EXIF data
-        oriented_img = apply_orientation(img)
-        if not oriented_img:
-            return None
-        # Create a new image without EXIF data
-        image_without_exif = Image.new(oriented_img.mode, oriented_img.size)
-        image_without_exif.putdata(list(oriented_img.getdata()))
-
-        # Save the altered image to another in-memory file
-        out_mem_file = io.BytesIO()
-        image_without_exif.save(out_mem_file, format=img.format)
-        out_mem_file.seek(0)
-        return out_mem_file
 
 
 def get_upload_path(instance, filename):

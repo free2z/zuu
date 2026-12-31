@@ -43,6 +43,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from dj.free2z.throttling import (
     ACCOUNT_RECOVERY_THROTTLES, LINK_LANDING_THROTTLES,
+    PASSWORD_CHANGE_THROTTLES,
 )
 from dj.apps.emails.backends import delivery_outcome_unknown
 from dj.apps.g12f.models import Creator
@@ -54,6 +55,7 @@ from dj.apps.ktauth.epoch import (
     EVENT_RECOVERY_ADDRESS_CHANGE,
     bump_account_epoch,
 )
+from dj.apps.otp import password_admission
 from dj.apps.otp.utils import (
     INVALID_OTP_TOKEN_MESSAGE,
     TOTP_ATTEMPT_LIMIT,
@@ -386,9 +388,9 @@ def _render_landing(request, template_name, context, status_code=200):
     """A landing page for a link we mailed. Renders; never writes.
 
     Returns a plain ``HttpResponse`` rather than a DRF ``Response`` on
-    purpose: these are pages for a human in a browser, and the project's
-    default renderers would otherwise negotiate a browser's ``Accept:
-    text/html`` into DRF's Browsable API chrome.
+    purpose: these are pages for a human in a browser, not API answers, and in
+    local development DRF would negotiate a browser's ``Accept: text/html``
+    into its Browsable API chrome.
     """
     return _private_response(
         render(request, template_name, context, status=status_code)
@@ -1355,20 +1357,23 @@ class AddEmailView(APIView):
                     # Count every otherwise valid issuance attempt before any
                     # recipient-specific suppression. The account's own quota is
                     # therefore independent of whether this address can be mailed.
+                    # Over quota nothing changes, whatever address was asked for:
+                    # the replacement could not be mailed or confirmed, and
+                    # `/api/emails/delete` still drops the current address.
+                    admission_unavailable = False
                     try:
-                        account_limited = (
+                        if (
                             claim_confirmation_account_attempt(user.pk)
                             == CONFIRMATION_MAIL_USER_LIMITED
-                        )
+                        ):
+                            raise ConfirmationMailThrottled()
                     except ConfirmationMailAdmissionUnavailable:
                         if not recovery_revoked:
                             raise
                         # Redis is only a mail-admission dependency. It must
                         # not preserve a compromised recovery principal; the
                         # replacement is committed without an outbound mail.
-                        account_limited = True
-                    if account_limited and not recovery_revoked:
-                        raise ConfirmationMailThrottled()
+                        admission_unavailable = True
 
                     if not address_changed:
                         # The caller's own current address. Nothing to bind,
@@ -1389,10 +1394,10 @@ class AddEmailView(APIView):
                     # principal. Otherwise another account can exhaust the owner's
                     # mailbox quota and prevent them undoing a recovery hijack.
                     send_allowed = (
-                        not account_limited
+                        not admission_unavailable
                         and not is_suppressed(new_email)
                     )
-                    if not account_limited and not send_allowed:
+                    if not admission_unavailable and not send_allowed:
                         logger.info("confirmation_email_suppressed_opt_out")
                     if send_allowed:
                         recipient_claim_id = secrets.token_urlsafe(18)
@@ -1495,16 +1500,22 @@ class AddEmailView(APIView):
         """Answer a request for an address another account holds.
 
         The response is the one a successful request gets, and nothing is
-        bound to the requested address or sent to it. The caller's previous
-        address is still removed, exactly as a change removes it: a request to
-        replace a recovery address must never leave the old one in place
-        because of who holds the new one. Called inside the view's
-        transaction, with the account row locked.
+        bound to the requested address or sent to it.
+
+        A confirmed address stays bound: it is the account's only recovery
+        path, and the requested address cannot replace it. Everything else a
+        change does still happens: sessions, tokens and unspent reset links
+        end. `/api/emails/delete` is how an owner drops the old address
+        outright, and the status routes report which address is on file.
+        An unconfirmed address was never a recovery path, and its link must
+        not outlive the request to replace it, so that row is removed.
+
+        Called inside the view's transaction, with the account row locked.
         """
-        if email_instance.pk is not None:
-            email_instance.delete()
         if recovery_revoked:
             bump_account_epoch(user.pk, event=EVENT_RECOVERY_ADDRESS_CHANGE)
+        elif email_instance.pk is not None:
+            email_instance.delete()
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -1804,6 +1815,16 @@ class ToggleEmailNotificationsView(APIView):
 class DeleteEmailView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        responses={
+            204: OpenApiResponse(description='The address was removed.'),
+            401: OpenApiResponse(description=(
+                'Signed out, or `insufficient_user_authentication`: no '
+                'sign-in within the last 5 minutes. Sign in again and retry.'
+            )),
+            404: OpenApiResponse(description='No address on this account.'),
+        },
+    )
     def delete(self, request, *args, **kwargs):
         user = request.user
         if not user.is_authenticated:
@@ -1825,6 +1846,13 @@ class DeleteEmailView(APIView):
                     {"detail": "No email address found for this user."},
                     status=status.HTTP_404_NOT_FOUND
                 )
+            try:
+                require_recent_auth(
+                    request,
+                    detail='Sign in again before removing your recovery email.',
+                )
+            except RecentAuthenticationRequired as exc:
+                return exc.response()
             was_confirmed = email_instance.confirmed_at is not None
             email_instance.delete()
             if was_confirmed:
@@ -2088,8 +2116,36 @@ class OptOutEmailView(APIView):
         )
 
 
+def _current_password_refusal(user, old_password):
+    """The refusal for a current password that did not check out, or ``None``."""
+    checked = password_admission.check_current_password(user, old_password)
+    if checked is password_admission.CurrentPassword.VERIFIED:
+        return None
+    if checked is password_admission.CurrentPassword.EXHAUSTED:
+        response = Response(
+            {'old_password': [
+                password_admission.CURRENT_PASSWORD_EXHAUSTED_MESSAGE,
+            ]},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+        response['Retry-After'] = str(
+            password_admission.ACCOUNT_WINDOW_SECONDS
+        )
+        return response
+    if checked is password_admission.CurrentPassword.UNAVAILABLE:
+        return Response(
+            {'old_password': ['Password change is temporarily unavailable.']},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    return Response(
+        {'old_password': ['Incorrect password.']},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = PASSWORD_CHANGE_THROTTLES
 
     @extend_schema(request=ChangePasswordSerializer)
     def post(self, request, *args, **kwargs):
@@ -2099,9 +2155,9 @@ class ChangePasswordView(APIView):
             password_change_attempt_identifier = None
             with transaction.atomic():
                 # Use the same account-first lock as reset issuance and
-                # redemption. Re-check the old password on the locked row: the
-                # serializer validated request.user, which authentication may
-                # have loaded before a concurrent password change committed.
+                # redemption. Check the old password on the locked row:
+                # authentication may have loaded request.user before a
+                # concurrent password change committed.
                 user = Creator.objects.select_for_update().get(
                     pk=request.user.pk
                 )
@@ -2111,13 +2167,12 @@ class ChangePasswordView(APIView):
                         require_recent_auth(request)
                     except RecentAuthenticationRequired as exc:
                         return exc.response()
-                if proved_password and not user.check_password(
-                    serializer.validated_data.get('old_password')
-                ):
-                    return Response(
-                        {'old_password': ['Incorrect password.']},
-                        status=status.HTTP_400_BAD_REQUEST,
+                if proved_password:
+                    refusal = _current_password_refusal(
+                        user, serializer.validated_data.get('old_password'),
                     )
+                    if refusal is not None:
+                        return refusal
                 second_factor = None
                 if has_active_totp(user):
                     password_change_attempt_identifier = user.pk

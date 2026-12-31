@@ -443,12 +443,8 @@ def test_a_retry_of_an_applied_leave_after_rotation_is_not_counted(
     api_client, keypair, caplog, broadcast, mocker,
 ):
     """Applied, response lost, room rotated, provider retries: not a loss."""
-    from dj.apps.dyte.participant_binding import bind_participant
-    canonical = uuid.uuid4()
-    bind_participant(meeting_id=broadcast.meeting_id, participant_id=canonical,
-        creator_id=broadcast.creator_id, actor_id=None, role='viewer', custom_id='Guest 3')
     mocker.patch('dj.apps.dyte.participant_binding.DyteClient.get_session_participant',
-        return_value={'user_id': canonical, 'role': 'viewer', 'custom_participant_id': 'Guest 3'})
+        return_value={'user_id': uuid.uuid4(), 'role': 'viewer', 'custom_participant_id': 'Guest 3'})
     private_key, _ = keypair
     caplog.set_level(logging.INFO, logger='dj.apps.dyte.views')
     room_a = broadcast.meeting_id

@@ -1,8 +1,6 @@
 """Original PPV offers and delivery receipts denominated only in platform credits."""
 import json
 import uuid
-from datetime import timedelta
-from math import ceil
 from decimal import Decimal
 
 from django.db import connection, transaction
@@ -12,27 +10,15 @@ from dj.apps.economy.epoch import pin_supported_policy
 from dj.apps.economy.models import ServiceAdmission
 from dj.apps.economy.services import EconomicRefusal
 from dj.apps.g12f.models import Creator
-from dj.apps.ledger import holds
-from dj.apps.ledger.models import LedgerHold
-from dj.apps.tuzis.ledger import InsufficientFunds
 from .host_presence import host_is_present
 from .host_seat import host_seat_is_fresh
-from .models import CreatorMeeting, PpvCreditAdmission, PpvCreditDelivery, PpvParticipantRetirement
-from .participant_binding import bind_participant, current_provider_app_id
-
-WINDOW_MINUTES = 30
-RENEW_EARLY = timedelta(minutes=5)
-HOLD_SECONDS = 3600
-
-
-def reservation_amount(price, minutes=WINDOW_MINUTES):
-    # Total credits needed for the entire authorized interval, rounded once.
-    return ceil(price * minutes) + minutes // 2
+from .models import CreatorMeeting, PpvCreditAdmission, PpvCreditDelivery
+from .participant_binding import current_provider_app_id
 
 
 def require_credit_integration():
     with connection.cursor() as cursor:
-        cursor.execute("SELECT to_regprocedure('economy.guard_ppv_credit_hold()')")
+        cursor.execute("SELECT to_regprocedure('economy.settle_ppv_credit_delivery(uuid,text,jsonb)')")
         if cursor.fetchone()[0] is None:
             raise EconomicRefusal('livestream_credit_integration_unavailable')
 
@@ -69,7 +55,7 @@ def prepare_credit_admission(*, host_id, viewer_id, meeting_id, price_per_minute
         app_id=current_provider_app_id(), meeting_id=str(meeting_id),
         creator_meeting_id=meeting.pk, provider_session_id=meeting.provider_session_id,
         provider_session_started_at=meeting.provider_session_started_at,
-        host_session_id=meeting.host_session_id, price_per_minute=price, pricing_version=2)
+        host_session_id=meeting.host_session_id, price_per_minute=price, pricing_version=1)
     historical = ServiceAdmission.objects.filter(service='livestream_ppv',
         event_id=f'ppv-viewer:{viewer_id}:join:{key}').first()
     if historical is not None:
@@ -91,60 +77,8 @@ def prepare_credit_admission(*, host_id, viewer_id, meeting_id, price_per_minute
         # Add Participant has no proven idempotency or missing-result guarantee.
         # Never issue another participant after an ambiguous original POST.
         raise EconomicRefusal('livestream_provider_outcome_unknown')
-    admission_id = uuid.uuid4()
-    logical_key = f'ppv:{admission_id}'
-    required = reservation_amount(price)
-    result = holds.call('hold_internal', viewer.public_id, holds.FIRST_PARTY_APP_ID,
-        required * 1000, logical_key, logical_key, 0, HOLD_SECONDS)
-    if result['status'] in ('insufficient_balance', 'in_debt'):
-        raise InsufficientFunds(viewer, required,
-            balance=Decimal(result['available'] or 0) / 1000, action='stream_join')
-    if result['status'] != 'held' or result['amount'] != required * 1000:
-        raise EconomicRefusal('livestream_reservation_unavailable')
-    return PpvCreditAdmission.objects.create(pk=admission_id, viewer_id=viewer_id,
-        hold_id=result['hold_id'], idempotency_key=key, **captured)
-
-
-@transaction.atomic
-def bind_credit_participant(admission, participant_id):
-    """Return a token only after its viewer and removal deadline are durable."""
-    pin_supported_policy()
-    actors = {c.pk: c for c in Creator.objects.select_for_update().filter(
-        pk__in=[admission.viewer_id, admission.host_id]).order_by('pk')}
-    viewer = actors[admission.viewer_id]
-    if (not actors[admission.host_id].is_active or not viewer.is_active
-            or viewer.kt_account_epoch != admission.viewer_account_epoch
-            or current_provider_app_id() != admission.app_id
-            or not LedgerHold.objects.filter(pk=admission.hold_id,
-                expires_at__gt=timezone.now()).exists()):
-        raise EconomicRefusal('livestream_reservation_unavailable')
-    meeting = CreatorMeeting.objects.select_for_update().get(pk=admission.creator_meeting_id)
-    if (str(meeting.meeting_id) != admission.meeting_id or meeting.creator_id != admission.host_id
-            or meeting.meeting_type != 'ppv' or not meeting.is_public or meeting.lifecycle_state != 'live'
-            or meeting.price_per_minute != admission.price_per_minute
-            or meeting.provider_session_started_at != admission.provider_session_started_at
-            or meeting.provider_session_id != admission.provider_session_id
-            or meeting.host_session_id != admission.host_session_id
-            or not meeting.live_now or not host_is_present(meeting)
-            or not host_seat_is_fresh(meeting, timezone.now())):
-        raise EconomicRefusal('livestream_offer_unavailable')
-    binding = bind_participant(meeting_id=admission.meeting_id,
-        participant_id=participant_id, creator_id=admission.host_id,
-        actor_id=admission.viewer_id, role='viewer', custom_id=f'pc_{admission.pk.hex}')
-    due = admission.admitted_at + timedelta(minutes=WINDOW_MINUTES) - RENEW_EARLY
-    if due <= timezone.now():
-        raise EconomicRefusal('livestream_offer_unavailable')
-    PpvParticipantRetirement.objects.create(
-        admission=admission, binding=binding, next_attempt_at=due)
-    return binding
-
-
-def release_failed_admission(admission):
-    """No participant token reached the caller. Keep the join key consumed."""
-    if admission is not None:
-        result = holds.call('release', admission.hold_id)
-        if result['status'] not in ('released', 'expired'):
-            raise EconomicRefusal('livestream_release_unconfirmed')
+    return PpvCreditAdmission.objects.create(viewer_id=viewer_id,
+        idempotency_key=key, **captured)
 
 
 @transaction.atomic

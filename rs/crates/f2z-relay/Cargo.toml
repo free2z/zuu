@@ -21,6 +21,7 @@ default = []
 testing = []
 
 [dependencies]
+f2z-client-addr = { path = "../f2z-client-addr", version = "0.1.0" }
 f2z-codec = { path = "../f2z-codec", version = "0.1.0" }
 f2z-relay-proto = { path = "../f2z-relay-proto", version = "0.1.0" }
 f2z-relay-store = { path = "../f2z-relay-store", version = "0.1.0" }

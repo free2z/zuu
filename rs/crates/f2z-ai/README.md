@@ -506,12 +506,52 @@ variable is a startup error.
 | `auth_epoch_token_file` | *(unset)* | Or `F2Z_AI_AUTH_EPOCH_TOKEN`: the IdP's `OIDC_INTERNAL_API_TOKEN`. Required with the endpoint |
 | `auth_epoch_timeout_ms` | `1000` | |
 | `redis_url_file` | *(unset: no Redis)* | Or `F2Z_AI_REDIS_URL`. A single (non-Cluster) Redis — the admit script is multi-key |
+| `redis_tls_ca` / `redis_tls_ca_file` | *(unset: Mozilla's roots)* | The CA of a `rediss://` server, as PEM text or a path to it; environment `F2Z_AI_REDIS_TLS_CA` / `F2Z_AI_REDIS_TLS_CA_FILE`. See [below](#redis-with-a-password-and-tls) |
 | `redis_namespace` | `free2z` | The IdP's `OIDC_EPOCH_REDIS_NAMESPACE` (its DBNAME) — **must match**, or every lookup misses and goes to the endpoint |
 | `redis_timeout_ms` | `250` | Per Redis call |
 | `rate_user_per_minute` / `rate_user_burst` | `60` / `20` | Per (app, user) |
 | `rate_app_per_minute` / `rate_app_burst` | `0` / `0` | Optional aggregate app bucket; both zero disables, both positive enables |
 | `concurrency_per_user` | `4` | |
 | `concurrency_lease_secs` | `360` | At least `request_timeout_secs` |
+
+### Redis with a password and TLS
+
+`redis://:<password>@host:6379/1` sends a password, and
+`rediss://:<password>@host:6378/1` also connects with TLS. The password is
+percent-encoded, as in any URL.
+
+With `rediss://` the server's certificate must chain to a trusted CA and must
+name the URL's host, which may be an IP address. Nothing turns either check off;
+a URL ending in `#insecure` is a startup error. A managed Redis usually signs
+with a CA of its own, which no public root list holds, so give that CA in
+`redis_tls_ca` or `redis_tls_ca_file`. It may hold several certificates, each
+starting on a line of its own, and it replaces the default roots.
+
+For a `rediss://` URL these are startup errors: a CA that is empty or that holds a
+certificate that cannot be read, and no CA at all for a private address. A
+`redis://` URL ignores what the CA says, although a file named by
+`redis_tls_ca_file` still has to exist.
+
+**Changing a running gateway to TLS.** A version without these settings refuses
+to start with them, or with a `rediss://` URL. So first run a version that has
+them everywhere, then set the CA, then change the URL. To undo it, go in the
+reverse order. A certificate that is refused does not show in `/readyz`, so make
+one call after the URL changes.
+
+A refused server is logged as `redis call failed` with the reason in `io`, and
+counts as Redis being down. If the server refuses the password
+(`kind=AuthenticationFailed`), restart the gateway once the password is right: the
+client keeps that answer and does not ask again.
+
+To try it against a real server (docker and OpenSSL 3), from `rs/`:
+
+```sh
+env $(crates/f2z-ai/tests/redis-tls.sh start "$(mktemp -d)") \
+  cargo test -p f2z-ai --test redis_tls
+crates/f2z-ai/tests/redis-tls.sh stop
+```
+
+### The drain bound
 
 **The drain bound** is `drain_timeout_secs + 2 × abort_grace_secs +
 settle_grace_secs + 8` — **328 s** with the defaults. The phases, each
@@ -561,14 +601,24 @@ provider's 2xx head), until it lets them go.
 
 Before authentication `max_pre_auth_uploads_per_peer` (default 16, range
 1–65,536; environment `F2Z_AI_MAX_PRE_AUTH_UPLOADS_PER_PEER`) bounds pending
-`/v1/chat` checks per transport peer IP. The socket peer is authoritative; `Forwarded` and
-`X-Forwarded-For` cannot change this key. A reverse proxy therefore shares its
-peer allowance across its clients; trusted forwarded-address attribution would
-require a separate explicit trust configuration. Size this allowance for the
-peak new-request rate arriving through each ingress times the worst expected
-JWKS/Redis/epoch-check latency, with headroom for other users. For example,
-100 new calls/second through one peer at a one-second authentication latency
-requires more than 100 pending checks; the default 16 is too small there.
+checks on every authenticated route per client address. The client is the socket
+peer, unless that peer is in `trusted_proxies`: a TOML array of CIDRs, empty by
+default, environment `F2Z_AI_TRUSTED_PROXIES`. For a listed peer the client is
+the one it reports in `X-Forwarded-For`, taken as the second entry from the
+right, which is where Google's external Application Load Balancer
+[documents it](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header);
+a missing or unusable header counts as the proxy's own address. `Forwarded` is
+never read, and `X-Forwarded-For` from an unlisted peer is ignored. IPv6 clients
+are counted by /64, with or without a list. The rule is shared with the relay in
+[`f2z-client-addr`](../f2z-client-addr). Behind Google's load balancer, list its
+[GFE proxy ranges](https://docs.cloud.google.com/load-balancing/docs/firewall-rules).
+
+An ingress that is not listed shares one allowance across all its clients. Size
+the allowance for the peak new-request rate arriving through each such ingress
+times the worst expected JWKS/Redis/epoch-check latency, with headroom for other
+users. For example, 100 new calls/second through one peer at a one-second
+authentication latency requires more than 100 pending checks; the default 16 is
+too small there.
 The global connection and admitted-call limits still cap total work when this
 peer allowance is raised. The 10,000-stream capacity
 requires ramping admission as checks complete; it does not promise a simultaneous
@@ -650,6 +700,7 @@ loopback ports and drive it with hyper's client over real sockets:
 | `tests/adapter_faults.rs` | every `Fault`: transient statuses retried before content and reported after; `retry-after`; refusals not retried; disconnects and error events retried before content, never after; first-byte, idle and hard-limit deadlines; a refused connection; the breaker opening and probing; the retry budget across calls |
 | `tests/adapter_requests.rs` | each adapter's translation of the unified request; only allowlisted headers on the wire (a raw socket reads the request head); `start`'s refusals before any I/O |
 | `tests/auth.rs` | against a fake issuer (discovery, JWKS, internal epoch endpoint over HTTP) and an in-memory store with fault injection: a valid token reaches the backend; missing / malformed; `none`, `HS256` keyed with the public point and with the JWK, a forged `ES256`, `RS256`/`ES384` headers genuinely signed by the issuer's key; wrong `aud`, `iss`, expired, future `iat`, the 30 s leeway; no `ai:invoke`; unknown-`kid` refetch rate limit and a rotation; stale `aep`/`agen` in Redis; a Redis miss → the endpoint's every answer (live, absent grant, stale, `404`, `503`, `500`, hang); Redis down + endpoint `503` → `503`, never allow; a wrong internal secret; the rate limit and its headers; the shared bucket across two gateways; the lease counting a disconnected call until settled; a panicking call releasing its lease. With `F2Z_AI_TEST_REDIS_URL` set, the Lua script and the whole gate against a real Redis (skipped, and says so, without) |
+| `tests/redis_tls.rs` | the shared Redis over TLS with a password, against a real server that `tests/redis-tls.sh` starts: the CA as text and as a file; another CA, no CA and a name the certificate does not carry are each refused, with the reason logged; the password is required and percent-decoded; a dropped connection is made again. Skipped, and says so, without the server |
 | `tests/adapter_gateway.rs` | the adapters behind `/v1/chat`: the settler receives the provider's usage (or `Missing`) and the outcome; a pre-content failure is a stream, not an HTTP error; the idle deadline fires under the call task's 250 ms ticks |
 
 ### Connection resource limits

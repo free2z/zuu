@@ -12,9 +12,7 @@ READER_SETTINGS = 'dj.apps.dyte.webhook_settings'
 def validate_reader_contract():
     """Selected-image preflight; imports no application models or services."""
     for module in (READER_URLCONF, READER_SETTINGS, 'dj.apps.dyte.webhook_wsgi',
-            'dj.apps.dyte.ppv_credits', 'dj.apps.dyte.ppv_access',
-            'dj.apps.dyte.migrations.0021_ppv_credit_receipts',
-            'dj.apps.dyte.migrations.0025_ppv_reservations'):
+            'dj.apps.dyte.ppv_credits', 'dj.apps.dyte.migrations.0021_ppv_credit_receipts'):
         if find_spec(module) is None:
             raise RuntimeError('RealtimeKit reader capability is incomplete')
     return {'reader_protocol': READER_PROTOCOL, 'role': READER_ROLE,

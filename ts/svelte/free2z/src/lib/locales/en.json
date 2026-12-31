@@ -390,12 +390,13 @@
     "revenueShare": "Creator verification",
     "checkingSession": "Checking your session…",
     "signedOut": {
-      "emailChanged": "Your email address was changed, so for security you were signed out on every device. Sign in again to continue.",
+      "emailChanged": "You asked to change your email address, so for security you were signed out on every device. Sign in again, then check the address on file in Settings.",
       "emailRemoved": "Your email address was removed, so for security you were signed out on every device. Sign in again to continue.",
       "sessionExpired": "Your session has ended. Sign in again to continue.",
       "reauthenticate": "The app you are connecting asked you to confirm it's you. Sign in again to continue.",
       "confirmLimit": "Raising an app's spending limit needs a recent sign-in. Sign in again to continue.",
-      "deleteAccount": "Deleting your account needs a recent sign-in. Sign in again to continue."
+      "deleteAccount": "Deleting your account needs a recent sign-in. Sign in again to continue.",
+      "confirmLink": "Connecting your account to an assistant needs a fresh sign-in. Sign in again to continue."
     },
     "signInAgain": "Sign in again"
   },
@@ -2698,6 +2699,7 @@
       "updating": "Updating...",
       "signOutEverywhereWarning": "For security, changing or removing your confirmed email signs you out on all your devices, including this one.",
       "reauthenticate": "Sign in again to update your recovery email. Re-enter the address after signing in.",
+      "reauthenticateRemoval": "Sign in again to remove your recovery email.",
       "deleteAccount": "Delete account",
       "deleteAccountDescription": "Permanently delete this account and sign out everywhere.",
       "deleteAccountLink": "Delete account…",
@@ -2801,7 +2803,7 @@
     },
     "ppv": {
       "description": "This is a Pay-Per-View stream. You will be charged per minute while watching.",
-      "entryReserve": "Joining reserves {amount} 2Z for 30 minutes. Five minutes before each limit we try to reserve another 30 minutes automatically. If renewal fails, access ends when the reserved time runs out. The limit is 23 h 30 min per join. You pay for each minute started, rounded up to whole 2Z in total, plus 1 2Z per pair of minutes. Unused funds are released after your departure is processed or the hold expires.",
+      "entryReserve": "To join, keep at least {amount} 2Z in your balance. Nothing is charged up front: you pay for the minutes you watch.",
       "loginRequired": "Please log in to unlock.",
       "pricePerMinute": "Price: {amount} 2Z per minute",
       "priceUnavailable": "unavailable",
@@ -3222,7 +3224,15 @@
       "createLink": "Create consent link",
       "reviewLink": "Continue to account consent",
       "linkExpiry": "This link expires in 10 minutes. After approval, ask your assistant to list accounts again.",
-      "addFailed": "The account-link request could not be confirmed. No access is granted until the named account approves. Check Connected apps before trying again."
+      "addFailed": "The account-link request could not be confirmed. No access is granted until the named account approves. Check Connected apps before trying again.",
+      "reauth": "To approve these permissions, sign in again. If your account uses two-factor authentication, you will need your code. You will be signed out of Free2Z and brought back to this request."
+    },
+    "selfRegistered": {
+      "title": "Unverified app",
+      "body": "This app registered itself. Free2Z has not checked its name or who made it.",
+      "site": "If you allow access, it is sent to this site:",
+      "device": "If you allow access, it is sent to an app on this device:",
+      "check": "Continue only if you started this connection yourself and recognize where it goes."
     }
   },
   "translationJobs": {
