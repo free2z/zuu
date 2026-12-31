@@ -178,6 +178,14 @@ fn check(args: &[String]) -> Result<(), String> {
         0 => println!("witnesses        NONE CONFIGURED — /kt/v1/cosign refuses every request"),
         count => println!("witnesses        {count} configured"),
     }
+    println!(
+        "rate limits      {}",
+        if config.trusted_proxies.is_empty() {
+            "per endpoint class; no trusted_proxies, so clients are not told apart"
+        } else {
+            "per endpoint class, and per client as trusted_proxies report it"
+        }
+    );
     Ok(())
 }
 

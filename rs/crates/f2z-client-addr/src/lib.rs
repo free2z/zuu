@@ -98,6 +98,12 @@ impl TrustedProxies {
             .map(Self)
     }
 
+    /// Whether the list names no network, so that no header is ever read.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Whether `peer` is in one of the networks.
     #[must_use]
     pub fn contains(&self, peer: IpAddr) -> bool {
@@ -273,6 +279,8 @@ mod tests {
     #[test]
     fn an_empty_list_trusts_nobody() {
         let trusted = TrustedProxies::default();
+        assert!(trusted.is_empty());
+        assert!(!TrustedProxies::parse(GFE).unwrap().is_empty());
         assert!(!trusted.contains(ip(GFE_PEER)));
         assert!(!trusted.contains(ip("127.0.0.1")));
         assert_eq!(

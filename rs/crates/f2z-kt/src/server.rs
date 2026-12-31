@@ -117,6 +117,10 @@ pub async fn build(config: &Config) -> Result<Arc<AppState>> {
         );
     }
 
+    if !config.trusted_proxies.is_empty() {
+        log::info!("rate limits also count each client, as trusted_proxies report it");
+    }
+
     let log = LogService::open(
         &config.data_dir,
         settings.clone(),
@@ -148,7 +152,7 @@ pub async fn build(config: &Config) -> Result<Arc<AppState>> {
         )?,
         policy: policy::sign_policy(&authority, log_id, signer.as_ref(), published_at_ms)?,
         log,
-        limits: RateLimiter::defaults(),
+        limits: RateLimiter::defaults().per_client(config.trusted_proxies.clone()),
         clock: Arc::new(now_ms),
     }))
 }
@@ -283,7 +287,8 @@ impl Server {
         tasks.push(Supervised {
             name: HTTP_TASK,
             handle: Some(tokio::spawn(async move {
-                if let Err(error) = axum::serve(listener, router(state))
+                let service = router(state).into_make_service_with_connect_info::<SocketAddr>();
+                if let Err(error) = axum::serve(listener, service)
                     .with_graceful_shutdown(changed(watcher))
                     .await
                 {
