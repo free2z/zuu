@@ -147,6 +147,21 @@ export default defineConfig({
       },
     }),
     {
+      // Svelte's server output puts `onload="this.__e=event"` (and `onerror`)
+      // on images, to replay an event that fires before hydration. The policy's
+      // `script-src-attr 'none'` refuses the attribute and reports every one.
+      // Leave it out: a component that needs the earlier event looks at the
+      // image when it mounts, as SmoothImage and imageFailure do.
+      name: "no-inline-load-handlers",
+      transform(code, id) {
+        if (!id.endsWith(".svelte") || !code.includes("this.__e=event")) return;
+        return {
+          code: code.replace(/ on(?:load|error)="this\.__e=event"/g, ""),
+          map: null,
+        };
+      },
+    },
+    {
       name: "standalone-recorder-development-assets",
       async configureServer() {
         await buildRecorder("static");

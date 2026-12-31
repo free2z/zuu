@@ -10,6 +10,8 @@ const config = {
   tagline: "Free to create, publish, and connect.",
   url: "https://free2z.com",
   baseUrl: "/docs/",
+  // The banner is an inline script, which the policy of this site refuses.
+  baseUrlIssueBanner: false,
   onBrokenLinks: "throw",
   onBrokenMarkdownLinks: "warn",
   favicon: "/docs/img/2Z-Logo.svg",

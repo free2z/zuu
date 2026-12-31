@@ -8,6 +8,7 @@
     "start": "docusaurus start",
     "prebuild": "node scripts/sync-legal-plain.mjs",
     "build": "docusaurus build --out-dir=docsbuild",
+    "postbuild": "node scripts/external-scripts.mjs docsbuild",
     "swizzle": "docusaurus swizzle",
     "deploy": "docusaurus deploy",
     "clear": "docusaurus clear",
@@ -15,7 +16,7 @@
     "write-translations": "docusaurus write-translations",
     "write-heading-ids": "docusaurus write-heading-ids",
     "typecheck": "tsc",
-    "test:build-dependencies": "node --test scripts/test-build-dependencies.mjs"
+    "test:build-dependencies": "node --test scripts/test-build-dependencies.mjs scripts/test-external-scripts.mjs"
   },
   "dependencies": {
     "@docusaurus/core": "^3.10.2",

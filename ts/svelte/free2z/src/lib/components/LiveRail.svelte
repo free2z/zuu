@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { Radio, Ticket, Users } from "@lucide/svelte";
   import { tStore as t } from "$lib/i18n";
+  import { imageFailure } from "$lib/utils/image-failure";
   import { streamWatchPath } from "$lib/utils/stream-path";
   import type { PublicMeetingList } from "$lib/api/f2z.schemas";
 
@@ -172,7 +173,7 @@
                          initials underneath show instead of a broken image. -->
                     <img
                       src={it.img}
-                      on:error={() => avatarFailed(it.key)}
+                      use:imageFailure={() => avatarFailed(it.key)}
                       alt=""
                       loading="lazy"
                       decoding="async"

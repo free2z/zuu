@@ -1,4 +1,5 @@
-"""`/api/schema/`, without drf-spectacular's generator diagnostics on stderr.
+"""`/api/schema/`, without drf-spectacular's generator diagnostics on stderr,
+and the Swagger UI page for it.
 
 . drf-spectacular reports every schema-generation problem ("unable to
 guess serializer", "unable to resolve type hint", operationId collisions...)
@@ -26,7 +27,8 @@ import threading
 from contextlib import contextmanager
 
 from drf_spectacular.drainage import GENERATOR_STATS
-from drf_spectacular.views import SpectacularAPIView
+from drf_spectacular.utils import extend_schema
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerSplitView
 
 _lock = threading.Lock()
 _depth = 0
@@ -60,3 +62,18 @@ class SchemaView(SpectacularAPIView):
         # Response later only serialises the finished dict.
         with generator_diagnostics_silenced():
             return super()._get_schema_response(request)
+
+
+class SwaggerView(SpectacularSwaggerSplitView):
+    """Swagger UI with its start-up script in a response of its own.
+
+    The page's policy admits scripts from this site and no inline script. The
+    start-up script carries the reader's CSRF token, so only pages of this
+    origin may load it.
+    """
+
+    @extend_schema(exclude=True)
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        response['Cross-Origin-Resource-Policy'] = 'same-origin'
+        return response

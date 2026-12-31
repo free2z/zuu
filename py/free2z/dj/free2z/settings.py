@@ -235,6 +235,8 @@ INSTALLED_APPS = [
     # previous release (what a rollout or a rollback runs) still reads it.
     'dj_rest_auth',
     'drf_spectacular',
+    # Static files only: the Swagger UI and Redoc bundles for /api/schema/.
+    'drf_spectacular_sidecar',
     # django-oauth-toolkit (sdk-v1 I3). Every one of its models is
     # SWAPPED into dj.apps.oidc (OAUTH2_PROVIDER_*_MODEL below), so its own
     # migrations create no table here; it is installed for the migration
@@ -1631,6 +1633,10 @@ SPECTACULAR_SETTINGS = {
         'endpoints not yet ported to DRF.'
     ),
     'VERSION': '0.1.0',
+    # The document policy of /api/ pages admits scripts from this site only.
+    'SWAGGER_UI_DIST': 'SIDECAR',
+    'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
+    'REDOC_DIST': 'SIDECAR',
     # Pinned to what drf-spectacular auto-detected until: the common
     # prefix of every routed DRF path. Operation ids and tags are derived
     # from the path AFTER this prefix, so leaving it to auto-detection means

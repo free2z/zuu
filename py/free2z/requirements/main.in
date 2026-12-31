@@ -101,6 +101,9 @@ jwcrypto==1.6.1
 django-rest-knox==5.1.1
 django-sendgrid-v5==1.3.1
 drf_spectacular==0.30.0
+# Swagger UI and Redoc for the API reference pages, collected with the other
+# static files so both pages load only from this site.
+drf-spectacular-sidecar==2026.10.1
 # zauth "Login with Zcash": libsecp256k1 public-key recovery for Zcash Signed
 # Message verification. CPython 3.12 Linux/amd64 wheels contain the native
 # library; the hash lock and production-base import test cover packaging.

@@ -1,5 +1,5 @@
 import DOMPurify from "isomorphic-dompurify";
-import { EMBED_FRAME_ORIGINS } from "../csp-policy.js";
+import { EMBED_FRAME_ORIGINS, EMBED_PLAYERS } from "../csp-policy.js";
 import { getSafeHttpUrl } from "./safe-url";
 
 /**
@@ -71,30 +71,12 @@ export const EMBED_SANDBOX_TOKENS = [
   "allow-presentation",
 ].join(" ");
 
-/**
- * Players that need their own origin to run. Each was loaded in an opaque
- * origin and did not play: they read cookies, local storage or Cache Storage at
- * startup, or call their own API with a CORS check. An Iframely frame replaces
- * itself with the provider's player, which keeps the sandbox of the frame.
- *
- * A provider missing from this list runs in an opaque origin. Load it that way
- * before adding it.
- */
-const OWN_ORIGIN_PLAYERS: ReadonlySet<string> = new Set<
-  (typeof EMBED_FRAME_ORIGINS)[number]
->([
-  "https://www.youtube.com",
-  "https://www.youtube-nocookie.com",
-  "https://player.vimeo.com",
-  "https://w.soundcloud.com",
-  "https://open.spotify.com",
-  "https://platform.twitter.com",
-  "https://player.twitch.tv",
-  "https://player.kick.com",
-  "https://iframe.ly",
-  "https://cdn.iframe.ly",
-  "https://iframely.net",
-]);
+/** Players that need their own origin to run; see EMBED_PLAYERS. */
+const OWN_ORIGIN_PLAYERS: ReadonlySet<string> = new Set(
+  EMBED_PLAYERS.filter((player) => player.ownOrigin).map(
+    (player) => player.origin,
+  ),
+);
 
 /**
  * The sandbox for one frame: `tokens`, plus `allow-same-origin` when `src` is a

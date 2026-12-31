@@ -1214,8 +1214,8 @@ ANON_SCOPE_INVENTORY = {
     # -- anon-default: developer/browsable surface -------------------------
     "dj.free2z.routers.PublicAPIRootView": {"anon-default"},
     "dj.free2z.schema_view.SchemaView": {"anon-default"},
+    "dj.free2z.schema_view.SwaggerView": {"anon-default"},
     "drf_spectacular.views.SpectacularRedocView": {"anon-default"},
-    "drf_spectacular.views.SpectacularSwaggerView": {"anon-default"},
 }
 
 

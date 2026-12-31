@@ -476,7 +476,7 @@ class PageAdmin(admin.ModelAdmin):
         "creator__username",
     ]
     autocomplete_fields = ['creator', 'featured_image']
-    readonly_fields = ['link', 'p2pqr', 'updated_at', 'created_at']
+    readonly_fields = ['link', 'updated_at', 'created_at']
     fields = [
         'creator',
         'source_language',
@@ -497,7 +497,6 @@ class PageAdmin(admin.ModelAdmin):
         'is_subscriber_only',
         'vanity',
         'p2paddr',
-        'p2pqr',
         'goal',
         'created_at',
         'updated_at',
@@ -517,11 +516,6 @@ class PageAdmin(admin.ModelAdmin):
     def link(self, inst):
         return format_html(
             f'<a target="_blank" href="/{inst.vanity or inst.free2zaddr}">show</a>'
-        )
-
-    def p2pqr(self, inst):
-        return format_html(
-            f'<img src="http://chart.apis.google.com/chart?chs=128x128&cht=qr&chl={inst.p2paddr}&choe=UTF-8&chld=H|0">'
         )
 
     def tags_list(self, obj):

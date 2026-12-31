@@ -212,7 +212,7 @@ test("every listed player origin has a sandbox decision", () => {
   assert.deepEqual(
     Object.keys(NEEDS_OWN_ORIGIN),
     [...cspPolicy.EMBED_FRAME_ORIGINS],
-    "a new player origin needs a decision here and in embed-sanitize.ts",
+    "a new player origin needs a decision here and in EMBED_PLAYERS",
   );
   const { EMBED_SANDBOX_TOKENS, embedSandbox } = embedSanitize;
   assert.doesNotMatch(EMBED_SANDBOX_TOKENS, /allow-same-origin/);
@@ -280,6 +280,61 @@ test("a frame on the site or outside the player list never gets its own origin",
       /allow-same-origin/,
       origin,
     );
+  }
+});
+
+test("the document frame list is the players the sanitizer keeps, plus the application's own", async () => {
+  const config = (await import("../vite.config.ts")).default;
+  const plugins = (await Promise.all(config.plugins)).flat(Infinity);
+  const frames = plugins.find(
+    (plugin) => plugin.name === "vite-plugin-sveltekit-setup",
+  ).api.options.csp.directives["frame-src"];
+  const kept = (origin) =>
+    /<iframe/.test(sanitize(`<iframe src="${origin}/player"></iframe>`));
+
+  const application = [...cspPolicy.APPLICATION_FRAME_ORIGINS];
+  assert.deepEqual(frames, [...cspPolicy.EMBED_FRAME_ORIGINS, ...application]);
+  assert.equal(new Set(frames).size, frames.length);
+  for (const origin of frames) {
+    assert.equal(kept(origin), !application.includes(origin), origin);
+  }
+});
+
+test("every player address the application builds is on a listed origin", async () => {
+  const component = await readFile(
+    new URL("../src/lib/components/ExternalEmbed.svelte", import.meta.url),
+    "utf8",
+  );
+  const builder = component.match(
+    /function getEmbedUrl\([\s\S]*?\n  \}\n/,
+  )?.[0];
+  const built = [...builder.matchAll(/return `(https:\/\/[^/`]+)\//g)].map(
+    ([, origin]) => origin,
+  );
+  assert.ok(built.length >= 5, "getEmbedUrl was not read");
+  built.push(
+    new URL(tweetEmbed.getTweetEmbedUrl("https://x.com/a/status/1")).origin,
+  );
+  for (const origin of built) {
+    assert.ok(cspPolicy.EMBED_FRAME_ORIGINS.includes(origin), origin);
+  }
+});
+
+test("a provider without a listed player keeps the direct link only", () => {
+  // Its own frame is dropped, and the policy stops an Iframely frame from
+  // moving on to it. Supporting one takes a line in EMBED_PLAYERS.
+  for (const src of [
+    "https://odysee.com/$/embed/video",
+    "https://www.tiktok.com/player/v1/1",
+    "https://castbox.fm/app/castbox/player/id1",
+    "https://giphy.com/embed/1",
+    "https://view.genially.com/1",
+    "https://archive.org/embed/1",
+    "https://form.typeform.com/to/1",
+    "https://embed.podcasts.apple.com/us/podcast/1",
+  ]) {
+    assert.doesNotMatch(sanitize(`<iframe src="${src}"></iframe>`), /<iframe/);
+    assert.ok(!cspPolicy.FRAME_SRC.includes(new URL(src).origin), src);
   }
 });
 
