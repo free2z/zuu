@@ -19,6 +19,6 @@ directly. The real build-dependency tests and production build are required when
 changing the adapter or its upstream version. No postinstall patch or runtime
 module interception is used.
 
-The sibling minimatch adapter exposes the existing patched 11.0.10 matcher as
+The sibling minimatch adapter exposes the existing patched 11.0.31 matcher as
 both a callable CommonJS export and its modern named properties. This supports
 legacy coverage and type-checker callers without downgrading their matcher.

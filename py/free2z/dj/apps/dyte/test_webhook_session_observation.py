@@ -13,10 +13,11 @@ from dj.apps.dyte.models import CreatorMeeting, WebhookDelivery
 from dj.apps.dyte.test_webhook_idempotency import (
     _meeting, _post, keypair as keypair, webhook_boundaries as webhook_boundaries,
 )
-from dj.apps.economy import products, services as money
+from dj.apps.economy import services as money
+from dj.apps.dyte import credit_recovery as credits
 from dj.apps.economy.models import PayableJournal
 from dj.apps.economy.tests.test_integration import (
-    ppv_fixture, reset_isolated_policy as reset_isolated_policy,
+    reset_isolated_policy as reset_isolated_policy,
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -24,7 +25,9 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 def test_session_observation_commits_before_settlement_and_survives_financial_rollback(
         creator_factory, api_client, keypair, mocker):
-    host, viewer, cm, admission = ppv_fixture(creator_factory)
+    from dj.apps.dyte.test_ppv_credits import credit_fixture
+    from dj.apps.dyte.models import PpvCreditObservation, PpvCreditDelivery
+    host, viewer, cm, admission, _ = credit_fixture(creator_factory)
     room = dict(_meeting(cm.meeting_id), sessionId=str(cm.provider_session_id),
         startedAt=cm.provider_session_started_at.isoformat())
     # An immutable admission is bound to B, while a legacy writer has retained
@@ -43,7 +46,7 @@ def test_session_observation_commits_before_settlement_and_survives_financial_ro
         return observe(**kwargs)
 
     mocker.patch.object(views, '_observe_provider_session', side_effect=outside_request_transaction)
-    settle = products.settle_livestream_delivery
+    settle = credits.settle_credit_delivery
     attempts = []
 
     def read_and_lock_from_another_connection():
@@ -68,11 +71,11 @@ def test_session_observation_commits_before_settlement_and_survives_financial_ro
             raise RuntimeError('synthetic failure after settlement writes')
         return result
 
-    mocker.patch.object(products, 'settle_livestream_delivery', side_effect=checked_settlement)
+    mocker.patch.object(credits, 'settle_credit_delivery', side_effect=checked_settlement)
     payload = json.dumps({'event': 'meeting.participantLeft', 'meeting': room, 'participant': {
         'peerId': str(uuid.uuid4()), 'userDisplayName': 'Synthetic viewer',
-        'customParticipantId': 'ea_' + admission.pk.hex,
-        'joinedAt': admission.admitted_at.isoformat(), 'leftAt': money._db_now().isoformat(),
+        'customParticipantId': 'pc_' + admission.pk.hex,
+        'joinedAt': (money._db_now()-timedelta(seconds=30)).isoformat(), 'leftAt': money._db_now().isoformat(),
     }}).encode()
     delivery = uuid.uuid4()
     viewer.refresh_from_db()
@@ -85,12 +88,14 @@ def test_session_observation_commits_before_settlement_and_survives_financial_ro
     assert cm.lifecycle_state == 'starting'
     assert viewer.tuzis == balance
     assert not WebhookDelivery.objects.filter(provider_event_id=delivery).exists()
-    assert not PayableJournal.objects.filter(admission=admission).exists()
+    assert not PpvCreditDelivery.objects.filter(admission=admission).exists()
+    assert PpvCreditObservation.objects.filter(admission=admission).update(next_retry_at=money._db_now()) == 1
     assert _post(api_client, keypair[0], payload, delivery, drain=False).status_code == 200
     assert _post(api_client, keypair[0], payload, delivery, drain=False).status_code == 200
     assert len(attempts) == 2
     assert WebhookDelivery.objects.filter(provider_event_id=delivery).count() == 1
-    assert PayableJournal.objects.filter(admission=admission).count() == 1
+    assert PpvCreditDelivery.objects.filter(admission=admission).count() == 1
+    assert not PayableJournal.objects.exists()
     host.refresh_from_db()
     viewer.refresh_from_db()
-    assert host.tuzis == 0 and viewer.tuzis == 90
+    assert host.tuzis == 2 and viewer.tuzis == 98

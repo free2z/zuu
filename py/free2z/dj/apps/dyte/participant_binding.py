@@ -20,6 +20,7 @@ class ParticipantIdentity:
     actor_id: int | None
     start_claim: uuid.UUID | None = None
     bound: bool = False
+    binding_id: int | None = None
 
 
 def current_provider_app_id():
@@ -68,7 +69,7 @@ def resolve_participant(event_data, cm):
                 or binding.custom_participant_id != participant.customParticipantId
                 or binding.role != evidence['role']):
             raise ParticipantIdentityUnproven('provider_participant_binding_mismatch')
-        return ParticipantIdentity(canonical, binding.role, binding.actor_id, binding.start_claim, True)
+        return ParticipantIdentity(canonical, binding.role, binding.actor_id, binding.start_claim, True, binding.pk)
     # Pre-binding host tokens may leave without becoming a financial actor.
     # Their provider role cannot establish a new host-start generation.
     if evidence['role'] == 'host':
@@ -79,13 +80,5 @@ def resolve_participant(event_data, cm):
         if not known:
             raise ParticipantIdentityUnproven('legacy_host_binding_unavailable')
         return ParticipantIdentity(canonical, 'host', cm.creator_id)
-    identity = participant.customParticipantId
-    if identity.startswith(('host_', 'ea_', 'pc_', 'ph_')):
-        raise ParticipantIdentityUnproven('legacy_participant_identity_ambiguous')
-    # The compatibility path keeps the existing ordinary username semantics.
-    # New mints always carry the durable actor binding above, including guests.
-    from dj.apps.g12f.models import Creator
-    actor_id = Creator.objects.filter(username=identity).values_list('pk', flat=True).first()
-    if actor_id is None and cm.meeting_type == 'ppv':
-        raise ParticipantIdentityUnproven('legacy_participant_actor_unavailable')
-    return ParticipantIdentity(canonical, 'viewer', actor_id)
+    # A display name or custom ID cannot establish who paid for this seat.
+    raise ParticipantIdentityUnproven('provider_participant_binding_unavailable')

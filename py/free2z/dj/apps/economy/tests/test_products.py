@@ -387,7 +387,7 @@ def test_ppv_endpoint_does_not_repeat_provider_post_after_ambiguous_timeout(
     url = f'/api/dyte/{host.username}/{PAY_PER_VIEW}'
     body = {
         'role': 'viewer',
-        'expected_actor_id': viewer.pk,
+        'expected_actor_id': viewer.pk, 'price_per_minute': '1.23',
         'admission_idempotency_key': str(uuid.uuid4()),
     }
 

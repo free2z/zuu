@@ -239,7 +239,7 @@ test("#852: PPV threshold arithmetic is exact at decimal boundaries", () => {
   }
 });
 
-test("#534: the billing formula the cost copy describes has not moved", () => {
+test("#534: the cost copy matches the admission and settlement formulas", () => {
   // A tripwire, not a calculation: the cards make a real-money promise, so if
   // anyone changes the settlement math the next UI change has to stop and
   // re-read the copy. Caveat: the `ui` CI job only runs on UI diffs, so a
@@ -261,11 +261,6 @@ test("#534: the billing formula the cost copy describes has not moved", () => {
     // 1 2Z every 2 minutes" rather than promising an exact rate, and the
     // missing floor is why they say a session of a minute or less is free.
     [/return duration_minutes \/\/ 2$/m, "platform fee formula"],
-    // The PPV creator cut rounds the session TOTAL up, not the rate.
-    [
-      /creator_fee = math\.ceil\(price_per_minute \* duration_minutes\)/,
-      "ppv creator fee formula",
-    ],
   ];
 
   for (const [pattern, what] of expectations) {
@@ -275,6 +270,27 @@ test("#534: the billing formula the cost copy describes has not moved", () => {
       `${what} changed in py/free2z/dj/apps/dyte/views.py — re-check dashboard.stream.types.*.cost in every locale before updating this test`,
     );
   }
+
+  // The viewer's hold covers the whole window. Settlement rounds the
+  // creator's total up once and the platform fee down per two minutes.
+  const admission = read("../../../py/free2z/dj/apps/dyte/ppv_credits.py");
+  assert.match(admission, /WINDOW_MINUTES = 30\b/);
+  assert.match(
+    admission,
+    /def reservation_amount\(price, minutes=WINDOW_MINUTES\):[\s\S]*?return ceil\(price \* minutes\) \+ minutes \/\/ 2/,
+  );
+  const settlement = read(
+    "../../../py/free2z/dj/apps/dyte/migrations/_ppv_hold_sql.py",
+  );
+  assert.match(
+    settlement,
+    /billed:=greatest\(0,ceil\(extract\(epoch FROM least\(departed,a\.admitted_at\+authorized\*interval '1 minute'\)-joined\)\/60\)\)/,
+  );
+  assert.match(settlement, /platform:=\(billed\/2\)\*1000;/);
+  assert.match(
+    settlement,
+    /collected:=ceil\(a\.price_per_minute\*billed\)\*1000;/,
+  );
 
   //the floor stays gone. Restoring it would make a one-second session
   // cost a creator the same as a two-minute one, which is the balance-drain

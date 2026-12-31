@@ -175,9 +175,9 @@
     "ppv": {
       "rate": "Rate",
       "rateUnit": "2Z / minute",
-      "join": "Join (minimum balance {reserve})",
-      "confirm": "Joining checks a minimum balance of {minimum}; it does not debit that amount. Actual metered usage is settled after the provider reports you left, which may be delayed.",
-      "minimumBalance": "Minimum balance to join",
+      "join": "Join (reserve {reserve})",
+      "confirm": "Joining reserves {minimum} for 30 minutes. Five minutes before each limit we try to reserve another 30 minutes automatically. If renewal fails, access ends when the reserved time runs out. The limit is 23 h 30 min per join. You pay for each minute started, rounded up to whole 2Z in total, plus 1 2Z per pair of minutes. Unused funds are released after your departure is processed or the hold expires.",
+      "minimumBalance": "Initial reserve",
       "confirmButton": "Join stream"
     },
     "failure": {
