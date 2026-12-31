@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   freshParticipantCount,
   liveStatusFromStreams,
+  totalParticipantCount,
 } from "../src/lib/live-discovery.js";
 
 test("discovery count is one for host-alone and unknown without a fresh timestamp", () => {
@@ -54,4 +55,17 @@ test("creator status mapping carries authoritative count and never synthesizes o
       .participant_count,
     undefined,
   );
+});
+
+test("a creator's total is unknown while any stream's count is unknown", () => {
+  assert.equal(totalParticipantCount([]), 0);
+  assert.equal(
+    totalParticipantCount([{ participant_count: 2 }, { participant_count: 0 }]),
+    2,
+  );
+  for (const unknown of [{ participant_count: null }, {}])
+    assert.equal(
+      totalParticipantCount([{ participant_count: 2 }, unknown]),
+      null,
+    );
 });

@@ -1950,6 +1950,20 @@ class PublicMeetingViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         return self._live_queryset().order_by('-created_at')
 
+    @staticmethod
+    def _participant_snapshots(rows):
+        # One cache round trip however many rooms are listed. Every room gets
+        # an entry, so a serializer never goes back to the cache for a row.
+        return DyteClient().get_cached_participant_snapshots(
+            (row.meeting_id, row.provider_session_id) for row in rows
+        )
+
+    def list(self, request, *args, **kwargs):
+        page = self.paginate_queryset(self.filter_queryset(self.get_queryset()))
+        serializer = self.get_serializer(page, many=True)
+        serializer.context['participant_snapshots'] = self._participant_snapshots(page)
+        return self.get_paginated_response(serializer.data)
+
     @extend_schema(
         operation_id='dyte_public_discovery_list',
         description=(
@@ -2013,15 +2027,8 @@ class PublicMeetingViewSet(viewsets.ReadOnlyModelViewSet):
                 getattr(row, '_discovery_has_more', False) for row in rows
             ),
         }
-        dc = DyteClient()
-        snapshots = {
-            row.meeting_id: dc.get_cached_participant_snapshot(
-                row.meeting_id, row.provider_session_id,
-            )
-            for row in rows
-        }
         response = Response(PublicMeetingDiscoverySerializer(
-            payload, context={'participant_snapshots': snapshots},
+            payload, context={'participant_snapshots': self._participant_snapshots(rows)},
         ).data)
         # This is a changing live snapshot. Do not let a browser, CDN, or
         # intermediary replay a dead rail after the DB state has changed.
@@ -2058,25 +2065,40 @@ def live_meeting_status(request, username):
         # enum, so one legacy off-enum row would invalidate the
         # whole payload and hide that creator's real streams.
         meeting_type__in=PUBLIC_MEETING_TYPES,
-    ).values('meeting_type', 'meeting_id', 'price_per_minute', 'provider_session_id')
+    ).values(
+        'meeting_type', 'meeting_id', 'price_per_minute', 'provider_session_id',
+        'last_seen_at',
+    )
     # Count lookups use the short shared cache. In particular this endpoint
     # must not fan out a provider request for every card on a creator page.
-    resp = {}
+    started = timezone.now()
+    observed = {}
     for meeting in live_meetings:
+        room = (meeting['meeting_id'], meeting['provider_session_id'])
         try:
-            dc.get_cached_participants_count(
-                meeting['meeting_id'], meeting.get('provider_session_id'),
-            )
+            observed[room] = dc.observe_participants(*room)
         except Exception as exc:
             # A provider hiccup must never 500 a public, bot-crawled page.
-            # A prior count is served by the short last-known cache.
             logger.warning(
                 "live_meeting_status: probe failed for %s (%s): %s",
                 meeting['meeting_id'], username, exc,
             )
-        snapshot = dc.get_cached_participant_snapshot(
-            meeting['meeting_id'], meeting.get('provider_session_id'),
-        )
+            observed[room] = None
+    if not observed:
+        return Response({})
+    # A probe can outlast a webhook. After one, answer from the rows as they are
+    # now, so a room that has ended is left out and a new session never carries
+    # the count observed for the previous one. A cached count needs no re-read.
+    if any(snapshot is None
+           or timezone.datetime.fromisoformat(snapshot['observed_at']) >= started
+           for snapshot in observed.values()):
+        live_meetings = live_meetings.all()
+    seen_cutoff = timezone.now() - timezone.timedelta(
+        seconds=settings.DYTE_LIVE_LAST_SEEN_TTL_SECONDS)
+    resp = {}
+    for meeting in live_meetings:
+        snapshot = observed.get(
+            (meeting['meeting_id'], meeting['provider_session_id']))
         # Only a real snapshot dict is renderable. Anything else — including a
         # test double that implements `__getitem__` and `tolist` — must not
         # reach the JSON encoder, which will recurse until the process is killed.
@@ -2091,17 +2113,22 @@ def live_meeting_status(request, username):
         session_id = meeting.pop('provider_session_id')
         if session_id is not None:
             meeting['session_id'] = str(session_id)
-        # bring back count when dyte fixes regression
-        # https://discord.com/channels/872824138048352277/1253228307227349004
-        # A confirmed provider zero remains the established offline response;
-        # unknown count on an otherwise live room is still returned honestly.
-        if snapshot is not None and snapshot['count'] == 0:
+        last_seen_at = meeting.pop('last_seen_at')
+        # A confirmed provider zero remains the established offline response.
+        if count == 0:
             continue
-        if snapshot is not None:
-            from .recording_control import public_recording
+        # An unknown count is not a zero. The room stays listed, without a
+        # number, for as long as discovery would list it on the same evidence.
+        if count is None and (last_seen_at is None or last_seen_at < seen_cutoff):
+            continue
+        from .recording_control import public_recording
 
+        try:
             meeting['recording'] = public_recording(meeting['meeting_id'])
-            resp[meeting['meeting_type']] = meeting
+        except Exception:
+            # The flag is advisory and optional; the live status is not.
+            logger.warning("recording flag cache read failed", exc_info=True)
+        resp[meeting['meeting_type']] = meeting
     return Response(resp)
 
 
@@ -2741,23 +2768,16 @@ class DyteMeeting(APIView):
             live_now=True,
         )
         try:
-            participants = dc.get_cached_participants_count(
+            participants = dc.observe_participants(
                 cm.meeting_id, cm.provider_session_id,
-            )
+            )['count']
         except Exception as exc:
-            # Don't 500 on a provider error — report "Not Live" instead.
+            # Don't 500 on a provider error — report an unknown count instead.
             logger.warning(
                 "stream status: probe failed for %s (%s): %s",
                 cm.meeting_id, username, exc,
             )
-            participants = None
-
-        snapshot = dc.get_cached_participant_snapshot(
-            cm.meeting_id, cm.provider_session_id,
-        )
-        if snapshot is None:
             return Response(data={"participants": None, "participant_count_as_of": None})
-        participants = snapshot['count']
         if not participants:
             return Response(
                 status=status.HTTP_404_NOT_FOUND,
