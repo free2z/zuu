@@ -52,8 +52,8 @@ _MAX_EXIF_BYTES = 1024 * 1024
 _JPEG_RENDERING_MARKERS = frozenset(
     {*range(0xC0, 0xD0), 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF} - {0xC8})
 _JPEG_BARE_MARKERS = frozenset({0x01, *range(0xD0, 0xD9)})
-_JPEG_MARKER = re.compile(rb'\xff+([^\x00\xff])')
-_JPEG_MARKER_IN_SCAN = re.compile(rb'\xff+([^\x00\xff\xd0-\xd7])')
+_JPEG_MARKER = re.compile(rb'\xff([^\x00\xff])')
+_JPEG_MARKER_IN_SCAN = re.compile(rb'\xff([^\x00\xff\xd0-\xd7])')
 _JPEG_PROFILE = b'ICC_PROFILE\0'
 
 _PNG_RENDERING_CHUNKS = frozenset({
@@ -334,12 +334,15 @@ def _find_png_exif(source) -> bytes | None:
 def _copy_png(source, output, orientation: int):
     source.seek(0)
     copy_bytes(source, output, 8)  # signature
+    has_profile = False
     for header, length in _png_chunks(source):
         kind = header[4:]
         if kind in _PNG_RENDERING_CHUNKS:
             output.write(header)
             copy_bytes(source, output, length + 4)  # data and CRC
-        elif kind == b'iCCP' and length <= _MAX_PROFILE_BYTES:
+        elif (kind == b'iCCP' and length <= _MAX_PROFILE_BYTES
+                and not has_profile):
+            has_profile = True
             if profile := _png_profile(source.read(length)):
                 putchunk(
                     output, b'iCCP', b'ICC Profile\0\0',
@@ -403,6 +406,7 @@ def _copy_webp(source, output, orientation: int):
     end = 8 + int.from_bytes(source.read(4), 'little')
     output.write(b'RIFF\0\0\0\0WEBP')
     flags = flags_position = None
+    has_profile = False
     for kind, length in _webp_chunks(source, 12, end):
         if kind == b'VP8X' and flags is None:
             data = source.read(10)
@@ -410,9 +414,10 @@ def _copy_webp(source, output, orientation: int):
             flags = data[0] & ~(
                 _WEBP_XMP_FLAG | _WEBP_EXIF_FLAG | _WEBP_PROFILE_FLAG)
             _write_webp_chunk(output, kind, data)
-        elif kind == b'ICCP' and length <= _MAX_PROFILE_BYTES:
-            profile = colour_only(source.read(length))
-            if profile and flags is not None:
+        elif (kind == b'ICCP' and length <= _MAX_PROFILE_BYTES
+                and flags is not None and not has_profile):
+            has_profile = True
+            if profile := colour_only(source.read(length)):
                 flags |= _WEBP_PROFILE_FLAG
                 _write_webp_chunk(output, kind, profile)
         elif kind == b'ANMF':

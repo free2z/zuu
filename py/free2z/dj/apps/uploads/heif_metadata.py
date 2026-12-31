@@ -23,7 +23,7 @@ from .icc_profile import colour_only
 
 # `meta` and `moov` are read whole. An album of tiles needs a few kilobytes
 # and ten thousand frames a few hundred.
-_MAX_HEADER_BYTES = 4 * 1024 * 1024
+_MAX_HEADER_BYTES = 2 * 1024 * 1024
 _MAX_TOP_LEVEL_BOXES = 1000
 _BLOCK = 1024 * 1024
 
@@ -58,26 +58,26 @@ def copy_heif(source, output):
     boxes, size = _top_level_boxes(source)
     headers = {}
     kept, dropped = [], []
+    data = [(body, end) for kind, _, body, end in boxes if kind == b'mdat']
     has_picture = False
     for kind, start, _, end in boxes:
+        if kind == b'moof':
+            raise ValueError('unsupported fragments')
         if kind not in (b'meta', b'moov'):
             continue
         if kind in headers or end - start > _MAX_HEADER_BYTES or end > size:
             raise ValueError(f'unusable {kind.decode()} box')
         source.seek(start)
-        header = bytearray(source.read(end - start))
-        clean = _clean_meta if kind == b'meta' else _clean_movie
-        has_picture |= clean(header, start, kept, dropped)
-        headers[kind] = header
+        header = headers[kind] = bytearray(source.read(end - start))
+        if kind == b'meta':
+            has_picture |= _clean_meta(header, start, kept, dropped)
+            data.extend(_item_data_boxes(header, start))
+        else:
+            has_picture |= _clean_movie(header, kept)
     if not has_picture:
         raise ValueError('no picture')
-
     kept = _merged(kept)
-    starts = [start for start, _ in kept]
-    for start, end in dropped:
-        before = bisect_right(starts, end - 1) - 1
-        if start < end and before >= 0 and kept[before][1] > start:
-            raise ValueError('metadata shares its bytes with the picture')
+    _check_places(kept, dropped, sorted(data))
 
     # Nothing refers to what comes after the last box that is kept.
     while boxes[-1][0] not in (b'ftyp', b'meta', b'moov', b'mdat'):
@@ -85,7 +85,8 @@ def copy_heif(source, output):
     for kind, start, body, end in boxes:
         if kind in headers:
             header = headers[kind]
-            _blank_unused_item_data(header, start, kept)
+            if kind == b'meta':
+                _blank_unused_item_data(header, start, kept)
             output.write(header)
             continue
         source.seek(start)
@@ -99,6 +100,22 @@ def copy_heif(source, output):
             _copy_kept(source, output, body, min(end, size), kept)
         else:
             _write_zeros(output, min(end, size) - body)
+
+
+def _check_places(kept, dropped, data):
+    """
+    Refuse a file whose picture would not come through: one that shares bytes
+    with what is blanked, or is somewhere other than in a `data` box.
+    """
+    starts = [start for start, _ in kept]
+    for start, end in dropped:
+        before = bisect_right(starts, end - 1) - 1
+        if start < end and before >= 0 and kept[before][1] > start:
+            raise ValueError('metadata shares its bytes with the picture')
+    for start in starts:
+        before = bisect_right(data, (start, float('inf'))) - 1
+        if before < 0 or data[before][1] <= start:
+            raise ValueError('picture data outside of a data box')
 
 
 # ---------------------------------------------------------------------------
@@ -325,7 +342,7 @@ def _clean_property_list(data, body, end, allowed):
 # moov: image sequences
 # ---------------------------------------------------------------------------
 
-def _clean_movie(moov, offset, kept, dropped) -> bool:
+def _clean_movie(moov, kept) -> bool:
     """`_clean_meta` for a `moov` box; the ranges are those of the frames."""
     has_picture = False
     _, _, body, end = next(_boxes(moov, 0, len(moov)))
@@ -449,19 +466,22 @@ def _gaps_and_kept(start, end, kept):
     yield False, end - start
 
 
-def _blank_unused_item_data(header, offset, kept):
-    """Blank what no image item uses of an `idat` box inside `meta`."""
-    _, _, body, end = next(_boxes(header, 0, len(header)))
-    if header[4:8] != b'meta':
-        return
-    for kind, _, body, end in _boxes(header, body + 4, end):
+def _item_data_boxes(meta, offset):
+    """Yield where the content of each `idat` box is in the file."""
+    _, _, body, end = next(_boxes(meta, 0, len(meta)))
+    for kind, _, body, end in _boxes(meta, body + 4, end):
         if kind == b'idat':
-            position = body
-            for is_kept, length in _gaps_and_kept(
-                    offset + body, offset + end, kept):
-                if not is_kept:
-                    _zero(header, position, position + length)
-                position += length
+            yield offset + body, offset + end
+
+
+def _blank_unused_item_data(meta, offset, kept):
+    """Blank what no image item uses of the `idat` box inside `meta`."""
+    for start, end in _item_data_boxes(meta, offset):
+        position = start - offset
+        for is_kept, length in _gaps_and_kept(start, end, kept):
+            if not is_kept:
+                _zero(meta, position, position + length)
+            position += length
 
 
 def _copy_kept(source, output, start, end, kept):

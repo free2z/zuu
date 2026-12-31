@@ -12,6 +12,7 @@ HEIC and AVIF have a file of their own, `test_heif_metadata.py`.
 """
 import json
 import struct
+import time
 import tracemalloc
 import zlib
 from io import BytesIO
@@ -19,7 +20,10 @@ from io import BytesIO
 import pytest
 from PIL import ExifTags, Image, ImageChops, ImageCms, ImageOps, ImageSequence
 
+from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage, default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.urls import reverse
 
 from dj.apps.kyc.validation import IDENTITY_PHOTO_TYPES, validate_kyc_upload
@@ -592,6 +596,85 @@ def test_a_file_in_too_many_parts_is_refused(limit, fmt, monkeypatch):
     monkeypatch.setattr(f"dj.apps.uploads.image_metadata.{limit}", 1)
     with pytest.raises(ValueError, match="too many"):
         remove_metadata(BytesIO(source))
+
+
+def _seconds(function, *args):
+    """Processor time, which a busy machine does not stretch."""
+    start = time.process_time()
+    function(*args)
+    return time.process_time() - start
+
+
+def test_a_long_run_of_fill_bytes_is_read_once():
+    plain = _encoded(_picture(), "JPEG", comment=b"CameraMaker")
+    fill = b"\xff" * (4 * 1024 * 1024)
+    for source in (plain[:-2] + fill + plain[-2:], _after(plain, 2, fill)):
+        assert _seconds(_strip, source) < 5
+
+
+def test_a_profile_with_too_many_tags_is_dropped_unread():
+    size = 12 * 1024 * 1024
+    count = (size - 132) // 12
+    profile = bytearray(SRGB[:128].ljust(size, b"\1"))
+    profile[:4] = struct.pack(">I", size)
+    profile[128:132] = struct.pack(">I", count)
+    assert _seconds(colour_only, bytes(profile)) < 5
+    assert colour_only(bytes(profile)) is None
+
+
+def test_a_repeated_tag_or_profile_counts_once():
+    tag = b"XYZ \0\0\0\0" + bytes(range(12))
+    profile = bytearray(_profile({b"wtpt": tag, b"rXYZ": tag}))
+    profile[144:148] = b"wtpt"
+    assert colour_only(bytes(profile))[128:132] == b"\0\0\0\1"
+
+    plain = _encoded(_picture(), "PNG", icc_profile=SRGB)
+    chunk = _png_chunk(
+        b"iCCP", b"CameraMaker\0\0" + zlib.compress(SRGB))
+    assert _strip(_after(plain, 33, chunk * 3)) == _encoded(
+        _picture(), "PNG", icc_profile=colour_only(SRGB))
+
+
+# ---------------------------------------------------------------------------
+# Files that are already stored
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def stored_photo(creator_factory):
+    data = _encoded(_picture(), "PNG", exif=_exif(1))
+    return GenericFile.objects.create(
+        owner=creator_factory(username="kevin"), mime_type="image/png",
+        file=ContentFile(data, name="photo.png"))
+
+
+def _stored_names():
+    return sorted(default_storage.listdir("kevin")[1])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_command_replaces_a_stored_file_under_its_name(stored_photo):
+    call_command("rm_exif")
+    assert _stored_names() == ["photo.png"]
+    with stored_photo.file.open("rb") as handle:
+        assert handle.read() == _encoded(_picture(), "PNG")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_replacement_that_fails_leaves_the_new_file_beside(
+        stored_photo, monkeypatch, capsys):
+    save = FileSystemStorage.save
+
+    def fail(self, name, content, max_length=None):
+        if name == stored_photo.file.name:
+            raise OSError("storage is away")
+        return save(self, name, content, max_length)
+
+    monkeypatch.setattr(FileSystemStorage, "save", fail)
+    call_command("rm_exif")
+    assert "the new file is at kevin/photo.png.cleaned" in (
+        capsys.readouterr().err)
+    with default_storage.open("kevin/photo.png.cleaned") as handle:
+        assert handle.read() == _encoded(_picture(), "PNG")
 
 
 # ---------------------------------------------------------------------------

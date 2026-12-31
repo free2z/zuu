@@ -1,9 +1,29 @@
-from django.core.files.base import ContentFile
+from django.core.files.base import File
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand
 
 from dj.apps.uploads.image_metadata import remove_metadata
 from dj.apps.uploads.models import IMAGE_MIME_TYPE_VALUES, GenericFile
+
+
+def replace_stored_file(name, content):
+    """
+    Put `content` where `name` is stored, under the same name.
+
+    The storage does not overwrite, so the old file has to go first. The new
+    one is stored beside it before that, and stays there if the last step
+    fails.
+    """
+    beside = default_storage.save(f'{name}.cleaned', content)
+    try:
+        default_storage.delete(name)
+        saved = default_storage.save(name, content)
+        if saved != name:
+            raise RuntimeError(f'it was stored as {saved}')
+    except Exception as exc:
+        raise RuntimeError(
+            f'could not replace it; the new file is at {beside}') from exc
+    default_storage.delete(beside)
 
 
 class Command(BaseCommand):
@@ -13,34 +33,17 @@ class Command(BaseCommand):
         self.stdout.write('Starting metadata removal process...')
         image_files = GenericFile.objects.filter(
             mime_type__in=IMAGE_MIME_TYPE_VALUES,
-            # owner__username="skylar"
         )
         count = image_files.count()
-        processed = 0
-
-        # print(image_files.count())
-        for file_obj in image_files:
-            processed += 1
-            self.stdout.write(f'Processing file: {file_obj.file.name}')
-
+        for processed, file_obj in enumerate(image_files, 1):
+            name = file_obj.file.name
+            self.stdout.write(f'Processing file {processed} / {count}: {name}')
             try:
-                original_file = file_obj.file
-                altered_image = remove_metadata(original_file)
-
+                with file_obj.file.open('rb') as original:
+                    altered_image = remove_metadata(original)
                 if altered_image:
-                    # Get the relative path of the file in the storage
-                    file_rel_path = file_obj.file.name
-                    # print(file_rel_path)
-
-                    # # Write directly to the storage, overwriting the existing file
-                    if default_storage.exists(file_rel_path):
-                        default_storage.delete(file_rel_path)
-                    default_storage.save(file_rel_path, ContentFile(altered_image.read()))
-
-                    self.stdout.write(f'Successfully updated file: {file_obj.file.name}')
-                    # break
-
+                    replace_stored_file(name, File(altered_image, name=name))
+                    self.stdout.write(f'Successfully updated file: {name}')
             except Exception as e:
-                self.stderr.write(f'Error processing file {file_obj.file.name}: {e}')
-            print(f'{processed} / {count}')
+                self.stderr.write(f'Error processing file {name}: {e}')
         self.stdout.write('Metadata removal process completed.')

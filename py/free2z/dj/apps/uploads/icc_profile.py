@@ -8,6 +8,8 @@ tags a colour engine computes with and blanks everything else.
 
 _HEADER_BYTES = 128
 _TAG_BYTES = 12
+# Real profiles have up to a few dozen.
+_MAX_TAGS = 200
 
 _COLOUR_TAGS = frozenset({
     b'wtpt', b'bkpt', b'chad', b'cicp', b'lumi', b'gamt', b'chrm',
@@ -38,7 +40,7 @@ def colour_only(profile: bytes) -> bytes | None:
             or not _HEADER_BYTES + 4 <= size <= len(profile)):
         return None
     count = int.from_bytes(profile[128:132], 'big')
-    if count > (size - _HEADER_BYTES - 4) // _TAG_BYTES:
+    if count > min(_MAX_TAGS, (size - _HEADER_BYTES - 4) // _TAG_BYTES):
         return None
 
     output = bytearray(len(profile))
@@ -49,13 +51,15 @@ def colour_only(profile: bytes) -> bytes | None:
     # A creation date has to be a real one: midnight, 1 January 2000.
     output[24:36] = bytes.fromhex('07d0 0001 0001 0000 0000 0000')
 
-    table = []
+    table = {}
     for index in range(count):
-        entry = profile[132 + index * _TAG_BYTES:][:_TAG_BYTES]
+        position = 132 + index * _TAG_BYTES
+        entry = profile[position:position + _TAG_BYTES]
         kind = entry[:4]
         start = int.from_bytes(entry[4:8], 'big')
         end = start + int.from_bytes(entry[8:12], 'big')
-        if kind not in _COLOUR_TAGS and kind not in _REQUIRED_TEXT_TAGS:
+        if kind in table or (
+                kind not in _COLOUR_TAGS and kind not in _REQUIRED_TEXT_TAGS):
             continue
         if not _HEADER_BYTES + 4 + count * _TAG_BYTES <= start <= end <= size:
             return None
@@ -66,7 +70,8 @@ def colour_only(profile: bytes) -> bytes | None:
             if empty is None or len(empty) > end - start:
                 continue
             output[start:start + len(empty)] = empty
-        table.append(entry)
+        table[kind] = entry
     output[128:132] = len(table).to_bytes(4, 'big')
-    output[132:132 + len(table) * _TAG_BYTES] = b''.join(table)
+    output[132:132 + len(table) * _TAG_BYTES] = b''.join(
+        table.values())
     return bytes(output)

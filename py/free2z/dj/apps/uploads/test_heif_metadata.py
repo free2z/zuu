@@ -229,6 +229,9 @@ def _without(source, kind):
     (_heic(primary=4), "unsupported item type"),
     (_heic(method=2), "unsupported item location"),
     (_heic(exif_at=2), "shares its bytes"),
+    # Picture data in a box that is not kept, and frames in fragments.
+    (_heic().replace(b"mdat", b"imda"), "outside of a data box"),
+    (_heic(extra_boxes=_box(b"moof")), "unsupported fragments"),
     (_heic(tiles=[b"", b"tile"]), "unknown length"),
     (_heic()[:300], "unusable meta box"),
     (_heic() + _heic(), "unusable meta box"),
