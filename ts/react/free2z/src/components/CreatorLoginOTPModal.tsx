@@ -35,8 +35,7 @@ export default function CreatorLoginOTPModal(props: OTPModalProps) {
                 props.handleSuccess()
                 setDialogOpen(false)
             })
-            .catch((err) => {
-                console.log(err)
+            .catch(() => {
                 setSnackbar({
                     open: true,
                     message: "Error logging in",

@@ -103,7 +103,8 @@ The list is **empty by default**, and `X-Forwarded-For` from a peer that is not
 on it is never read. From a listed peer the client is the second entry from the
 right, which is where that load balancer
 [documents it](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header);
-list only proxies that append to the header the same way. A missing or unusable
+list only proxies that append to the header the same way. Several header lines
+are read as one list, in the order they arrived. A missing or unusable
 header counts as the proxy's own address. IPv6 clients are counted by /64, with
 or without a list, so list an IPv6 proxy fleet rather than leaving it to share
 one source. The

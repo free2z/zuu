@@ -12,6 +12,7 @@ rtk-chat-departure.spec.ts
 series-editor.spec.ts
 server-error-reason.spec.ts
 settings-member-price.spec.ts
+settings-mfa-disable.spec.ts
 settings-mobile-layout.spec.ts
 settings-recent-auth.spec.ts
 settings-suppressed-recovery-email.spec.ts

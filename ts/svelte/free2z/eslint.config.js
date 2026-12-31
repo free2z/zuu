@@ -126,6 +126,52 @@ export default [
       "free2z-runtime/compatibility-floor": "off",
     },
   },
+  // Sign-in, account, private-link, identity and payment screens write fixed
+  // text to the console, plus a response status at most.
+  {
+    name: "free2z/fixed-console-text",
+    files: [
+      "src/lib/account-keep.ts",
+      "src/lib/components/auth/**/*.{svelte,ts}",
+      "src/lib/components/kyc/**/*.{svelte,ts}",
+      "src/lib/components/profile/{ProfileDonate,ProfileSubscribe}.svelte",
+      "src/lib/components/settings/**/*.{svelte,ts}",
+      "src/lib/components/stream/SubscribeToCreator.svelte",
+      "src/lib/components/subscription/**/*.{svelte,ts}",
+      "src/lib/components/zpageActions/{BoostButton,DonateZcashButton}.svelte",
+      "src/lib/kyc/**/*.js",
+      "src/lib/mfa-disable.ts",
+      "src/lib/password-reset-errors.ts",
+      "src/lib/sdk-flow.ts",
+      "src/lib/stores/auth.ts",
+      "src/routes/(auth)/**/*.{svelte,ts}",
+      "src/routes/(public)/checkout/**/*.{svelte,ts}",
+      "src/routes/\\[username\\]/dashboard/{billing,kyc}/**/*.svelte",
+      "src/routes/account/**/*.{svelte,ts}",
+      "src/routes/oauth/**/*.{svelte,ts}",
+      "src/routes/\\[username\\]/private/**/*.{svelte,ts}",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.name='console'] > :not(Literal):not(MemberExpression[property.name='status']):not(ChainExpression[expression.property.name='status']).arguments",
+          message: "Write only fixed text (and a status) to the console here.",
+        },
+        {
+          selector:
+            "MemberExpression[object.name='console']:not(CallExpression > MemberExpression.callee)",
+          message: "Call console methods directly here; do not pass them on.",
+        },
+        {
+          selector:
+            "Identifier[name='console']:not(MemberExpression > Identifier.object)",
+          message: "Call console methods directly here; do not pass them on.",
+        },
+      ],
+    },
+  },
   {
     name: "free2z/prettier",
     linterOptions: {

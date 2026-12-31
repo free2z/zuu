@@ -39,8 +39,8 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
         onSuccess: (data) => {
             dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: data.data.file, expectedRevision: data.previewRevision, expectedVersion: data.previewVersion });
         },
-        onError: (error) => {
-            console.error('Error fetching initial state:', error);
+        onError: () => {
+            console.error('Error fetching initial state');
             setSnackbar({
                 open: true,
                 severity: 'error',
@@ -76,7 +76,7 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
         },
         onError: async (error: any) => {
             await refreshAfterTaxConflict(error, dispatch);
-            console.error('Error uploading file:', error);
+            console.error('Error uploading file');
             dispatch({ type: 'SET_UPLOADING', payload: false });
             setSnackbar({
                 open: true,
@@ -98,8 +98,8 @@ export default function KYCTaxFormStep({ state, dispatch }: KYCTaxFormStepProps)
             dispatch({ type: 'SET_UPLOADING', payload: false });
             dispatch({ type: 'SET_TAX_FORM_FILE_URL', payload: null });
         },
-        onError: (error) => {
-            console.error('Error deleting file:', error);
+        onError: () => {
+            console.error('Error deleting file');
             setSnackbar({
                 open: true,
                 severity: 'error',

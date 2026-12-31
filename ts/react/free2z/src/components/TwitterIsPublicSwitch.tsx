@@ -44,8 +44,8 @@ const TwitterIsPublicSwitch: React.FC = () => {
                 duration: 3000,
             });
         },
-        onError: (error) => {
-            console.error('Error updating public status:', error);
+        onError: () => {
+            console.error('Error updating public status');
             setSnackbar({
                 open: true,
                 message: 'Error updating public status',

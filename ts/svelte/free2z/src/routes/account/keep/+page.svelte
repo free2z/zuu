@@ -14,7 +14,6 @@
    */
   import { onMount } from "svelte";
   import { apiFetch } from "$lib/api/config";
-  import { readApiError } from "$lib/api/api-errors.js";
   import { readKeepFragment } from "$lib/account-keep";
   import { isSdkFlow } from "$lib/sdk-flow";
   import { authStore } from "$lib/stores/auth";
@@ -32,8 +31,8 @@
     if (!next) return false;
     try {
       return isSdkFlow(new URL(next, "https://next.invalid"));
-    } catch (error) {
-      console.error("keep page: unparseable next", error);
+    } catch {
+      console.error("keep page: unparseable next");
       return false;
     }
   })();
@@ -58,8 +57,8 @@
         "",
         window.location.pathname + window.location.search,
       );
-    } catch (error) {
-      console.error("keep page: could not strip the fragment", error);
+    } catch {
+      console.error("keep page: could not strip the fragment");
     }
     if (!read) {
       state = "invalid";
@@ -91,8 +90,7 @@
         await authStore.checkAuth({ force: true, silent: true });
         return;
       }
-      const failure = await readApiError(response);
-      console.error("keep account refused", response.status, failure);
+      console.error("keep account refused", response.status);
       state = response.status === 400 ? "invalid" : "ask";
       if (state === "ask") {
         errorText = $t(
@@ -100,8 +98,8 @@
           "Your account could not be kept. Please try again.",
         );
       }
-    } catch (error) {
-      console.error("keep account failed", error);
+    } catch {
+      console.error("keep account failed");
       state = "ask";
       errorText = $t(
         "account.keep.failed",

@@ -45,13 +45,11 @@ const EFMStart: React.FC = () => {
             });
 
             const { group_id, participant_uuid, registration_challenge } = startGroupResponse.data;
-            console.log("new group", group_id, participant_uuid, registration_challenge);
 
             // Step 2: Use WebAuthn to register the participant
             const credential = await webauthn.create({
                 publicKey: JSON.parse(registration_challenge)
             });
-            console.log("cred", credential);
 
             // Step 3: Register WebAuthn credential with the backend
             const registerResponse = await axios.post<RegisterWebAuthnResponse>('/api/efm/register-webauthn', {
@@ -59,8 +57,6 @@ const EFMStart: React.FC = () => {
                 participant_uuid,
                 registration_response: credential
             });
-
-            console.log("reg", registerResponse);
 
             // Step 4: Check if registration was successful and navigate to the group page
             if (registerResponse.status === 200) {
@@ -90,7 +86,7 @@ const EFMStart: React.FC = () => {
             }
         } catch (error) {
             setErrorMessage(`Error starting group. ${error}`);
-            console.error('Error starting group:', error);
+            console.error('Error starting group');
         }
     };
 

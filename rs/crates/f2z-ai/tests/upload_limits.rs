@@ -131,6 +131,22 @@ async fn behind_a_trusted_proxy_pre_auth_checks_are_counted_per_reported_client(
             "192.0.2.9, 203.0.113.10,198.51.100.5",
             true,
         ),
+        // Several header lines are one list.
+        (
+            "POST /v1/chat",
+            "192.0.2.9\r\nX-Forwarded-For: 203.0.113.10,198.51.100.5",
+            true,
+        ),
+        (
+            "GET /v1/models",
+            "192.0.2.9\r\nX-Forwarded-For: 192.0.2.8, 192.0.2.7\r\nX-Forwarded-For: 203.0.113.10,198.51.100.5",
+            true,
+        ),
+        (
+            "GET /v1/models",
+            "203.0.113.10\r\nX-Forwarded-For: 203.0.113.11,198.51.100.5",
+            false,
+        ),
         ("POST /v1/chat", "203.0.113.11,198.51.100.5", false),
         ("GET /v1/models", "2001:db8::1,198.51.100.5", false),
         // An unusable header is the proxy's own address.

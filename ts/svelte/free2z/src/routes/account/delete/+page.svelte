@@ -107,19 +107,14 @@
     try {
       const response = await apiFetch(API, { method: "GET" });
       if (!response.ok) {
-        const failure = await readApiError(response);
-        console.error(
-          "account deletion preview failed",
-          response.status,
-          failure,
-        );
+        console.error("account deletion preview failed", response.status);
         loadState = "error";
         return;
       }
       preview = (await response.json()) as Preview;
       loadState = "ready";
-    } catch (error) {
-      console.error("account deletion preview failed", error);
+    } catch {
+      console.error("account deletion preview failed");
       loadState = "error";
     }
   }
@@ -144,8 +139,8 @@
     try {
       const response = await apiFetch("/api/auth/logout/", { method: "POST" });
       signedOut = response.ok || response.status === 401;
-    } catch (error) {
-      console.error("sign-out before re-authentication failed", error);
+    } catch {
+      console.error("sign-out before re-authentication failed");
       signedOut = false;
     }
     if (!signedOut) {
@@ -180,8 +175,8 @@
           };
           purgeAfter = body.purge_after ?? "";
           usernameFreeAfter = body.username_free_after ?? "";
-        } catch (error) {
-          console.error("account deletion: unreadable 202 body", error);
+        } catch {
+          console.error("account deletion: unreadable 202 body");
         }
         deleted = true;
         authStore.clear();
@@ -189,7 +184,7 @@
       }
       const failure = await readApiError(response);
       const code = (failure.data as { code?: string } | null)?.code;
-      console.error("account deletion refused", response.status, code);
+      console.error("account deletion refused", response.status);
       if (code === "insufficient_user_authentication") {
         needsReauth = true;
       } else if (code === "app_busy") {
@@ -213,8 +208,8 @@
           "Your account was not deleted. Please try again.",
         );
       }
-    } catch (error) {
-      console.error("account deletion failed", error);
+    } catch {
+      console.error("account deletion failed");
       errorText = $t(
         "account.delete.failed",
         "Your account was not deleted. Please try again.",

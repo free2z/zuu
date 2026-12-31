@@ -42,7 +42,6 @@ export default function KYCIdentity({ state, dispatch }: KYCIdentityProps) {
             await axios.post('/api/kyc/identity-documents', formData);
             queryClient.invalidateQueries('kycIdentityFiles');
         } catch (error: any) {
-            console.log(error)
             setSnackbar({
                 open: true,
                 severity: 'error',
@@ -59,7 +58,6 @@ export default function KYCIdentity({ state, dispatch }: KYCIdentityProps) {
             await axios.delete('/api/kyc/identity-documents', { data: { doc_type: docType } });
             queryClient.invalidateQueries('kycIdentityFiles');
         } catch (error: any) {
-            console.log(error)
             setSnackbar({
                 open: true,
                 severity: 'error',

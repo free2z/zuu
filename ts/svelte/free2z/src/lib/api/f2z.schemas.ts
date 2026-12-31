@@ -2676,6 +2676,19 @@ export const DirectionEnum = {
   rtl: 'rtl',
 } as const;
 
+/**
+ * Proof for turning two-factor off: either field is enough.
+ */
+export interface DisableOTPRequest {
+  /**
+     * The current six-digit code from the authenticator.
+     * @maxLength 10
+     */
+  token?: string;
+  /** The account password, in place of a code. */
+  password?: string;
+}
+
 export interface LegalPayee {
   display_name: string;
   jurisdiction: string;
@@ -3907,6 +3920,14 @@ export interface OTPChanged {
   other_sessions_ended: boolean;
   /** An address was waiting to be confirmed, and the link mailed for it no longer works. `POST /api/emails/resend` sends a new one. */
   email_confirmation_ended: boolean;
+}
+
+/**
+ * A refusal. The reason is in ``message`` or in ``detail``.
+ */
+export interface OTPError {
+  message?: string;
+  detail?: string;
 }
 
 /**
