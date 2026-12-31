@@ -676,9 +676,9 @@ django-ninja==1.8.0 \
     --hash=sha256:0f043a1aebd2c45e2a124a83e5bd0961491b18cdf81ea57c6abd80607b2c6ef8 \
     --hash=sha256:132f37a36ac5ec9569fdc141da6984c1806bdd08af36f855980fab6cdcb10038
     # via -r main.in
-django-oauth-toolkit==3.4.1 \
-    --hash=sha256:c47f2a70e83bade0a47a5e9b20e86030d8ed9c0a8f10ec4ed30446cad7291f2d \
-    --hash=sha256:c4de73c0765eed55a99ea0fa8433b20664dcc1f43930149cff569abed166c5c2
+django-oauth-toolkit==3.4.2 \
+    --hash=sha256:045682946a954d95ac16f6bf9db8830cb4310d0dc70b808493aa7c9e2f496a37 \
+    --hash=sha256:d0106f46e3c49b25a06048483eb1690665b1b728f0909181693af3fbfdb6e83f
     # via -r main.in
 django-ratelimit==4.1.0 \
     --hash=sha256:555943b283045b917ad59f196829530d63be2a39adb72788d985b90c81ba808b \
