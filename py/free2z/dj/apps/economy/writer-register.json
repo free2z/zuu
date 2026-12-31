@@ -470,6 +470,13 @@
       "disposition": "financial model identified; per-path review required"
     },
     {
+      "model": "g12f.UsernameHold",
+      "table": "g12f_usernamehold",
+      "source": "py/free2z/dj/apps/g12f/models/username_hold.py",
+      "review_scope": "bounded source triage only",
+      "disposition": "no economic mutation established by model enumeration"
+    },
+    {
       "model": "g12f.ViewedTransaction",
       "table": "g12f_viewedtransaction",
       "source": "py/free2z/dj/apps/g12f/models/viewed.py",

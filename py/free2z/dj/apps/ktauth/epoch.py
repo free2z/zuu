@@ -107,7 +107,7 @@ those are not single endpoints, they are the credential-set changes below.
   a session or bearer token minted before the request (a stolen one above
   all) would survive into the grace period and could cancel it. It ends
   credentials, not principals: the account's sign-in identities are
-  carried across to the new epoch (``account_deletion._carry_login_identities``),
+  carried across to the new epoch (``credentials.bump_carrying_identities``),
   since signing in with one is how the holder keeps the account.
 * ``account_deletion_cancelled`` — a fresh sign-in kept an account whose
   deletion was pending (``account_deletion.keep_account``). Anyone holding a
@@ -123,6 +123,15 @@ those are not single endpoints, they are the credential-set changes below.
   and (through the published epoch) every OIDC access token an SDK app holds.
   Unlike plain deactivation (below), which leaves the credentials in place,
   deletion destroys them, so it belongs on this side of the line.
+
+* ``totp_enabled`` / ``totp_disabled`` — the account's second factor was turned
+  on or off (``dj.apps.otp``, and staff through its admin). No principal is
+  evicted, but every credential handed out so far was issued under the other
+  rule: before the factor existed nothing could have proved it, and a
+  credential minted from it must not outlive it. So this ends credentials the
+  way ``account_deletion_scheduled`` does, and carries the sign-in identities
+  across for the same reason. It is also the one event that keeps the credential
+  that raised it; see "revoke ALL" below.
 
 **Additions do not count, revocations do** — the asymmetry, since it is the
 least obvious line here. A first draft of this list used "any change to the set
@@ -153,10 +162,8 @@ is only an omission looks the same as an oversight:
 * **Account creation** (including social/Zcash first sign-in, which creates a
   Creator and links an identity in one step). There is no predecessor to
   invalidate; the counter simply starts at:data:`INITIAL_ACCOUNT_EPOCH`.
-* **TOTP enrolled or disabled** (``dj.apps.otp``). A second factor narrows or
-  widens *how hard* it is to use the password; it does not change **who** holds
-  it. The password events above already cover every principal that could
-  authenticate. Revisit this if TOTP ever becomes a standalone credential.
+* **A TOTP enrolment that was started and not confirmed, or a pending one
+  removed** (``dj.apps.otp``). Nothing asks for that code yet.
 * **Knox token revocation / sign-out-everywhere.** Ending a session removes a
   bearer credential derived from an authentication that already happened. The
   principal set is unchanged, and the assertion the session may already have
@@ -374,6 +381,12 @@ the emailed unsubscribe link, which mail infrastructure may fire rather than a
 person at a keyboard — and:func:`bump_account_epoch`'s docstring records why
 the uniform rule is still the right trade there.
 
+Turning two-factor authentication on or off is the exception, through one
+function: ``credentials.end_other_credentials`` keeps the browser session or
+Knox token that made the request, which has just proved a code or the password
+at that very moment. It also revokes the account's app grants, so an app has to
+ask for consent again rather than reconnect on an approval given before.
+
 With that, the property this module exists for holds end to end: an ownership
 event invalidates the outstanding assertion AND ends every live bearer
 credential that could request another one at the new epoch. What bounds an
@@ -471,6 +484,8 @@ EVENT_CREDENTIAL_ADMIN_EDIT = "credential_admin_edit"
 EVENT_ACCOUNT_DELETED = "account_deleted"
 EVENT_ACCOUNT_DELETION_SCHEDULED = "account_deletion_scheduled"
 EVENT_ACCOUNT_DELETION_CANCELLED = "account_deletion_cancelled"
+EVENT_TOTP_ENABLED = "totp_enabled"
+EVENT_TOTP_DISABLED = "totp_disabled"
 
 #Every event that may increment the counter. Bounded and enumerated so a typo
 #at a call site is a loud ``ValueError`` rather than a silent bump, and so a
@@ -492,10 +507,14 @@ OWNERSHIP_EVENTS = frozenset({
     EVENT_ACCOUNT_DELETED,
     EVENT_ACCOUNT_DELETION_SCHEDULED,
     EVENT_ACCOUNT_DELETION_CANCELLED,
+    EVENT_TOTP_ENABLED,
+    EVENT_TOTP_DISABLED,
 })
 
 
-def bump_account_epoch(user_id, *, event: str, using: "str | None" = None) -> None:
+def bump_account_epoch(
+    user_id, *, event: str, using: "str | None" = None, keep_token=None,
+) -> None:
     """Record one account-ownership event against ``user_id``.
 
     The **only** writer of ``Creator.kt_account_epoch``. It is a single
@@ -524,6 +543,10 @@ def bump_account_epoch(user_id, *, event: str, using: "str | None" = None) -> No
     target that same alias; a mismatch raises before any epoch/token write,
     rolling back the caller's credential transaction. Passing task arguments
     never changes the queue connection.
+
+    ``keep_token`` is a Knox token not to delete. Only
+    ``credentials.end_other_credentials`` passes one, and stamps it with the new
+    epoch afterwards; left unstamped it would be refused at its next use.
 
     Never raises for an account that no longer exists: the row is gone, there is
     nothing left to invalidate, and an ownership-event hook must not turn a
@@ -609,7 +632,7 @@ def bump_account_epoch(user_id, *, event: str, using: "str | None" = None) -> No
         fallbacks_marked = mark_passwordless_fallbacks(
             user_id, current_epoch, using=using,
         )
-        tokens_revoked = _revoke_bearer_credentials(user_id, using)
+        tokens_revoked = _revoke_bearer_credentials(user_id, using, keep_token)
         resets_revoked = _spend_outstanding_reset_tokens(user_id, using)
         # The disconnect is the only post-commit callback. It is the ONLY
         # thing that reaches an already-connected WebSocket -- consumers cache
@@ -825,7 +848,7 @@ SESSION_SWEEP_REAP_GRACE_SECONDS = 900
 SESSION_SWEEP_WARN_SECONDS = 5.0
 
 
-def _revoke_bearer_credentials(user_id, using) -> int:
+def _revoke_bearer_credentials(user_id, using, keep_token=None) -> int:
     """Delete every stored bearer token for ``user_id``, inside the transaction.
 
     ``knox.AuthToken`` is the only bearer credential this platform stores: the
@@ -873,6 +896,8 @@ def _revoke_bearer_credentials(user_id, using) -> int:
     tokens = AuthToken.objects.filter(user_id=user_id)
     if using is not None:
         tokens = tokens.using(using)
+    if keep_token is not None:
+        tokens = tokens.exclude(pk=keep_token.pk)
 
     # Count only THIS model's rows: delete() returns the total including
     # cascades, and ``g12f.IssuedTokenEpoch`` is one-to-one with every

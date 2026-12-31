@@ -6422,8 +6422,9 @@ paths:
                 $ref: '#/components/schemas/OAuthError'
           description: ''
         '401':
-          description: Not signed in, or a spend-cap raise needs a recent authentication
-            (RFC 9470).
+          description: Not signed in, or a spend-cap raise or one of `mcp:transfer`,
+            `mcp:spend`, `mcp:renew` and `mcp:delete` needs a recent authentication
+            (RFC 9470, `insufficient_user_authentication`).
         '409':
           description: The consenting account or app is no longer available.
   /api/oauth/grants/:
@@ -6988,17 +6989,11 @@ paths:
   /api/otp/disable/:
     delete:
       operationId: otp_disable_destroy
-      tags:
-      - otp
-      security:
-      - cookieAuth: []
-      - knoxApiToken: []
-      responses:
-        '204':
-          description: No response body
-  /api/otp/enable/:
-    post:
-      operationId: otp_enable_create
+      description: |-
+        Turn MFA off with a current code or the account password.
+
+        Every other session of the account ends, and every token and connected app
+        is revoked. The session or token that made the request keeps working.
       tags:
       - otp
       security:
@@ -7006,7 +7001,44 @@ paths:
       - knoxApiToken: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPChanged'
+          description: ''
+  /api/otp/enable/:
+    post:
+      operationId: otp_enable_create
+      description: |-
+        Turn MFA on with a code from the authenticator that was just set up.
+
+        Every other session of the account ends, and every token and connected app
+        is revoked: nothing issued before could have proved this factor. The
+        session or token that made the request keeps working.
+      tags:
+      - otp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyOTP'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/VerifyOTP'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VerifyOTP'
+        required: true
+      security:
+      - cookieAuth: []
+      - knoxApiToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPChanged'
+          description: ''
   /api/otp/setup/:
     post:
       operationId: otp_setup_create
@@ -7014,7 +7046,8 @@ paths:
         Begin MFA enrolment and return a new, unverified TOTP secret.
 
         Refuses with 409 when MFA is already enabled; an active secret is never
-        returned.
+        returned. Needs a sign-in within the last five minutes, otherwise 401
+        `insufficient_user_authentication`.
       tags:
       - otp
       security:
@@ -12023,7 +12056,9 @@ components:
         The consent step's answer.
 
         ``action`` decides what the page does: ``login`` (sign the user in, then
-        repeat the GET; ``reason`` says why), ``consent`` (show the screen and
+        repeat the GET; ``reason`` says why, and is
+        ``insufficient_user_authentication`` when a requested permission needs a
+        recent sign-in), ``consent`` (show the screen and
         POST the decision), ``approve`` (nothing to ask: POST ``allow: true``
         right away), ``redirect`` (navigate to ``redirect_to``; the response,
         success or error, is already encoded in it).
@@ -16709,6 +16744,25 @@ components:
           type: string
       required:
       - error
+    OTPChanged:
+      type: object
+      description: Two-factor authentication was turned on or off.
+      properties:
+        message:
+          type: string
+        other_sessions_ended:
+          type: boolean
+          description: The account was signed out everywhere except here, and its
+            connected apps must ask for access again. False when nothing changed,
+            such as abandoning a setup that was never confirmed.
+        email_confirmation_ended:
+          type: boolean
+          description: An address was waiting to be confirmed, and the link mailed
+            for it no longer works. `POST /api/emails/resend` sends a new one.
+      required:
+      - email_confirmation_ended
+      - message
+      - other_sessions_ended
     OidcAuthorizeActionEnum:
       enum:
       - login
@@ -21222,6 +21276,14 @@ components:
         * `available` - available
         * `taken` - taken
         * `invalid` - invalid
+    VerifyOTP:
+      type: object
+      properties:
+        token:
+          type: string
+          maxLength: 10
+      required:
+      - token
     ZPageCreateIdempotencyError:
       type: object
       description: |-

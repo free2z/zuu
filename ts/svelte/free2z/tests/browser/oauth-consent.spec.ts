@@ -634,13 +634,13 @@ for (const { kind, host, sentence } of [
     await expect(notice).toContainText("Unverified app");
     await expect(notice).toContainText("Free2Z has not checked its name");
     await expect(notice).toContainText(sentence);
-    await expect(page.getByTestId("oauth-self-registered-host")).toHaveText(
-      host,
-    );
+    await expect(page.getByTestId("oauth-redirect-host")).toHaveText(host);
   });
 }
 
-test("an app with an owner carries no unverified marker", async ({ page }) => {
+test("an app with an owner carries no unverified marker but shows its destination", async ({
+  page,
+}) => {
   const answer = consentAnswer({
     redirect_kind: "https",
     redirect_host: "tutor.example.test",
@@ -651,6 +651,85 @@ test("an app with an owner carries no unverified marker", async ({ page }) => {
   });
   await openConsent(page);
   await expect(page.getByTestId("oauth-self-registered")).toHaveCount(0);
+  await expect(page.getByTestId("oauth-consent-destination")).toContainText(
+    "it is sent to this site:",
+  );
+  await expect(page.getByTestId("oauth-redirect-host")).toHaveText(
+    "tutor.example.test",
+  );
+});
+
+test("a destination that cannot be displayed is said to be so", async ({
+  page,
+}) => {
+  await mockAuthorize(page, {
+    evaluate: () => ({
+      status: 200,
+      body: consentAnswer({ redirect_kind: "https", redirect_host: null }),
+    }),
+  });
+  await openConsent(page);
+  await expect(page.getByTestId("oauth-consent-destination")).toContainText(
+    "cannot display the address",
+  );
+});
+
+test("a first-party app shows no destination line", async ({ page }) => {
+  const answer = consentAnswer({
+    redirect_kind: "https",
+    redirect_host: "free2z.example.test",
+  });
+  Object.assign(answer.consent.application, { first_party: true });
+  await mockAuthorize(page, {
+    evaluate: () => ({ status: 200, body: answer }),
+  });
+  await openConsent(page);
+  await expect(page.getByTestId("oauth-redirect-host")).toHaveCount(0);
+});
+
+test("permissions that need a recent sign-in ask for it first, as often as it lapses", async ({
+  page,
+}) => {
+  const needsSignIn = {
+    action: "login",
+    reason: "insufficient_user_authentication",
+    login_ticket: "ticket-one",
+  };
+  let recent = false;
+  await page.route("**/api/auth/logout/", (route) =>
+    route.fulfill({ status: 200, json: {} }),
+  );
+  const { posted } = await mockAuthorize(page, {
+    evaluate: () => ({
+      status: 200,
+      body: recent
+        ? consentAnswer({
+            scopes: ["mcp:read", "mcp:transfer"],
+            cap_required: false,
+          })
+        : needsSignIn,
+    }),
+    decide: () => ({
+      status: 401,
+      body: { code: "insufficient_user_authentication", max_age: 300 },
+    }),
+  });
+  // The marker of an earlier sign-in does not turn this into a dead end.
+  await page.goto(authorizeUrl({ f2z_reauth: "1" }));
+  const reauth = page.getByTestId("oauth-consent-reauth");
+  await expect(reauth).toContainText("spend or move your 2Z");
+  await expect(page.getByTestId("oauth-consent-reauth-loop")).toHaveCount(0);
+  await page.getByTestId("oauth-consent-reauth-button").click();
+  await expect(page).toHaveURL(/\/login\?.*reason=confirm-link/);
+
+  // Signed in, then left open too long: Allow asks once more.
+  recent = true;
+  await openConsent(page, authorizeUrl({ f2z_reauth: "1" }));
+  await page.getByTestId("oauth-consent-allow").click();
+  await expect.poll(() => posted.length).toBe(1);
+  await expect(reauth).toContainText("spend or move your 2Z");
+  await expect(page.getByTestId("oauth-consent-step-up")).toHaveCount(0);
+  await expect(page.getByTestId("oauth-consent-reauth-button")).toBeEnabled();
 });
 
 test("a second step-up after the fresh sign-in stops instead of looping", async ({

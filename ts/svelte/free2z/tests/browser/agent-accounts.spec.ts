@@ -235,7 +235,7 @@ test("account review marks a self-registered assistant", async ({ page }) => {
   await expect(page.getByTestId("oauth-self-registered")).toContainText(
     "Unverified app",
   );
-  await expect(page.getByTestId("oauth-self-registered-host")).toHaveCount(0);
+  await expect(page.getByTestId("oauth-redirect-host")).toHaveCount(0);
 });
 
 test("declining clears the request without granting permissions", async ({

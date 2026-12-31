@@ -31,6 +31,7 @@
   let mfaDialogOpen = false;
   let mfaDialogMode: "setup" | "manage" = "setup";
   let mfaToken = "";
+  let mfaPassword = "";
   let mfaSetupLoading = false;
   let mfaVerifyLoading = false;
   let mfaDisableLoading = false;
@@ -143,10 +144,10 @@
       otpToken = "";
       passwordIsSet = true;
       operationNotice.success(
-        $t(
+        `${$t(
           "settings.security.passwordUpdated",
           "Password updated successfully.",
-        ),
+        )} ${signedOutElsewhere()}`,
       );
     } catch (error) {
       // A timeout  carries its own sentence; anything else did not
@@ -161,6 +162,82 @@
     } finally {
       passwordActionLoading = false;
     }
+  }
+
+  function signedOutElsewhere() {
+    return `${$t(
+      "settings.security.signedOutElsewhere",
+      "You were signed out on your other devices.",
+    )} ${$t(
+      "settings.security.appsDisconnected",
+      "Connected apps must ask for access again.",
+    )}`;
+  }
+
+  /** The change ended a pending email confirmation; offer a new link. */
+  let emailLinkEnded = false;
+  let emailLinkSending = false;
+
+  async function resendEmailLink() {
+    const operationNotice = captureAccountToast();
+    if (emailLinkSending) return;
+    emailLinkSending = true;
+    try {
+      const response = await apiFetch("/api/emails/resend", { method: "POST" });
+      if (!response.ok) {
+        // Soon after the last mail the server asks to wait a few minutes.
+        const failure = await readApiError(response);
+        operationNotice.error(
+          failure.message ||
+            $t(
+              "settings.account.errors.resendEmail",
+              "Failed to resend email.",
+            ),
+        );
+        return;
+      }
+      emailLinkEnded = false;
+      operationNotice.success(
+        $t(
+          "settings.account.confirmationResent",
+          "If this address can receive mail, a confirmation email has been requested.",
+        ),
+      );
+    } catch {
+      operationNotice.error(
+        $t("settings.account.errors.resendEmail", "Failed to resend email."),
+      );
+    } finally {
+      emailLinkSending = false;
+    }
+  }
+
+  /** What turning MFA on or off did besides that, when the server says so. */
+  async function mfaChangeNotice(response: Response, message: string) {
+    const data = await response.json().catch(() => null);
+    // Still true after a second change, until a new link is sent.
+    emailLinkEnded ||= data?.email_confirmation_ended === true;
+    if (data?.other_sessions_ended !== true) return message;
+    return `${message} ${signedOutElsewhere()}`;
+  }
+
+  function reauthenticateMfaSetup() {
+    const originalUsername = $currentUser?.username;
+    requestLogin({
+      reauthentication: true,
+      notice: $t(
+        "settings.security.reauthenticateMfa",
+        "Turning on MFA needs a recent sign-in. Sign in again to continue.",
+      ),
+      onSuccess: (creator) => {
+        if (creator?.username === originalUsername) {
+          void setupMfa();
+          return;
+        }
+        const href = profilePath(creator?.username, "dashboard/settings");
+        if (href) window.location.assign(href);
+      },
+    });
   }
 
   function reauthenticatePassword() {
@@ -261,6 +338,12 @@
         return;
       }
       if (!response.ok) {
+        const failure = await readApiError(response);
+        const refusal = failure.data as { code?: string } | null;
+        if (refusal?.code === "insufficient_user_authentication") {
+          reauthenticateMfaSetup();
+          return;
+        }
         operationNotice.error(
           $t(
             "settings.security.errors.startMfaSetup",
@@ -323,8 +406,11 @@
       mfaStatus = { enabled: true };
       mfaDialogOpen = false;
       mfaToken = "";
-      operationNotice.success(
-        $t("settings.security.mfaEnabled", "MFA enabled."),
+      operationNotice.acknowledge(
+        await mfaChangeNotice(
+          response,
+          $t("settings.security.mfaEnabled", "MFA enabled."),
+        ),
       );
     } catch {
       operationNotice.error(
@@ -337,11 +423,14 @@
 
   async function handleMfaDisable() {
     const operationNotice = captureAccountToast();
-    if (mfaDisableLoading) return;
+    const token = mfaToken.trim();
+    if (mfaDisableLoading || !(token || mfaPassword)) return;
     mfaDisableLoading = true;
     try {
       const response = await apiFetch("/api/otp/disable/", {
         method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(token ? { token } : { password: mfaPassword }),
       });
       if (!response.ok) {
         const failure = await readApiError(response);
@@ -354,8 +443,12 @@
       mfaEnabled = false;
       mfaStatus = { enabled: false };
       mfaDialogOpen = false;
-      operationNotice.success(
-        $t("settings.security.mfaDisabled", "MFA disabled."),
+      mfaToken = mfaPassword = "";
+      operationNotice.acknowledge(
+        await mfaChangeNotice(
+          response,
+          $t("settings.security.mfaDisabled", "MFA disabled."),
+        ),
       );
     } catch {
       operationNotice.error(
@@ -392,7 +485,7 @@
   function handleMfaDialogChange(open: boolean) {
     mfaDialogOpen = open;
     if (!open) {
-      mfaToken = "";
+      mfaToken = mfaPassword = "";
       mfaQrDataUrl = "";
       mfaQrError = false;
       if (mfaEnabled) {
@@ -469,6 +562,27 @@
       </Button>
     </div>
 
+    {#if emailLinkEnded}
+      <div
+        class="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm"
+        role="status"
+        data-testid="mfa-email-link-ended"
+      >
+        <p>
+          {$t(
+            "settings.security.emailLinkEnded",
+            "The link we mailed to confirm your email address no longer works. Send a new one to finish.",
+          )}
+        </p>
+        <Button
+          variant="outline"
+          onclick={resendEmailLink}
+          disabled={emailLinkSending}
+        >
+          {$t("settings.account.resendConfirmation", "Resend Confirmation")}
+        </Button>
+      </div>
+    {/if}
     {#if passwordIsSet === false}
       <div class="text-sm font-medium text-orange-600 dark:text-orange-400">
         {$t(
@@ -679,7 +793,46 @@
             "MFA is currently active for your account.",
           )}
         </div>
+        <p class="text-sm text-muted-foreground">
+          {$t(
+            "settings.security.disableMfaProof",
+            "To disable it, enter a current code or your password.",
+          )}
+        </p>
+        <div class="space-y-2">
+          <Label for="mfaDisableToken">
+            {$t("auth.verificationCode", "Verification Code")}
+          </Label>
+          <Input
+            id="mfaDisableToken"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength={10}
+            bind:value={mfaToken}
+            placeholder="123456"
+          />
+        </div>
+        <div class="space-y-2">
+          <Label for="mfaDisablePassword">
+            {$t("settings.security.currentPassword", "Current Password")}
+          </Label>
+          <Input
+            id="mfaDisablePassword"
+            type="password"
+            autocomplete="current-password"
+            bind:value={mfaPassword}
+          />
+        </div>
       {/if}
+      <p
+        class="text-sm text-muted-foreground"
+        data-testid="mfa-signs-out-elsewhere"
+      >
+        {$t(
+          "settings.security.mfaSignsOutElsewhere",
+          "Turning MFA on or off signs you out on your other devices, and connected apps must ask for access again. You usually stay signed in here. A livestream in progress ends.",
+        )}
+      </p>
       <Dialog.Footer class="pt-4">
         <Button variant="ghost" onclick={() => (mfaDialogOpen = false)}>
           {$t("common.close", "Close")}
@@ -700,7 +853,7 @@
           <Button
             variant="destructive"
             onclick={handleMfaDisable}
-            disabled={mfaDisableLoading}
+            disabled={mfaDisableLoading || !(mfaToken.trim() || mfaPassword)}
           >
             {#if mfaDisableLoading}
               <Loader2 class="size-4 animate-spin" />

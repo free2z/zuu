@@ -695,7 +695,7 @@ def validate_upload(uploaded_file) -> str:
     # the result into the served Content-Type.
     uploaded_file.name = f'{stem}{ext}'
     # Cosmetic for GCS (which ignores it), load-bearing for FileSystemStorage
-    # and for `try_strip_metadata`: keep the declared type honest downstream.
+    # and for `strip_metadata`: keep the declared type honest downstream.
     try:
         uploaded_file.content_type = resolved
     except AttributeError:

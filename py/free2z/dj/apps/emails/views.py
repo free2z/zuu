@@ -55,6 +55,7 @@ from dj.apps.ktauth.epoch import (
     EVENT_RECOVERY_ADDRESS_CHANGE,
     bump_account_epoch,
 )
+from dj.apps.oidc.consent import revoke_all_grants
 from dj.apps.otp import password_admission
 from dj.apps.otp.utils import (
     INVALID_OTP_TOKEN_MESSAGE,
@@ -2225,6 +2226,7 @@ class ChangePasswordView(APIView):
                 # the password write, and after it, so a rolled-back change
                 # cannot leave an increment behind.
                 bump_account_epoch(user.pk, event=EVENT_PASSWORD_CHANGE)
+                revoke_all_grants(user)
 
             if password_change_attempt_identifier is not None:
                 clear_totp_attempt(
@@ -2513,6 +2515,7 @@ class ResetPasswordAPIView(APIView):
                 # literal sense KT.md 4.5.4 names. Whoever controls the
                 # recovery mailbox now controls the account.
                 bump_account_epoch(user.pk, event=EVENT_PASSWORD_RESET)
+                revoke_all_grants(user)
                 reset_token.used = True
                 reset_token.save(update_fields=['used'])
                 PasswordResetToken.objects.filter(
