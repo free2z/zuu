@@ -1449,6 +1449,29 @@ ZCASH_LOGIN_THROTTLES = [
 ]
 
 
+class PasswordChangeRateThrottle(
+    FailClosedAuthThrottleMixin, AuthenticatedUserRateThrottle
+):
+    """Per-account pacer for the two routes that change a password.
+
+    Both ask for the current password and hash it, so this is a credential
+    scope and refuses when its counter store is down. Keyed on the account
+    and never on an address (inherited). It paces requests; the count of
+    *failed* passwords is kept by ``dj.apps.otp.password_admission``.
+    """
+
+    scope = 'password-change'
+
+
+#``/api/emails/change-password`` and ``/api/auth/password/change/``: one
+#shared bucket, then the global authenticated ceiling that setting
+#``throttle_classes`` would otherwise replace.
+PASSWORD_CHANGE_THROTTLES = [
+    PasswordChangeRateThrottle,
+    AuthenticatedUserRateThrottle,
+]
+
+
 class HandleAssertionRateThrottle(AuthenticatedUserRateThrottle):
     """Per-account brake on minting key-transparency handle assertions.
 

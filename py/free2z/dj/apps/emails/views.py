@@ -43,6 +43,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from dj.free2z.throttling import (
     ACCOUNT_RECOVERY_THROTTLES, LINK_LANDING_THROTTLES,
+    PASSWORD_CHANGE_THROTTLES,
 )
 from dj.apps.emails.backends import delivery_outcome_unknown
 from dj.apps.g12f.models import Creator
@@ -54,6 +55,7 @@ from dj.apps.ktauth.epoch import (
     EVENT_RECOVERY_ADDRESS_CHANGE,
     bump_account_epoch,
 )
+from dj.apps.otp import password_admission
 from dj.apps.otp.utils import (
     INVALID_OTP_TOKEN_MESSAGE,
     TOTP_ATTEMPT_LIMIT,
@@ -2114,8 +2116,36 @@ class OptOutEmailView(APIView):
         )
 
 
+def _current_password_refusal(user, old_password):
+    """The refusal for a current password that did not check out, or ``None``."""
+    checked = password_admission.check_current_password(user, old_password)
+    if checked is password_admission.CurrentPassword.VERIFIED:
+        return None
+    if checked is password_admission.CurrentPassword.EXHAUSTED:
+        response = Response(
+            {'old_password': [
+                password_admission.CURRENT_PASSWORD_EXHAUSTED_MESSAGE,
+            ]},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+        response['Retry-After'] = str(
+            password_admission.ACCOUNT_WINDOW_SECONDS
+        )
+        return response
+    if checked is password_admission.CurrentPassword.UNAVAILABLE:
+        return Response(
+            {'old_password': ['Password change is temporarily unavailable.']},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    return Response(
+        {'old_password': ['Incorrect password.']},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = PASSWORD_CHANGE_THROTTLES
 
     @extend_schema(request=ChangePasswordSerializer)
     def post(self, request, *args, **kwargs):
@@ -2125,9 +2155,9 @@ class ChangePasswordView(APIView):
             password_change_attempt_identifier = None
             with transaction.atomic():
                 # Use the same account-first lock as reset issuance and
-                # redemption. Re-check the old password on the locked row: the
-                # serializer validated request.user, which authentication may
-                # have loaded before a concurrent password change committed.
+                # redemption. Check the old password on the locked row:
+                # authentication may have loaded request.user before a
+                # concurrent password change committed.
                 user = Creator.objects.select_for_update().get(
                     pk=request.user.pk
                 )
@@ -2137,13 +2167,12 @@ class ChangePasswordView(APIView):
                         require_recent_auth(request)
                     except RecentAuthenticationRequired as exc:
                         return exc.response()
-                if proved_password and not user.check_password(
-                    serializer.validated_data.get('old_password')
-                ):
-                    return Response(
-                        {'old_password': ['Incorrect password.']},
-                        status=status.HTTP_400_BAD_REQUEST,
+                if proved_password:
+                    refusal = _current_password_refusal(
+                        user, serializer.validated_data.get('old_password'),
                     )
+                    if refusal is not None:
+                        return refusal
                 second_factor = None
                 if has_active_totp(user):
                     password_change_attempt_identifier = user.pk

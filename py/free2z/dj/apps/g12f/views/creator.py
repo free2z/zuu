@@ -22,11 +22,13 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from dj.free2z.throttling import (
     AuthenticatedUserRateThrottle,
     LOGIN_PATH_THROTTLES,
+    PASSWORD_CHANGE_THROTTLES,
     PASSWORD_LOGIN_THROTTLES,
 )
-from dj_rest_auth.views import LoginView, UserDetailsView
+from dj_rest_auth.views import LoginView, PasswordChangeView, UserDetailsView
 from django_filters.rest_framework import DjangoFilterBackend, FilterSet
 from django_filters import NumberFilter
+from drf_spectacular.contrib.rest_auth import RestAuthDetailSerializer
 from drf_spectacular.utils import (
     OpenApiResponse, extend_schema, extend_schema_field,
 )
@@ -163,6 +165,19 @@ class SignUpView(
         # self.perform_create(serializer)
         # headers = self.get_success_headers(serializer.data)
         return Response(serializer.data['username'], status=status.HTTP_201_CREATED)
+
+
+# `/api/auth/password/change/` with a per-account throttle, for the reason
+# CreatorLoginView below has its own. No docstring: drf-spectacular publishes
+# it, and upstream's is the published one. The `@extend_schema` restates what
+# drf-spectacular's extension says about upstream's view, which it matches by
+# exact class path and so does not apply to a subclass.
+class CreatorPasswordChangeView(PasswordChangeView):
+    throttle_classes = PASSWORD_CHANGE_THROTTLES
+
+    @extend_schema(responses=RestAuthDetailSerializer)
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
 
 
 class CreatorLoginView(LoginView):

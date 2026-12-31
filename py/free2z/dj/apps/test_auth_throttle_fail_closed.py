@@ -68,7 +68,8 @@ AUTH_SCOPES = {
     "anon-oauth",          # X (Twitter) OAuth v1 request-token + callback
     "anon-oauth-state",    # social OAuth starts
     "anon-oauth-complete",  # social relay + knox-issuing login POST
-    "brute",               # every TOTP endpoint, including OTP login
+    "brute",               # TOTP settings + the native password login
+    "password-change",     # both routes that ask for the current password
     # The OIDC provider: the consent step mints authorization codes;
     # the token endpoint takes codes, refresh tokens and client secrets.
     "anon-oidc-authorize",
@@ -83,6 +84,7 @@ AUTH_THROTTLE_CLASSES = [
     ThirdPartyOAuthAnonRateThrottle,
     OAuthStateAnonRateThrottle,
     OAuthCompletionAnonRateThrottle,
+    throttling.PasswordChangeRateThrottle,
     throttling.OIDCAuthorizeAnonRateThrottle,
     throttling.OIDCTokenAnonRateThrottle,
     MCPRegistrationThrottle,
@@ -98,7 +100,7 @@ AUTH_ENDPOINTS = [
     ("post", "/api/oauth/register"),
     ("post", "/api/emails/reset-password"),
     ("post", "/api/emails/do-reset-password"),
-    ("post", "/api/otp/login/"),
+    ("post", "/api/token/password/"),
     ("get", "/api/auth/social/google/start"),
     ("post", "/api/auth/social/google/"),
     # Well-formed: a malformed relay callback is rejected before Redis and is

@@ -2368,16 +2368,6 @@
       "next_step": "Implement explicit step-up authentication and narrowly scoped delegation; complete this operation in the browser meanwhile."
     },
     {
-      "operation_id": "otp_login_create",
-      "method": "POST",
-      "path": "/api/otp/login/",
-      "summary": "",
-      "supported": false,
-      "keywords": "",
-      "reason": "Identity, credential or account security operation requires its native authentication context.",
-      "next_step": "Implement explicit step-up authentication and narrowly scoped delegation; complete this operation in the browser meanwhile."
-    },
-    {
       "operation_id": "otp_setup_create",
       "method": "POST",
       "path": "/api/otp/setup/",

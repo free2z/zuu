@@ -5,7 +5,7 @@ short version: Django's ordinary authentication is the only evidence that
 ``@alice`` is Alice, and this view turns it into bytes the key-transparency log
 can check without trusting the transport it arrived over.
 
-Four rules decide what this view will sign, and all four are here rather than
+Five rules decide what this view will sign, and all five are here rather than
 in a helper, because they are the endpoint:
 
 1. **The handle comes from ``request.user``.** Never a body field, never a query
@@ -24,6 +24,11 @@ in a helper, because they are the endpoint:
    a timestamp, or a default. That substitution was.
 4. **Failure is scoped.** No issuing key, or no usable counter, means 503 with a
    bounded reason code from this endpoint and nothing else.
+5. **A reset asks for more than a bind** (``KT.md`` §4.7). ``intent = reset``
+   replaces an established identity key, so it needs a sign-in from the last
+   five minutes that verified the account's current second factor, when it has
+   one. Otherwise the answer is the 401 ``insufficient_user_authentication``
+   every other step-up on the site gives.
 """
 
 import logging
@@ -35,6 +40,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from dj.apps.handles.reservation import ensure_username_handle
+from dj.apps.identity.auth_context import (
+    RecentAuthenticationRequired,
+    current_auth_context,
+    require_recent_auth,
+)
+from dj.apps.otp.models import OTPSecret
+from dj.apps.otp.utils import context_proves_factor
 from dj.free2z.throttling import HANDLE_ASSERTION_THROTTLES
 
 from . import epoch, signing
@@ -94,6 +106,23 @@ def handle_for(user) -> bytes:
     return raw
 
 
+RESET_REAUTH_DETAIL = "Sign in again before resetting your messaging identity."
+
+
+def require_reset_authentication(request):
+    """The caller's AuthContext, once it is good enough to issue a reset.
+
+    Raises :class:`RecentAuthenticationRequired` otherwise. Reads only, and
+    without the factor lock, like everything else this endpoint does.
+    """
+    require_recent_auth(request, detail=RESET_REAUTH_DETAIL)
+    context = current_auth_context(request)
+    factor = OTPSecret.objects.filter(user_id=request.user.pk).first()
+    if context is None or not context_proves_factor(context, factor):
+        raise RecentAuthenticationRequired(RESET_REAUTH_DETAIL)
+    return context
+
+
 class HandleAssertionView(APIView):
     """Mint a short-lived, signed claim that the caller owns their handle.
 
@@ -130,6 +159,9 @@ class HandleAssertionView(APIView):
             "be requested. The assertion is a bearer document and authorizes "
             "nothing on its own: the submission carrying it must also be "
             "signed by the identity key it names.\n\n"
+            "`intent: reset` needs a sign-in from the last five minutes that "
+            "verified the account's current two-factor method, if it has one; "
+            "otherwise 401 with `code: insufficient_user_authentication`.\n\n"
             "This implements a PROPOSAL (free2z/zuu#594), not ratified spec."
         ),
         request=HandleAssertionRequestSerializer,
@@ -151,6 +183,10 @@ class HandleAssertionView(APIView):
             signing.preflight()
         except signing.AuthorityUnavailable as exc:
             return self._unavailable(exc)
+
+        reset_context = None
+        if payload.validated_data["intent"] == "reset":
+            reset_context = require_reset_authentication(request)
 
         # An eligible account created by a pod on the previous release, while
         # the migration that added the handle table was deploying, has no row
@@ -177,6 +213,13 @@ class HandleAssertionView(APIView):
             # no usable counter: `KT.md` 4.5.4 requires the refusal, and
             # substituting a clock is what  was.
             account_epoch = epoch.account_epoch_for(request.user.pk)
+            if (
+                reset_context is not None
+                and reset_context.account_epoch != account_epoch
+            ):
+                # An ownership event committed since the sign-in was read, so
+                # that sign-in no longer speaks for the account.
+                raise RecentAuthenticationRequired(RESET_REAUTH_DETAIL)
             issued = signing.issue(
                 handle=handle,
                 identity_pk=payload.validated_data["identity_key"],

@@ -40,7 +40,7 @@ UNKNOWN_MEETING_UUID = "11111111-1111-4111-8111-111111111111"
 def _clear_throttle_history():
     """Throttle counters live in the process-local cache. Every request below
     comes from 127.0.0.1, so without this the IP-keyed brake on
-    ``/api/otp/login/`` could carry over from another test and turn a
+    ``/api/token/password/`` could carry over from another test and turn a
     permission assertion into a spurious 429."""
     cache.clear()
     yield
@@ -143,7 +143,10 @@ PUBLIC = [
         ((200, b"{"),),
     ),
     ("post", "/api/start/", "registration", ((406, b"ReCAPTCHA not supplied."),)),
-    ("post", "/api/otp/login/", "OTP login", ((401, b"Invalid credentials."),)),
+    (
+        "post", "/api/token/password/", "native password login",
+        ((400, b'"code":"invalid_request"'),),
+    ),
     (
         "post", "/api/auth/login/", "password login",
         ((400, b'"captcha_result":["This field is required."]'),),
@@ -218,7 +221,7 @@ PRIVATE = [
 
 #What DRF's own ``IsAuthenticated`` says when it refuses an anonymous caller.
 #Matching on this rather than on the bare status code matters for the login
-#endpoints: ``/api/otp/login/`` and ``/api/auth/login/`` answer 401/400 to
+#endpoints: ``/api/token/password/`` and ``/api/auth/login/`` answer 401/400 to
 #*wrong credentials*, which is correct behaviour and not a permission refusal.
 NOT_AUTHENTICATED_DETAIL = b"Authentication credentials were not provided."
 

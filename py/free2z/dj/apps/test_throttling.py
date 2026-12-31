@@ -915,7 +915,7 @@ def test_normal_spa_traffic_is_not_throttled(api_client, creator_factory):
 
 
 @pytest.mark.django_db
-def test_anonymous_otp_login_is_actually_rate_limited(api_client):
+def test_anonymous_native_password_login_is_actually_rate_limited(api_client):
     """The brute-force brake must really fire for *anonymous* callers.
 
     ``BruteRateThrottle`` subclasses ``UserRateThrottle``, whose name suggests
@@ -925,13 +925,13 @@ def test_anonymous_otp_login_is_actually_rate_limited(api_client):
     rather than as class wiring, because the whole value of the throttle
     depends on that fallback — which the global default deliberately drops.
     """
-    body = {"username": "nobody", "password": "wrong", "token": "000000"}
+    body = {"username": "nobody", "password": "wrong", "otp_token": "000000"}
     statuses = [
-        api_client.post("/api/otp/login/", body, format="json").status_code
+        api_client.post("/api/token/password/", body, format="json").status_code
         for _ in range(4)
     ]
     assert 429 in statuses, (
-        f"anonymous /api/otp/login/ was never throttled: {statuses}"
+        f"anonymous /api/token/password/ was never throttled: {statuses}"
     )
 
 
@@ -1081,10 +1081,9 @@ ANON_SCOPE_INVENTORY = {
 
     # -- brute: its own per-second pacer, predates the split --------------
     # UserRateThrottle subclass, so it IS IP-keyed for anonymous callers.
-    "dj.apps.otp.views.LoginWithOTPView": {"brute"},
     # The native password-to-Knox login (#369): somebody signing in, so the
-    # shared sign-in bucket, plus the same per-second brake as the other
-    # captcha-free password route above.
+    # shared sign-in bucket, plus the per-second brake because it is the
+    # captcha-free password route.
     "dj.apps.otp.views.PasswordTokenLoginView": {"anon-login", "brute"},
 
     # -- anon-default: the SSR pod fetches them, so ONLY the global default --

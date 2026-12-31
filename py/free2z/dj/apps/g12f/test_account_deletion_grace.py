@@ -158,17 +158,6 @@ def test_password_and_totp_needs_the_code_before_keep(holder):
     _no_credentials_created(holder)
 
 
-def test_the_otp_login_view_answers_keep(holder):
-    _enable_totp(holder)
-    AuthContext.objects.filter(creator_id=holder.pk).delete()
-    response = APIClient().post("/api/otp/login/", {
-        "username": "leaving_soon", "password": PASSWORD, "token": _totp(),
-    }, format="json")
-    assert response.status_code == 409, response.content
-    assert response.json()["keep_token"]
-    _no_credentials_created(holder)
-
-
 def test_social_sign_in_answers_keep_with_no_token(holder, google, mocker):
     SocialIdentity.objects.create(
         creator=holder, provider="google", provider_uid="g-leaving",

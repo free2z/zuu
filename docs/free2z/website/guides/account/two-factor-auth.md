@@ -32,4 +32,5 @@ When it works, Settings will show that two-step verification is on.
 | --- | --- |
 | Asked to set a password first | [Set a password](/guides/account/change-password), then try again |
 | Code rejected | Make sure your phone’s time is automatic; try the next code |
+| “Too many two-factor attempts” | Wait five minutes, then enter the current code |
 | Lost your authenticator | Use any recovery option Free2Z offers, or contact support if you’re locked out |

@@ -147,33 +147,29 @@ def _clear_brute_throttle():
 def test_login_rejects_replayed_totp_code_within_same_step(
     api_client, creator_factory, monkeypatch
 ):
-    """/api/otp/login/ must not accept the same code twice in one step.
-
-    Pre-fix failure: the second POST returned 200 "Login successful." --
-    the exact RFC 6238 violation under repair.
-    """
+    """/api/token/password/ must not accept the same code twice in one step."""
     _freeze_time(monkeypatch)
     user = creator_factory(password="correct-password")
     secret = _enable_otp(user).secret
     token = _token_at(secret)
 
     first = api_client.post(
-        "/api/otp/login/",
+        "/api/token/password/",
         {"username": user.username, "password": "correct-password",
-         "token": token},
+         "otp_token": token},
         format="json",
     )
     _clear_brute_throttle()
     replay = api_client.post(
-        "/api/otp/login/",
+        "/api/token/password/",
         {"username": user.username, "password": "correct-password",
-         "token": token},
+         "otp_token": token},
         format="json",
     )
 
     assert first.status_code == 200, first.content
     assert replay.status_code == 400, replay.content
-    assert replay.json()["message"] == "Invalid token."
+    assert replay.json()["code"] == "invalid_otp"
 
 
 @pytest.mark.django_db
@@ -191,9 +187,9 @@ def test_burned_login_code_cannot_strip_mfa_on_disable_route(
     token = _token_at(secret)
 
     login = api_client.post(
-        "/api/otp/login/",
+        "/api/token/password/",
         {"username": user.username, "password": "correct-password",
-         "token": token},
+         "otp_token": token},
         format="json",
     )
     assert login.status_code == 200, login.content
@@ -330,9 +326,9 @@ def test_next_step_code_accepted_after_burn(api_client, creator_factory,
     burned = _token_at(secret)
 
     first = api_client.post(
-        "/api/otp/login/",
+        "/api/token/password/",
         {"username": user.username, "password": "correct-password",
-         "token": burned},
+         "otp_token": burned},
         format="json",
     )
     assert first.status_code == 200, first.content
@@ -341,10 +337,10 @@ def test_next_step_code_accepted_after_burn(api_client, creator_factory,
     clock.set(utils_ts=next_ts, pyotp_ts=next_ts)
 
     second = api_client.post(
-        "/api/otp/login/",
+        "/api/token/password/",
         {"username": user.username,
          "password": "correct-password",
-         "token": pyotp.TOTP(secret).at(next_ts)},
+         "otp_token": pyotp.TOTP(secret).at(next_ts)},
         format="json",
     )
 

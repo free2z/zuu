@@ -363,16 +363,17 @@ not establish that deployment condition.
 The mounted password contract is `POST /api/auth/login[/]` with password,
 CAPTCHA and `otp_token` in the same request. It issues a session only after
 consuming the code; there is no password-only challenge credential to replay,
-expire or exchange across users. `/api/otp/login/` likewise checks password
-and TOTP together. Basic headers authenticate neither route nor the normal
-Knox endpoint. `/api/token/login/` exchanges an authenticated credential; for
+expire or exchange across users. Basic headers authenticate neither it nor the
+normal Knox endpoint. `/api/token/login/` exchanges an authenticated credential; for
 an enrolled account it now requires that credential's current, user-bound,
 unexpired AuthContext to carry `otp` and the binding earned by verifying
 the currently enrolled seed. Disable/re-enrolment or seed rotation cannot
 upgrade an old session or token to the new factor. It inherits that context without
-refreshing its authentication time. OTP login routes share a five-attempt,
-five-minute account budget, fail closed on cache failure, and burn the accepted
-time step under the account-then-OTP row locks. The account lock also
+refreshing its authentication time. Routes that sign in or issue a credential
+share a five-attempt, five-minute account budget; turning two-factor on or off
+has another of the same size, so neither delays the other. Both fail closed on
+cache failure, and every accepted code burns its time step under the
+account-then-OTP row locks. The account lock also
 serializes absent and pending enrolment through credential issuance. Production uses the shared Redis cache.
 
 Native clients use `POST /api/token/password/`: password and, when enrolled,
@@ -389,7 +390,10 @@ past which the route refuses every password attempt (503
 `temporarily_unavailable`, logged as `password_token_global_brake`). Both
 fail closed when the counter store is down. Either lock can be triggered on
 purpose; it pauses native password sign-in only, never the website, social,
-Zcash or passkey sign-in. The OIDC consent POST takes the consenting accounts'
+Zcash or passkey sign-in. Changing a password and turning two-factor off with a
+password share a counter of the same size per signed-in account, separate from
+both of those: past it the route answers 429 without checking the password. The
+OIDC consent POST takes the consenting accounts'
 locks before reading the factor and holds them through code issuance.
 
 Historical Knox rows have no reliable “OTP completed” marker. Their source

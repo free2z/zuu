@@ -5345,6 +5345,8 @@ paths:
 
         The handle is derived from the authenticated account and cannot be requested. The assertion is a bearer document and authorizes nothing on its own: the submission carrying it must also be signed by the identity key it names.
 
+        `intent: reset` needs a sign-in from the last five minutes that verified the account's current two-factor method, if it has one; otherwise 401 with `code: insufficient_user_authentication`.
+
         This implements a PROPOSAL (free2z/zuu#594), not ratified spec.
       summary: Mint a key-transparency handle-ownership assertion
       tags:
@@ -6952,18 +6954,6 @@ paths:
       security:
       - cookieAuth: []
       - knoxApiToken: []
-      responses:
-        '200':
-          description: No response body
-  /api/otp/login/:
-    post:
-      operationId: otp_login_create
-      tags:
-      - otp
-      security:
-      - cookieAuth: []
-      - knoxApiToken: []
-      - {}
       responses:
         '200':
           description: No response body

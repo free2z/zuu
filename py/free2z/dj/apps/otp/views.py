@@ -1,6 +1,5 @@
 import urllib.parse
 
-from django.contrib.auth import authenticate, login
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
 
@@ -16,6 +15,7 @@ from dj.free2z.throttling import (
     FailClosedAuthThrottleMixin,
     FailOpenThrottleMixin,
 )
+from . import password_admission
 from .models import OTPSecret
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 
@@ -29,13 +29,14 @@ from dj.apps.identity.auth_context import AMR_PASSWORD, record_login
 
 from .utils import (
     INVALID_OTP_TOKEN_MESSAGE,
+    TOTP_ATTEMPT_TTL_SECONDS,
+    TOTP_SETTINGS_SCOPE,
     TotpGate,
+    check_locked_factor,
     check_user_totp,
     claim_totp_attempt,
     clear_totp_attempt,
-    consume_token,
     generate_secret,
-    has_active_totp,
     lock_factor,
 )
 
@@ -43,16 +44,31 @@ from .utils import (
 class BruteRateThrottle(
     FailClosedAuthThrottleMixin, FailOpenThrottleMixin, UserRateThrottle
 ):
-    """One-per-second brake on every TOTP endpoint, including OTP login.
+    """One-per-second brake on every TOTP endpoint and the native password login.
 
     A credential scope, so it fails CLOSED on a counter-store outage:
-    ``LoginWithOTPView`` accepts a username and a six-digit code with no
-    captcha, and an unthrottled lane there is a million-guess search space.
-    DRF's ``UserRateThrottle`` keys an anonymous caller on its address, which
-    is what makes this a per-source control on that view at all.
+    ``PasswordTokenLoginView`` accepts a password and a six-digit code with
+    no captcha, and an unthrottled lane there is a million-guess search
+    space. DRF's ``UserRateThrottle`` keys an anonymous caller on its address,
+    which is what makes this a per-source control on that view at all. It is a
+    pacer: what bounds guessing is the per-account budget in
+    :func:`~dj.apps.otp.utils.check_locked_factor`.
     """
 
     scope = 'brute'
+
+
+def _attempts_exhausted(message, retry_after):
+    response = Response(
+        {"message": message}, status=status.HTTP_429_TOO_MANY_REQUESTS,
+    )
+    response["Retry-After"] = str(retry_after)
+    return response
+
+
+CODE_ATTEMPTS_EXHAUSTED_MESSAGE = (
+    "Too many two-factor attempts. Wait a few minutes and try again."
+)
 
 
 # NOTE: keep SetupOTPView's docstring short. drf-spectacular publishes it
@@ -162,20 +178,22 @@ class EnableOTPView(APIView):
                     otp_secret = lock_factor(user)
                     if otp_secret is None:
                         raise OTPSecret.DoesNotExist
-                    # consume_token verifies AND burns the code under this
-                    # same row lock: the code that activates MFA is
-                    # single-use like any other, so it cannot be replayed
-                    # within its step.
-                    if consume_token(otp_secret, token):
+                    # Verifies AND burns the code under this same row lock:
+                    # the code that activates MFA is single-use like any
+                    # other, so it cannot be replayed within its step.
+                    gate = check_locked_factor(
+                        user, otp_secret, token, scope=TOTP_SETTINGS_SCOPE,
+                    )
+                    if gate is TotpGate.VERIFIED:
                         otp_secret.is_active = True
                         otp_secret.save(update_fields=['is_active'])
-                        verified = True
-                    else:
-                        verified = False
-                if verified:
+                if gate is TotpGate.VERIFIED:
                     return Response({"message": "Verification successful."})
-                else:
-                    return Response({"message": "Invalid token."}, status=status.HTTP_400_BAD_REQUEST)
+                if gate is TotpGate.EXHAUSTED:
+                    return _attempts_exhausted(
+                        CODE_ATTEMPTS_EXHAUSTED_MESSAGE, TOTP_ATTEMPT_TTL_SECONDS,
+                    )
+                return Response({"message": "Invalid token."}, status=status.HTTP_400_BAD_REQUEST)
             except OTPSecret.DoesNotExist:
                 return Response({"message": "OTP not set up."}, status=status.HTTP_404_NOT_FOUND)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -238,99 +256,57 @@ class DisableOTPView(APIView):
             #
             # The next hardening step is recovery codes: only after they exist can
             # this password recovery branch be removed and disable require TOTP.
+            #
+            # For the same reason this does not also ask for a recent sign-in:
+            # signing in needs the code, so somebody who lost their
+            # authenticator could never satisfy it. A code or a password
+            # presented here is itself fresh proof.
+            #
+            # Each proof spends its own per-account budget before it is
+            # compared, and a spent one is refused even when it is right.
             token = request.data.get('token')
             password = request.data.get('password')
 
             authorized = False
-            if token and consume_token(otp_secret, str(token)):
-                # Burned under this same lock like every other consumer
-                #a code already spent on another route this step
-                # cannot authorize the downgrade here either.
-                authorized = True
-            elif password and user.check_password(password):
-                authorized = True
+            refusal = Response(
+                {"message": "A valid current TOTP token or your account "
+                            "password is required to disable MFA."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+            if token:
+                # Burned under this same lock like every other consumer: a
+                # code already spent on another route this step cannot
+                # authorize the downgrade here either.
+                gate = check_locked_factor(
+                    user, otp_secret, str(token), scope=TOTP_SETTINGS_SCOPE,
+                )
+                authorized = gate is TotpGate.VERIFIED
+                if gate is TotpGate.EXHAUSTED:
+                    refusal = _attempts_exhausted(
+                        CODE_ATTEMPTS_EXHAUSTED_MESSAGE, TOTP_ATTEMPT_TTL_SECONDS,
+                    )
+            if password and not authorized:
+                # The row as of the lock, not as authentication loaded it.
+                user.refresh_from_db(fields=['password'])
+                checked = password_admission.check_current_password(user, password)
+                authorized = checked is password_admission.CurrentPassword.VERIFIED
+                if checked is password_admission.CurrentPassword.EXHAUSTED:
+                    refusal = _attempts_exhausted(
+                        password_admission.CURRENT_PASSWORD_EXHAUSTED_MESSAGE,
+                        password_admission.ACCOUNT_WINDOW_SECONDS,
+                    )
+                elif checked is password_admission.CurrentPassword.UNAVAILABLE:
+                    refusal = Response(
+                        {"message": "MFA settings are temporarily unavailable."},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
 
             if not authorized:
-                return Response(
-                    {"message": "A valid current TOTP token or your account "
-                                "password is required to disable MFA."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+                return refusal
 
             otp_secret.delete()
 
         return Response({"message": "OTP deleted successfully."})
-
-
-class LoginWithOTPView(APIView):
-    # A login endpoint: the caller is anonymous by definition.
-    permission_classes = [AllowAny]
-    # This isn't used on the front-end, but it's here for completeness
-    # It does allow someone to log in with just a username and OTP token
-    # and no Google reCAPTCHA which could be useful for CLI for example.
-    throttle_classes = [BruteRateThrottle]
-
-    def post(self, request):
-        username = request.data.get('username')
-        password = request.data.get('password')
-        token = request.data.get('token')
-        # The one inactive state a password may reach: an account in its
-        # deletion grace period, answered with a keep token, never a
-        # session (dj.apps.g12f.account_deletion.login_gate). Its password
-        # is hashed once, instead of authenticate(), so a pending username
-        # costs the same time as any other.
-        from dj.apps.g12f import account_deletion
-
-        pending = account_deletion.keepable_account_for_username(username)
-        if pending is not None:
-            if (
-                pending.check_password(password or '')
-                and has_active_totp(pending)
-            ):
-                gate = check_user_totp(pending, token)
-                if not gate.passed:
-                    return Response({"message": "Invalid token."},
-                                    status=status.HTTP_400_BAD_REQUEST)
-                try:
-                    account_deletion.login_gate(
-                        pending, methods=[AMR_PASSWORD],
-                        second_factor=gate.second_factor, credential="session",
-                    )
-                except account_deletion.DeletionPending as exc:
-                    return account_deletion.deletion_pending_response(exc)
-            return Response({"message": "Invalid credentials."},
-                            status=status.HTTP_401_UNAUTHORIZED)
-        inactive = account_deletion.inactive_account_for_username(username)
-        if inactive is not None:
-            if inactive.check_password(password or ''):
-                try:
-                    account_deletion.ensure_account_can_sign_in(inactive)
-                except account_deletion.InactiveAccount as exc:
-                    return Response(
-                        {"message": exc.detail},
-                        status=status.HTTP_403_FORBIDDEN,
-                    )
-            return Response({"message": "Invalid credentials."},
-                            status=status.HTTP_401_UNAUTHORIZED)
-        user = authenticate(username=username, password=password)
-
-        if user is not None and has_active_totp(user):
-            # verify_user_totp  verifies AND burns the code under the
-            # row lock: the same six digits cannot log in twice within one
-            # time step, here or on any other TOTP-gated route.
-            gate = check_user_totp(user, token)
-            if gate.passed:
-                login(request, user)
-                record_login(
-                    request, user,
-                    methods=[AMR_PASSWORD],
-                    second_factor=gate.second_factor,
-                )
-                # You can return a custom response or token here, depending on your front-end needs
-                return Response({"message": "Login successful."}, status=status.HTTP_200_OK)
-            else:
-                return Response({"message": "Invalid token."}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({"message": "Invalid credentials."}, status=status.HTTP_401_UNAUTHORIZED)
 
 
 PASSWORD_TOKEN_MFA_ATTEMPT_LIMIT = 5
@@ -411,7 +387,7 @@ def _live_token_count(user):
 #   "as" some other account, and without SessionAuthentication there is no
 #   CSRF dependency for a native client.
 # * Rate limits: the sign-in per-address bucket every password route uses,
-#   plus the one-per-second `brute` brake the captcha-free OTP login uses.
+#   plus the one-per-second `brute` brake the TOTP settings routes use.
 #   Both fail closed on a counter-store outage, and their refusals carry a
 #   `code` like every other error here (`handle_exception`).
 # * Credential stuffing: there is no captcha a native app can show and no
@@ -486,13 +462,10 @@ class PasswordTokenLoginView(APIView):
 
         from dj.apps.g12f import account_deletion
         from dj.apps.g12f.models import Creator
-        from dj.apps.identity.auth_context import AMR_PASSWORD
         from dj.apps.ktauth.credentials import (
             issue_bearer_token,
             purge_unusable_tokens,
         )
-
-        from . import password_admission
 
         serializer = PasswordTokenLoginSerializer(data=request.data)
         if not serializer.is_valid():
