@@ -80,6 +80,14 @@ closed. Archive size, entry-count, and expanded-byte ceilings bound extraction
 resource use. The release manifest then hashes the artifact, SBOM, and binding
 record, and protected jobs attest every member of `release-artifacts`.
 
+`wallet/zuuli/syft.yaml` is only the labeled source inventory. It excludes
+`node_modules`, `target`, `dist`, and `release-artifacts` and selects no file
+metadata, so it is a lockfile inventory. The workflow policy fails if an
+artifact scan uses that config, scans `wallet/zuuli` itself, or if
+`syft-artifact.yaml` grows the same excludes. Windows has no job in
+`zuuli-packaging.yml` or `zuuli-release.yml`, so there is no Windows package
+to scan and the source inventory is not used in its place.
+
 One #379 acceptance item remains separate from artifact fidelity: the release
 train does not yet reconcile each source-declared dependency set with the
 components discovered in every Android, iOS, Linux, and macOS artifact SBOM.
@@ -88,7 +96,7 @@ every platform boundary, the exact artifact inventories must not be described
 as declared-dependency reconciliation.
 
 The reusable `scripts/macho-cargo-runtime.mjs` reader is groundwork for
-**Refs #379**, with no Apple packaging or release integration yet.
+**Refs #379**. It is not wired into packaging or release scans.
 `collectMachOCargoRuntime({ executable, cargoManifest, cargoLock, targets })`
 accepts explicit `{ target, features }` entries, recovers `.dep-v0` from every
 thin/fat slice, and reconciles each slice against its own target-filtered,
@@ -113,13 +121,15 @@ The section name/segment and format-8 expectations were checked against the
 real Cargo target-filtered reconciliation. With `clang`, `ld64.lld-18`, and
 `llvm-lipo-18` available it also links tiny thin/universal Mach-O executables
 containing fixture audit JSON and verifies those exact bytes. Those fixtures
-prove parser/reconciliation behavior, not a cargo-auditable Apple build or
-signed production payload. The shared decoder also retains real ELF/objcopy
-coverage. Apple build instrumentation, format-8 evidence surviving the actual
-link/lipo/sign/archive pipeline, fresh artifact extraction integration, and
-hosted validation are still required before enabling Apple publication gates.
-Android Cargo evidence and Gradle/Vite bundle-graph reconciliation remain open;
-no source sidecar or source-SBOM equality substitutes for embedded shipped data.
+prove parser/reconciliation behavior, not that a shipped Apple binary kept
+`.dep-v0` through link, lipo, sign, or archive. The shared decoder also retains
+real ELF/objcopy coverage. Android, iOS, and macOS package and release builds
+pass the pinned `scripts/run-with-cargo-auditable.sh` wrapper, as the Linux
+package and release builds already did, so Cargo can embed dependency metadata.
+Mach-O `.dep-v0` verification, Android Cargo runtime evidence, Gradle
+`runtimeClasspath` reconciliation, and Vite/Rollup bundle-graph reconciliation
+are not done. No source sidecar or source-SBOM equality substitutes for
+embedded shipped data.
 
 `release.json` schema v2 is the source of truth. It must remain valid UTF-8 and
 byte-canonical pretty-printed JSON; the verifier uses fatal UTF-8 decoding and
