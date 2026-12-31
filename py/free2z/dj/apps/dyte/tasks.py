@@ -680,7 +680,9 @@ def sweep_live_meetings(timestamp: int):
     summary line per sweep, WARNING only when something actually failed or
     was skipped.
     """
+    from .ppv_access import BUDGET_SECONDS as PPV_BUDGET_SECONDS, maintain_access
     from .producer import recover
+
     recover()
 
     # Imported lazily so autodiscovery of this module never drags in the
@@ -722,7 +724,14 @@ def sweep_live_meetings(timestamp: int):
     # query, because the budget is a bound on PROBING -- charging the
     # round trip to it would mean a slow database could stop a sweep from
     # probing anything at all, silently.
-    deadline = time.monotonic() + budget
+    started = time.monotonic()
+    deadline = started + budget
+    # PPV and room probes share one budget. Reserve most of every tick
+    # for room probes, including when the configured tick is very short.
+    try:
+        maintain_access(deadline=started + min(PPV_BUDGET_SECONDS, budget / 5))
+    except Exception:
+        logger.error('PPV access sweep unavailable')
     skipped = 0
     last_reached = None
 

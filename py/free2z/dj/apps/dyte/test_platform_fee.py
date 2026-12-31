@@ -82,6 +82,11 @@ JOINED_AT = datetime(2026, 8, 7, 0, 0, 0, tzinfo=timezone.utc)
 
 def _left_after(cm, participant_id, seconds):
     """A signed-shape participantLeft payload for a session of ``seconds``."""
+    from dj.apps.dyte.participant_binding import bind_participant
+    if not participant_id.startswith('producer:'):
+        bind_participant(meeting_id=cm.meeting_id, participant_id=uuid.uuid4(),
+            creator_id=cm.creator_id, actor_id=cm.creator_id if participant_id==cm.creator.username else None,
+            role='viewer', custom_id=participant_id)
     left_at = JOINED_AT + timedelta(seconds=seconds)
     return json.dumps({
         'event': 'meeting.participantLeft',
@@ -544,24 +549,17 @@ def test_short_ppv_session_drops_the_platform_fee_but_still_pays_the_creator(
     creator's per-minute cut is a separate calculation and is untouched.
     """
     private_key, _ = keypair
-    creator = creator_factory(tuzis=Decimal('100'))
-    viewer = creator_factory(tuzis=Decimal('100'))
-    cm = CreatorMeeting.objects.create(
-        creator=creator,
-        meeting_id=str(uuid.uuid4()),
-        meeting_type=PAY_PER_VIEW,
-        price_per_minute=Decimal('3'),
-    )
-
+    from dj.apps.dyte.test_webhook_idempotency import _paid_ppv_meeting, _participant_left_payload
+    cm, creator, viewer = _paid_ppv_meeting(creator_factory)
     # 30s -> duration_minutes 1 -> platform fee 0 (was 1), creator fee 3.
     assert _post(
-        api_client, private_key, _left_after(cm, viewer.username, 30),
+        api_client, private_key, _participant_left_payload(cm, viewer, seconds=30),
     ).status_code == 200
 
     creator.refresh_from_db()
     viewer.refresh_from_db()
     assert creator.tuzis == Decimal('103')
-    assert viewer.tuzis == Decimal('97')
+    assert viewer.tuzis == Decimal('102')
     assert Event.objects.get(
         type='PLATFORM_FEE', receiving_user=viewer).amount == Decimal('0')
 
