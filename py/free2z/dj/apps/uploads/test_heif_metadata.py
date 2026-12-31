@@ -19,7 +19,7 @@ from django.urls import reverse
 
 from dj.apps.uploads.heif_metadata import copy_heif
 from dj.apps.uploads.icc_profile import colour_only
-from dj.apps.uploads.image_metadata import remove_metadata
+from dj.apps.uploads.image_metadata import _OutputFile, remove_metadata
 from dj.apps.uploads.models import GenericFile
 
 SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
@@ -79,7 +79,7 @@ PROPERTIES = (
 
 def heic_file(*, wide=False, meta_first=True, tile=b"hvc1", primary=1,
           file_grid=False, method=1, exif_at=None, extra_boxes=b"",
-          brand=b"heic", extra_ipco=b"", tiles=TILES):
+          brand=b"heic", extra_ipco=b"", tiles=TILES, tile_overrun=0):
     """
     A 2 x 1 grid (item 1) of two tiles (2, 3) with EXIF (4), XMP (5) and an
     item of an application's own (6).
@@ -100,6 +100,7 @@ def heic_file(*, wide=False, meta_first=True, tile=b"hvc1", primary=1,
             extents[item] = (0, position, len(value))
             position += len(value)
         extents[1] = (method, 0, len(GRID))
+        extents[3] = (*extents[3][:2], extents[3][2] + tile_overrun)
         if exif_at is not None:
             extents[4] = (0, extents[exif_at][1] + 4, 8)
         iloc = [b"\x44\x00", struct.pack(number, len(extents))]
@@ -233,7 +234,13 @@ def _without(source, kind):
     (heic_file().replace(b"mdat", b"imda"), "outside of a data box"),
     (heic_file(extra_boxes=_box(b"moof")), "unsupported fragments"),
     (heic_file(tiles=[b"", b"tile"]), "unknown length"),
-    (heic_file()[:300], "unusable meta box"),
+    (heic_file()[:300], "past the end of the file"),
+    (heic_file()[:-1], "past the end of the file"),
+    (heic_file(meta_first=False)[:-1], "past the end of the file"),
+    (heic_file(extra_boxes=b"\0\0\0\x09free"), "past the end of the file"),
+    # A tile that goes on past its box, into what is behind it.
+    (heic_file(tile_overrun=1000, extra_boxes=_box(b"mdat", bytes(2000))),
+     "outside of a data box"),
     (heic_file() + heic_file(), "unusable meta box"),
     # A box that says it is longer than the one it is in, or endless.
     (heic_file().replace(b"\x1dhvcC", b"\xffhvcC"), "malformed box"),
@@ -477,8 +484,7 @@ def test_the_cost_does_not_grow_with_the_file(settings, meta_first):
         meta_first=meta_first,
         tiles=[b"\x55" * (size // 2), b"\xaa" * (size // 2)],
         extra_boxes=_box(b"free", bytes(size)) + _box(b"mdat")))
-    from dj.apps.uploads.image_metadata import _new_file
-    output = _new_file()
+    output = _OutputFile(len(source.getvalue()))
     tracemalloc.start()
     try:
         copy_heif(source, output)

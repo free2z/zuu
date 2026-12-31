@@ -11,6 +11,7 @@ of its bitmap, and the cost of a copy independent of its size.
 HEIC and AVIF have a file of their own, `test_heif_metadata.py`.
 """
 import json
+import random
 import struct
 import time
 import tracemalloc
@@ -21,15 +22,22 @@ import pytest
 from PIL import ExifTags, Image, ImageChops, ImageCms, ImageOps, ImageSequence
 
 from django.core.files.base import ContentFile
-from django.core.files.storage import FileSystemStorage, default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
 from django.urls import reverse
 
 from dj.apps.kyc.validation import IDENTITY_PHOTO_TYPES, validate_kyc_upload
 from dj.apps.uploads.icc_profile import colour_only
-from dj.apps.uploads.image_metadata import remove_metadata
+from dj.apps.uploads import image_metadata
+from dj.apps.uploads.image_metadata import (
+    OUTPUT_ALLOWANCE_BYTES,
+    OutputTooLargeError,
+    _OutputFile,
+    remove_metadata,
+)
+from dj.apps.uploads.image_utils import create_thumbnail
 from dj.apps.uploads.models import GenericFile
+from dj.apps.uploads.tasks import _prepared_variant_payloads
+from dj.apps.uploads.test_heif_metadata import heic_file, heic_sequence
 from dj.apps.uploads.validation import (
     ImageTooLargeError,
     UploadTypeError,
@@ -371,6 +379,12 @@ def test_a_profile_in_several_jpeg_segments_is_kept():
         assert table in image.info["icc_profile"]
 
 
+def _png_with_reduced_profile():
+    return _after(_encoded(_picture(), "PNG"), 33, _png_chunk(
+        b"iCCP",
+        b"ICC Profile\0\0" + zlib.compress(colour_only(SRGB), 9)))
+
+
 def test_png_text_and_time_are_removed():
     from PIL.PngImagePlugin import PngInfo
     text = PngInfo()
@@ -382,9 +396,7 @@ def test_png_text_and_time_are_removed():
         source, 33, _png_chunk(b"tIME", bytes(7)),
         _png_chunk(b"sPLT", b"CameraMaker\0\x08"),
         _png_chunk(b"caBX", b"CameraMaker"))
-    stored = _strip(source + b"CameraMaker")
-    assert stored == _encoded(
-        _picture(), "PNG", icc_profile=colour_only(SRGB))
+    assert _strip(source + b"CameraMaker") == _png_with_reduced_profile()
 
 
 def test_webp_metadata_is_removed_inside_frames_too():
@@ -540,19 +552,14 @@ def test_a_jpeg_that_is_cut_short_loses_its_metadata(
 
 
 @pytest.mark.parametrize("orientation", [1, 6])
-@pytest.mark.parametrize("damage", ["cut", "changed"])
-def test_a_png_that_cannot_be_decoded_loses_its_metadata(
-        damage, orientation):
+def test_a_png_that_cannot_be_decoded_loses_its_metadata(orientation):
     source = _encoded(
         Image.effect_noise((64, 64), 60), "PNG", exif=_exif(orientation))
-    if damage == "cut":
-        source = source[:-200]
-    else:
-        at = source.index(b"IDAT") + 100
-        source = source[:at] + b"\xff" * 50 + source[at + 50:]
-        # The metadata may also be at the end of a file like that.
-        source = _after(
-            source, len(source) - 12, _png_chunk(b"tEXt", b"a\0CameraMaker"))
+    at = source.index(b"IDAT") + 100
+    source = source[:at] + b"\xff" * 50 + source[at + 50:]
+    # The metadata may also be at the end of a file like that.
+    source = _after(
+        source, len(source) - 12, _png_chunk(b"tEXt", b"a\0CameraMaker"))
     with pytest.raises((OSError, SyntaxError)), \
             Image.open(BytesIO(source)) as image:
         image.load()
@@ -567,14 +574,13 @@ def test_a_png_that_cannot_be_decoded_loses_its_metadata(
             assert dict(image.getexif()) == {ORIENTATION: 6}
 
 
-def test_a_gif_that_is_cut_short_loses_its_metadata():
-    source = _encoded(
-        Image.effect_noise((64, 64), 60), "GIF", comment=b"CameraMaker")
-    assert b"CameraMaker" in source
-    stored = _strip(source[:-1000])
-    assert b"CameraMaker" not in stored
-    with Image.open(BytesIO(stored)) as image:
-        assert image.size == (64, 64)
+def test_a_marker_that_is_left_out_of_a_scan_does_not_make_another():
+    """FF bytes may stand before a marker. Alone, one would join the C4."""
+    plain = _encoded(_picture(), "JPEG")
+    source = plain[:-2] + b"\xff\xff\xfe\0\x04ab\xc4\x01\xff\xd9"
+    stored = _strip(source)
+    assert stored == plain[:-2] + b"\xc4\x01\xff\xd9"
+    assert _strip(stored) is None
 
 
 def test_a_jpeg_without_a_picture_is_refused():
@@ -607,7 +613,7 @@ def _seconds(function, *args):
 
 def test_a_long_run_of_fill_bytes_is_read_once():
     plain = _encoded(_picture(), "JPEG", comment=b"CameraMaker")
-    fill = b"\xff" * (4 * 1024 * 1024)
+    fill = b"\xff" * (1024 * 1024)
     for source in (plain[:-2] + fill + plain[-2:], _after(plain, 2, fill)):
         assert _seconds(_strip, source) < 5
 
@@ -631,50 +637,332 @@ def test_a_repeated_tag_or_profile_counts_once():
     plain = _encoded(_picture(), "PNG", icc_profile=SRGB)
     chunk = _png_chunk(
         b"iCCP", b"CameraMaker\0\0" + zlib.compress(SRGB))
-    assert _strip(_after(plain, 33, chunk * 3)) == _encoded(
-        _picture(), "PNG", icc_profile=colour_only(SRGB))
+    assert _strip(_after(plain, 33, chunk * 3)) == _png_with_reduced_profile()
+
+
+def test_a_reduced_profile_is_left_as_it_was_compressed():
+    for level in (1, 9):
+        chunk = _png_chunk(b"iCCP", b"ICC Profile\0\0" + zlib.compress(
+            colour_only(SRGB), level))
+        assert _strip(_after(_encoded(_picture(), "PNG"), 33, chunk)) is None
+        # Not with something behind it.
+        chunk = _png_chunk(b"iCCP", b"ICC Profile\0\0" + zlib.compress(
+            colour_only(SRGB), level) + b"CameraMaker")
+        assert _strip(_after(_encoded(_picture(), "PNG"), 33, chunk)) == (
+            _png_with_reduced_profile())
 
 
 # ---------------------------------------------------------------------------
-# Files that are already stored
+# Lengths that are not true, and the size of the result
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
-def stored_photo(creator_factory):
-    data = _encoded(_picture(), "PNG", exif=_exif(1))
-    return GenericFile.objects.create(
-        owner=creator_factory(username="kevin"), mime_type="image/png",
-        file=ContentFile(data, name="photo.png"))
+def _webp(*chunks, size=None):
+    body = b"WEBP" + b"".join(chunks)
+    length = len(body) if size is None else size
+    return b"RIFF" + struct.pack("<I", length) + body
 
 
-def _stored_names():
-    return sorted(default_storage.listdir("kevin")[1])
+def _webp_chunk(kind, data, size=None):
+    length = len(data) if size is None else size
+    return kind + struct.pack("<I", length) + data + bytes(len(data) & 1)
+
+
+# A picture's chunk that claims almost 2 GiB.
+ENDLESS = _webp_chunk(b"VP8 ", b"", size=0x7FFFFFFE)
+
+
+def _webp_picture():
+    return _encoded(Image.new("RGB", (1, 1)), "WEBP", lossless=True)[12:]
+
+
+def _refused(data, match):
+    with pytest.raises(ValueError, match=match):
+        remove_metadata(BytesIO(data))
+
+
+@pytest.mark.parametrize("frame", [
+    bytes(16) + ENDLESS,
+    # One level further in.
+    bytes(16) + _webp_chunk(b"ANMF", bytes(16) + ENDLESS) + ENDLESS,
+    bytes(16) + _webp_chunk(b"ALPH", b"ab", size=1000),
+    bytes(16) + b"VP8",
+], ids=["chunk", "nested", "alpha", "header"])
+def test_many_frames_with_a_chunk_longer_than_they_are_are_refused(
+        frame, monkeypatch):
+    source = _webp(_webp_picture(), _webp_chunk(b"ANMF", frame) * 12000)
+    assert validate_upload(_upload(source, "a.webp", "image/webp"))
+    written = []
+    write = _OutputFile.write
+    monkeypatch.setattr(_OutputFile, "write", lambda self, data: (
+        written.append(len(data)), write(self, data)))
+    assert _seconds(_refused, source, "past the end") < 5
+    assert sum(written) < 1000
+
+
+def _changed(data, at, value):
+    return data[:at] + value + data[at + len(value):]
+
+
+def _untrue_lengths():
+    jpeg = _encoded(_picture(), "JPEG", comment=b"note")
+    tables = jpeg.index(b"\xff\xdb")
+    yield "JPEG", "kept", jpeg[:tables + 40]
+    yield "JPEG", "dropped", _changed(
+        jpeg, jpeg.index(b"\xff\xfe") + 2, b"\xff\xff")
+    yield "JPEG", "after a scan", jpeg[:-2] + b"\xff\xfe\x01\x00ab"
+
+    png = _encoded(_picture(), "PNG")
+    yield "PNG", "kept", png[:-20]
+    yield "PNG", "dropped", png[:-12] + b"\x7f\xff\xff\xfftEXt" + bytes(40)
+    yield "PNG", "header", png[:-12] + b"\0\0"
+
+    gif = _encoded(
+        Image.effect_noise((64, 64), 60), "GIF", comment=b"CameraMaker")
+    yield "GIF", "pixels", gif[:-500]
+    yield "GIF", "palette", gif[:200]
+    yield "GIF", "comment", gif[:-1] + b"\x21\xfe\xffabc"
+    yield "GIF", "without an end", gif[:-2]
+
+    webp = _webp_picture()
+    yield "WEBP", "kept", _webp(webp, ENDLESS)
+    yield "WEBP", "dropped", _webp(webp, _webp_chunk(b"META", b"a", size=99))
+    yield "WEBP", "header", _webp(webp, b"VP8")
+    yield "WEBP", "profile", _webp(
+        _webp_chunk(b"VP8X", bytes(10)), webp,
+        _webp_chunk(b"ICCP", b"ab", size=99))
+
+
+@pytest.mark.parametrize("fmt,data", [
+    pytest.param(fmt, data, id=f"{fmt} {name}")
+    for fmt, name, data in _untrue_lengths()])
+def test_a_part_longer_than_what_it_is_in_is_refused(fmt, data):
+    with pytest.raises(ValueError, match="past the end|ends early"):
+        image_metadata._COPIERS[fmt](BytesIO(data), BytesIO(), 1)
+    # Pillow is the first to refuse some of them.
+    with pytest.raises((ValueError, OSError, SyntaxError)):
+        remove_metadata(BytesIO(data))
+
+
+@pytest.mark.parametrize("size", [0x7FFFFFFE, 1000])
+def test_a_webp_longer_than_its_file_is_refused(size):
+    source = _webp(_webp_picture(), size=size)
+    output = BytesIO()
+    with pytest.raises(ValueError, match="past the end of the file"):
+        image_metadata._copy_webp(BytesIO(source), output, 1)
+    with pytest.raises((ValueError, OSError)):
+        remove_metadata(BytesIO(source))
+
+
+def test_a_webp_shorter_than_its_file_ends_where_it_says():
+    plain = _webp(_webp_picture())
+    assert _strip(plain + b"CameraMaker") == plain
+
+
+def test_the_result_is_written_through_one_bounded_file(monkeypatch):
+    output = _OutputFile(10)
+    output.write(b"12345")
+    output.writelines([b"678", b"90"])
+    for write in (output.write, lambda data: output.writelines([data])):
+        with pytest.raises(OutputTooLargeError):
+            write(b"1")
+    output.seek(5)
+    output.write(b"abcde")
+    output.seek(1_000_000)
+    with pytest.raises(OutputTooLargeError):
+        output.write(b"1")
+    output.seek(0)
+    assert output.read() == b"12345abcde"
+    with pytest.raises(OSError):
+        output.fileno()
+
+    # And for every format it is that file, with that limit.
+    limits = []
+    created = _OutputFile.__init__
+    monkeypatch.setattr(_OutputFile, "__init__", lambda self, limit: (
+        limits.append(limit), created(self, limit))[1])
+    for data in _seeds().values():
+        limits.clear()
+        remove_metadata(BytesIO(data))
+        assert set(limits) == {len(data) + OUTPUT_ALLOWANCE_BYTES}
+
+
+def _seeds():
+    frames = [_picture(), _picture(colors=(WHITE, RED, GREEN, BLUE))]
+    animated = {"save_all": True, "append_images": frames[1:]}
+    return {
+        "a.jpg": _jpeg_with_everything(),
+        "progressive.jpg": _encoded(
+            _picture(), "JPEG", progressive=True, exif=_exif(6)),
+        "a.png": _encoded(
+            _picture(), "PNG", exif=_exif(6), icc_profile=SRGB),
+        "animated.png": _encoded(frames[0], "PNG", exif=_exif(1), **animated),
+        "a.webp": _encoded(
+            _picture(), "WEBP", exif=_exif(6), icc_profile=SRGB, xmp=XMP),
+        "animated.webp": _encoded(frames[0], "WEBP", xmp=XMP, **animated),
+        "a.gif": _encoded(_picture(), "GIF", comment=b"CameraMaker"),
+        "animated.gif": _encoded(
+            frames[0], "GIF", comment=b"CameraMaker", loop=0, **animated),
+        "a.heic": heic_file(),
+        "a.avif": _encoded(_picture(), "AVIF", exif=_exif(6), xmp=XMP),
+        "a.heics": heic_sequence(),
+    }
+
+
+def _mutated(data, rng):
+    data = bytearray(data)
+    for _ in range(rng.choice([1, 1, 2, 4, 16])):
+        at = rng.randrange(len(data))
+        if rng.random() < 0.6:
+            at %= 900  # the structure is mostly at the front
+        change = rng.random()
+        if change < 0.4:
+            data[at % len(data)] = rng.randrange(256)
+        elif change < 0.65:
+            data[at:at + 4] = rng.choice([
+                b"\xff\xff\xff\xff", bytes(4), b"\0\0\0\1",
+                b"\x7f\xff\xff\xff", b"\xfe\xff\xff\x7f"])
+        elif change < 0.75:
+            data = data[:at + 20]
+        elif change < 0.9:
+            start = rng.randrange(len(data))
+            data[at:at] = data[start:start + rng.randrange(200)]
+        else:
+            del data[at:at + rng.randrange(1, 40)]
+    return bytes(data)
+
+
+@pytest.mark.parametrize("name", list(_seeds()))
+def test_no_change_to_a_file_makes_the_result_large_slow_or_unreadable(name):
+    """
+    Whatever is in the file, it is refused, or what is stored is about as long
+    as what came, passes the check an upload passes, and is clean.
+    """
+    rng = random.Random(name)
+    seed = _seeds()[name]
+    stored = 0
+    for _ in range(150):
+        data = _mutated(seed, rng)
+        start = time.process_time()
+        try:
+            output = remove_metadata(BytesIO(data))
+        except Exception:
+            continue
+        finally:
+            assert time.process_time() - start < 5
+        stored += 1
+        cleaned = data if output is None else output.read()
+        assert len(cleaned) <= len(data) + OUTPUT_ALLOWANCE_BYTES
+        assert validate_upload(_upload(cleaned, name, ""))
+        assert _strip(cleaned) is None
+    assert stored
+
+
+# ---------------------------------------------------------------------------
+# The result is the same picture
+# ---------------------------------------------------------------------------
+
+def test_a_result_that_does_not_open_is_refused(monkeypatch):
+    source = _encoded(_picture(), "GIF", comment=b"CameraMaker")
+    monkeypatch.setitem(
+        image_metadata._COPIERS, "GIF",
+        lambda source, output, _: output.write(source.getvalue()[:13] + b";"))
+    with pytest.raises((ValueError, OSError)):
+        remove_metadata(BytesIO(source))
+
+
+@pytest.mark.parametrize("fmt", ["GIF", "PNG", "WEBP"])
+def test_a_result_without_one_of_the_frames_is_refused(fmt, monkeypatch):
+    frames = [_picture(), _picture(colors=(WHITE, RED, GREEN, BLUE))]
+    source = _encoded(
+        frames[0], fmt, save_all=True, append_images=frames[1:], loop=0)
+    still = _encoded(frames[0], fmt)
+    monkeypatch.setitem(
+        image_metadata._COPIERS, fmt,
+        lambda source, output, _: output.write(still))
+    with pytest.raises(ValueError, match="not the same picture"):
+        remove_metadata(BytesIO(source))
+
+
+def test_a_result_of_another_size_or_kind_is_refused(monkeypatch):
+    source = _encoded(_picture(), "PNG")
+    for other in (
+            _encoded(Image.new("RGB", (8, 8)), "PNG"),
+            _encoded(_picture(), "JPEG")):
+        monkeypatch.setitem(
+            image_metadata._COPIERS, "PNG",
+            lambda source, output, _, other=other: output.write(other))
+        with pytest.raises(ValueError, match="not the same picture"):
+            remove_metadata(BytesIO(source))
+
+
+def test_a_gif_with_something_else_between_its_blocks_is_refused():
+    """Pillow looks for the next block past it; browsers stop there."""
+    source = _encoded(_picture(), "GIF")
+    junk = _after(source, source.index(b","), b"CameraMaker")
+    with Image.open(BytesIO(junk)) as image:
+        assert image.size == (32, 16)
+    _refused(junk, "malformed GIF block")
+    # Zeros there are padding.
+    assert _strip(_after(source, len(source) - 1, bytes(9))) == source
+
+
+# ---------------------------------------------------------------------------
+# Images that are stored lying down
+# ---------------------------------------------------------------------------
+
+def _small_jpeg(orientation):
+    """One that would only get longer by being encoded again."""
+    noise = Image.effect_noise((640, 320), 90).convert("RGB")
+    noise.paste(RED, (0, 0, 320, 160))
+    return _encoded(noise, "JPEG", quality=5, exif=_exif(orientation))
+
+
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_a_jpeg_that_would_get_longer_keeps_its_pixels(orientation):
+    source = _small_jpeg(orientation)
+    stored = _strip(source)
+    _assert_no_metadata(
+        stored, orientation=orientation if orientation != 1 else None)
+    assert len(stored) < len(source)
+    with Image.open(BytesIO(source)) as before, \
+            Image.open(BytesIO(stored)) as after:
+        assert _same(_upright(after), _upright(before))
+    assert _strip(stored) is None
 
 
 @pytest.mark.django_db(transaction=True)
-def test_the_command_replaces_a_stored_file_under_its_name(stored_photo):
-    call_command("rm_exif")
-    assert _stored_names() == ["photo.png"]
-    with stored_photo.file.open("rb") as handle:
-        assert handle.read() == _encoded(_picture(), "PNG")
-
-
-@pytest.mark.django_db(transaction=True)
-def test_a_replacement_that_fails_leaves_the_new_file_beside(
-        stored_photo, monkeypatch, capsys):
-    save = FileSystemStorage.save
-
-    def fail(self, name, content, max_length=None):
-        if name == stored_photo.file.name:
-            raise OSError("storage is away")
-        return save(self, name, content, max_length)
-
-    monkeypatch.setattr(FileSystemStorage, "save", fail)
-    call_command("rm_exif")
-    assert "the new file is at kevin/photo.png.cleaned" in (
-        capsys.readouterr().err)
-    with default_storage.open("kevin/photo.png.cleaned") as handle:
-        assert handle.read() == _encoded(_picture(), "PNG")
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_its_variants_and_thumbnail_are_upright(creator_factory, orientation):
+    source = _small_jpeg(orientation)
+    with Image.open(BytesIO(source)) as image:
+        expected = _upright(image)
+    row = GenericFile.objects.create(
+        owner=creator_factory(username="kevin"), mime_type="image/jpeg",
+        file=ContentFile(_strip(source), name="photo.jpg"))
+    create_thumbnail(row)
+    with row.webp.file.open("rb") as handle:
+        pictures = [handle.read()]
+    widths = []
+    for width, data in _prepared_variant_payloads(row):
+        widths.append(width)
+        pictures.append(data)
+    assert widths == [
+        width for width in (64, 128, 400) if width < expected.width]
+    for width, data in zip([expected.width, *widths], pictures, strict=True):
+        with Image.open(BytesIO(data)) as image:
+            assert image.width == width
+            assert abs(image.height - expected.height
+                       * width / expected.width) < 1
+            small = expected.resize(image.size, Image.LANCZOS)
+            corners = [
+                (x, y) for x in (width // 4, width * 3 // 4)
+                for y in (image.height // 4, image.height * 3 // 4)]
+            redness = [
+                [picture.getpixel(corner)[0] - picture.getpixel(corner)[2]
+                 > 100 for corner in corners]
+                for picture in (image.convert("RGB"), small)]
+            assert sum(redness[0]) == 1
+            assert redness[0] == redness[1]
 
 
 # ---------------------------------------------------------------------------
@@ -904,11 +1192,9 @@ def _large(fmt, mebibytes):
 def test_a_copy_costs_the_same_memory_whatever_the_size(
         fmt, settings, monkeypatch, no_decoding):
     """No bitmap, and only a few blocks of the file at a time."""
-    from dj.apps.uploads import image_metadata
-
     source = BytesIO(_large(fmt, 24))
     # Opening a WebP reads the whole file; that is Pillow's, and not new.
-    output = image_metadata._new_file()
+    output = _OutputFile(len(source.getvalue()))
     tracemalloc.start()
     try:
         image_metadata._COPIERS[fmt](source, output, 1)

@@ -54,31 +54,11 @@ _SAMPLE_ENTRY_BOXES = _PROPERTIES | {b'ccst', b'auxi', b'btrt', b'fiel'}
 
 
 def copy_heif(source, output):
-    """Write `source` to `output` with its metadata blanked."""
-    boxes, size = _top_level_boxes(source)
-    headers = {}
-    kept, dropped = [], []
-    data = [(body, end) for kind, _, body, end in boxes if kind == b'mdat']
-    has_picture = False
-    for kind, start, _, end in boxes:
-        if kind == b'moof':
-            raise ValueError('unsupported fragments')
-        if kind not in (b'meta', b'moov'):
-            continue
-        if kind in headers or end - start > _MAX_HEADER_BYTES or end > size:
-            raise ValueError(f'unusable {kind.decode()} box')
-        source.seek(start)
-        header = headers[kind] = bytearray(source.read(end - start))
-        if kind == b'meta':
-            has_picture |= _clean_meta(header, start, kept, dropped)
-            data.extend(_item_data_boxes(header, start))
-        else:
-            has_picture |= _clean_movie(header, kept)
-    if not has_picture:
-        raise ValueError('no picture')
-    kept = _merged(kept)
-    _check_places(kept, dropped, sorted(data))
-
+    """
+    Write `source` to `output` with its metadata blanked, and return where the
+    picture's data is, as `picture_ranges` does.
+    """
+    boxes, headers, kept = _read_layout(source)
     # Nothing refers to what comes after the last box that is kept.
     while boxes[-1][0] not in (b'ftyp', b'meta', b'moov', b'mdat'):
         boxes.pop()
@@ -97,25 +77,62 @@ def copy_heif(source, output):
         if kind == b'ftyp':
             copy_bytes(source, output, end - body)
         elif kind == b'mdat':
-            _copy_kept(source, output, body, min(end, size), kept)
+            _copy_kept(source, output, body, end, kept)
         else:
-            _write_zeros(output, min(end, size) - body)
+            _write_zeros(output, end - body)
+    return kept
+
+
+def picture_ranges(source):
+    """
+    `[[start, end], ...]` for the encoded pictures in the file, in order and
+    without overlaps. Raises if the file is not laid out as expected.
+    """
+    return _read_layout(source)[2]
+
+
+def _read_layout(source):
+    """The file's boxes, its `meta` and `moov` cleaned, `picture_ranges`."""
+    boxes = _top_level_boxes(source)
+    headers = {}
+    kept, dropped = [], []
+    data = [(body, end) for kind, _, body, end in boxes if kind == b'mdat']
+    has_picture = False
+    for kind, start, _, end in boxes:
+        if kind == b'moof':
+            raise ValueError('unsupported fragments')
+        if kind not in (b'meta', b'moov'):
+            continue
+        if kind in headers or end - start > _MAX_HEADER_BYTES:
+            raise ValueError(f'unusable {kind.decode()} box')
+        source.seek(start)
+        header = headers[kind] = bytearray(source.read(end - start))
+        if kind == b'meta':
+            has_picture |= _clean_meta(header, start, kept, dropped)
+            data.extend(_item_data_boxes(header, start))
+        else:
+            has_picture |= _clean_movie(header, kept)
+    if not has_picture:
+        raise ValueError('no picture')
+    kept = _merged(kept)
+    _check_places(kept, dropped, sorted(data))
+    return boxes, headers, kept
 
 
 def _check_places(kept, dropped, data):
     """
     Refuse a file whose picture would not come through: one that shares bytes
-    with what is blanked, or is somewhere other than in a `data` box.
+    with what is blanked, or is not all inside of a `data` box.
     """
+    for start, end in kept:
+        before = bisect_right(data, (start, float('inf'))) - 1
+        if before < 0 or data[before][1] < end:
+            raise ValueError('picture data outside of a data box')
     starts = [start for start, _ in kept]
     for start, end in dropped:
         before = bisect_right(starts, end - 1) - 1
         if start < end and before >= 0 and kept[before][1] > start:
             raise ValueError('metadata shares its bytes with the picture')
-    for start in starts:
-        before = bisect_right(data, (start, float('inf'))) - 1
-        if before < 0 or data[before][1] <= start:
-            raise ValueError('picture data outside of a data box')
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +158,7 @@ def _box_header(header, available):
 
 
 def _top_level_boxes(source):
-    """`[(kind, start, body, end), ...]` and the size of the file."""
+    """`[(kind, start, body, end), ...]`, none of it past the file's end."""
     source.seek(0, 2)
     size = source.tell()
     boxes, position = [], 0
@@ -155,9 +172,11 @@ def _top_level_boxes(source):
         boxes.append(
             (kind, position, position + header_length, position + length))
         position += length
+        if position > size:
+            raise ValueError('box goes past the end of the file')
         if len(boxes) > _MAX_TOP_LEVEL_BOXES:
             raise ValueError('too many boxes')
-    return boxes, size
+    return boxes
 
 
 def _boxes(data, start, end):
@@ -495,8 +514,11 @@ def _copy_kept(source, output, start, end, kept):
 
 
 def copy_bytes(source, output, length):
-    """Copy up to `length` bytes, stopping at the end of `source`."""
-    while length > 0 and (block := source.read(min(length, _BLOCK))):
+    """Copy `length` bytes. Raises if `source` does not have that many."""
+    while length > 0:
+        block = source.read(min(length, _BLOCK))
+        if not block:
+            raise ValueError('file ends early')
         output.write(block)
         length -= len(block)
 
