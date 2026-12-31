@@ -123,6 +123,10 @@ def test_real_redis_count_ttls_fallback_and_generation_fence(real_count_cache, m
     provider._write_count_if_current('test-room', current, 7, snapshot)
     assert backend.get(recent) == backend.get(stale) == 7
     assert backend.get(provider._count_snapshot_key('test-room')) == snapshot
+    # The batch read decodes what the script wrote, for the room that has it.
+    assert provider.DyteClient().get_cached_participant_snapshots([
+        ('test-room', 'session-a'), ('absent-room', None),
+    ]) == {'test-room': snapshot, 'absent-room': None}
     assert 0 < raw.ttl(backend.make_key(recent)) <= 12
     assert 290 <= raw.ttl(backend.make_key(stale)) <= 300
     provider._write_count_if_current('test-room', old, 0)
