@@ -1223,19 +1223,19 @@
   "writer_calls": [
     {
       "source": "py/free2z/dj/apps/comments/management/commands/aiscore_comments.py",
-      "line": 131,
+      "line": 192,
       "call": "ledger.lock_in_order",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
     {
       "source": "py/free2z/dj/apps/comments/management/commands/aiscore_comments.py",
-      "line": 141,
+      "line": 205,
       "call": "ledger.credit",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
     {
       "source": "py/free2z/dj/apps/comments/management/commands/aiscore_comments.py",
-      "line": 153,
+      "line": 216,
       "call": "ledger.debit_up_to",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
@@ -1781,7 +1781,7 @@
     }
   ],
   "source_sha256": {
-    "py/free2z/dj/apps/comments/management/commands/aiscore_comments.py": "8f798a223965b4841822bb239cb040e81c71dcad89c1cfdff072e4314966a902",
+    "py/free2z/dj/apps/comments/management/commands/aiscore_comments.py": "d244503bdd08858ab758f372b3929694b6ef5e7ba44c56db709ca29aa4faf62a",
     "py/free2z/dj/apps/comments/models.py": "81a006d2e2f57d1e40e79a4a70b8793ecf6f0d36948bc2eb2d2cb3a0bd6ad140",
     "py/free2z/dj/apps/comments/views.py": "06477a05cfecc35dab620ea1a0dc73b3c7df10602ecfbe23dfcf748d459d359c",
     "py/free2z/dj/apps/dyte/models.py": "5aa49c70a3a3ab68f976be710284dae06fff2269ab85894c09c95f4178539437",

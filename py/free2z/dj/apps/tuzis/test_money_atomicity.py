@@ -330,7 +330,11 @@ def subscribe(fan, star, key=None):
     headers = {
         "HTTP_IDEMPOTENCY_KEY": contract_key(key)
     } if key else {}
-    return client.post(f"/api/tuzis/subscribe/{star.username}", **headers)
+    price = Creator.objects.values_list("member_price", flat=True).get(
+        pk=star.pk)
+    return client.post(
+        f"/api/tuzis/subscribe/{star.username}",
+        {"expected_price": str(price)}, format="json", **headers)
 
 
 @pytest.mark.django_db
@@ -894,7 +898,7 @@ def _run_comment_vote_and_score_race(creator_factory, monkeypatch, *, ordered):
 
     author = creator_factory(tuzis=Decimal("10"))
     comment = Comment.objects.create(
-        author=author, content="score and vote", tuzis=1)
+        author=author, content="score and vote", tuzis=5)
     comment_locked = threading.Event()
     scorer_may_start = threading.Event()
     real_debit = ledger.debit
@@ -996,7 +1000,7 @@ def test_unordered_comment_vote_and_score_deadlock_is_reproduced(
         assert message.acks == 1 and message.nacks == 0
         assert balance(author) == Decimal("15")
         comment.refresh_from_db()
-        assert comment.tuzis == 6
+        assert comment.tuzis == 10
         assert Event.objects.filter(
             type="AISCORE_COMMENT", object_id=str(comment.uuid)).count() == 1
     else:
@@ -1006,7 +1010,7 @@ def test_unordered_comment_vote_and_score_deadlock_is_reproduced(
         assert results[0] == 200, results
         assert balance(author) == Decimal("9")
         comment.refresh_from_db()
-        assert comment.tuzis == 2
+        assert comment.tuzis == 6
         assert not Event.objects.filter(
             type="AISCORE_COMMENT", object_id=str(comment.uuid)).exists()
 
@@ -1024,7 +1028,7 @@ def test_comment_self_vote_and_score_use_one_lock_order(
     assert not scorer_errors
     assert balance(author) == Decimal("14")
     comment.refresh_from_db()
-    assert comment.tuzis == 7
+    assert comment.tuzis == 11
 
 
 # ---------------------------------------------------------------------------

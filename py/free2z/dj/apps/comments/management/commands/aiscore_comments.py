@@ -5,9 +5,11 @@ import sys
 import json
 import os
 import traceback
+from datetime import timedelta
+from decimal import Decimal
 
 from django.core.management.base import BaseCommand
-# from django.contrib.contenttypes.models import ContentType
+from django.contrib.contenttypes.models import ContentType
 from django.conf import settings
 from django.utils import timezone
 
@@ -17,6 +19,8 @@ from f2z.openai.util import score_content
 from dj.apps.g12f.models import Creator
 from dj.apps.comments.models import Comment
 from dj.apps.events.models import Event
+from dj.apps.ledger import api as ledger_api
+from dj.apps.ledger.models import TransferKey
 from dj.apps.tuzis import ledger
 from dj.apps.tuzis import models as idempotency
 
@@ -26,8 +30,63 @@ from django.db import DatabaseError, close_old_connections, transaction
 from django.db.models import F
 
 
+REWARD_SOURCE = "sys:promo"
+REWARD_REF_KIND = "comment_score"
+REWARD_WINDOW = timedelta(hours=24)
+
+
 class RetryableScoringFailure(Exception):
     """Database scoring failed without committing its idempotency marker."""
+
+
+def reward_key(comment):
+    return f"comment_score:{comment.uuid}"
+
+
+def comment_cost(comment):
+    """The 2Z the author paid to post this comment.
+
+    ``Comment.tuzis`` starts at the price but moves with every vote and score,
+    so it cannot answer this later. The ``MADE_COMMENT`` event is written once,
+    in the transaction that debits the author, and is never changed, so it can
+    be read before any lock is taken. A comment without one (older than the
+    event) has no known price and counts as 0.
+    """
+    amount = (
+        Event.objects.filter(
+            type="MADE_COMMENT",
+            receiving_user_id=comment.author_id,
+            content_type=ContentType.objects.get_for_model(Comment),
+            object_id=str(comment.pk),
+        )
+        .order_by("created_at")
+        .values_list("amount", flat=True)
+        .first()
+    )
+    return max(amount or Decimal("0"), Decimal("0"))
+
+
+def reward_amount(comment, author, score, cost):
+    """How much of a positive ``score`` is paid to the author, in 2Z.
+
+    Never more than the comment cost (:func:`comment_cost`), never more than
+    what is left of the author's rolling 24-hour allowance, and nothing for a
+    comment that has already been paid for.
+
+    The caller holds the author's Creator row lock. Every credit to that
+    account takes the same lock first, so two workers scoring two comments by
+    one author cannot both spend the same remaining allowance. The allowance is
+    read from the ledger, so rewards posted by a worker on another release
+    count against it too.
+    """
+    if TransferKey.objects.filter(idem=reward_key(comment)).exists():
+        return Decimal("0")
+    paid = ledger_api.from_m2z(ledger_api.credited_since(
+        author.pk, REWARD_SOURCE, REWARD_REF_KIND,
+        timezone.now() - REWARD_WINDOW,
+    ))
+    remaining = Decimal(settings.COMMENT_REWARD_DAILY_LIMIT_2Z) - paid
+    return max(min(Decimal(score), cost, remaining), Decimal("0"))
 
 
 def catch_errors(callback):
@@ -110,6 +169,8 @@ def callback(message):
         raise RetryableScoringFailure() from exc
     print("score", score)
 
+    cost = comment_cost(comment) if score > 0 else None
+
     try:
         claim = idempotency.claim(**claim_kwargs)
     except idempotency.DuplicateRequest as duplicate:
@@ -138,14 +199,16 @@ def callback(message):
             if score > 0:
                 # The reward: `sys:promo -> user`, named after the comment and
                 # keyed on the same identity as the idempotency claim above.
+                # The comment's score below still moves by the full value;
+                # only the 2Z paid to the author is limited.
+                moved = reward_amount(comment, user, score, cost)
                 ledger.credit(
-                    user, score,
-                    source="sys:promo",
-                    ref_kind="comment_score",
+                    user, moved,
+                    source=REWARD_SOURCE,
+                    ref_kind=REWARD_REF_KIND,
                     ref_id=str(comment.pk),
-                    idem=f"comment_score:{comment.uuid}",
+                    idem=reward_key(comment),
                 )
-                moved = score
             elif score < 0:
                 # A clamped debit moves less than the score implies; the
                 # Event must report what actually moved or the audit trail
@@ -167,15 +230,15 @@ def callback(message):
                 comment.refresh_from_db(fields=['tuzis'])
                 print("saving comment", comment)
 
-                # comment_content_type = ContentType.objects.get_for_model(comment)
-                Event.objects.create(
-                    receiving_user=user,
-                    amount=moved,
-                    type="AISCORE_COMMENT",
-                    # content_type=comment_content_type,
-                    # object_id=comment.id,
-                    content_object=comment,
-                )
+                # A positive score that paid nothing has nothing to report: the
+                # event reads "You received N tuzi from the AI".
+                if score < 0 or moved > 0:
+                    Event.objects.create(
+                        receiving_user=user,
+                        amount=moved,
+                        type="AISCORE_COMMENT",
+                        content_object=comment,
+                    )
 
             if user.strikes >= 3 and user.tuzis < 33:
                 print("banning user", user)

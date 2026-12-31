@@ -908,6 +908,7 @@ def test_legacy_subscription_replays_after_creator_deactivation(
 
     first = client.post(
         f"/api/tuzis/subscribe/{star.username}",
+        {"expected_price": "10"}, format="json",
         HTTP_IDEMPOTENCY_KEY=key,
     )
     star.is_active = False
@@ -1554,12 +1555,26 @@ def test_cleanup_retention_horizon_starts_when_claim_finishes(creator_factory):
 # --------------------------------------------------------------------------
 
 
-def legacy_subscribe(fan, star, *, raw_key):
-    """POST the legacy route with the header EXACTLY as given (no encoding)."""
+CURRENT_PRICE = object()
+
+
+def legacy_subscribe(fan, star, *, raw_key, price=CURRENT_PRICE, **body):
+    """POST the legacy route with the header EXACTLY as given (no encoding).
+
+    Confirms the creator's current price unless ``price`` says otherwise;
+    ``price=None`` sends none.
+    """
     client = APIClient()
     client.force_authenticate(user=Creator.objects.get(pk=fan.pk))
     headers = {} if raw_key is None else {"HTTP_IDEMPOTENCY_KEY": raw_key}
-    return client.post(f"/api/tuzis/subscribe/{star.username}", **headers)
+    if price is CURRENT_PRICE:
+        price = str(Creator.objects.values_list(
+            "member_price", flat=True).get(pk=star.pk))
+    if price is not None:
+        body["expected_price"] = price
+    return client.post(
+        f"/api/tuzis/subscribe/{star.username}", body, format="json",
+        **headers)
 
 
 @pytest.mark.django_db(transaction=True)

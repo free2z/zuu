@@ -414,6 +414,28 @@ def has_transfer(code: str, ref_kind: str, ref_id: str, around: datetime.datetim
         return cursor.fetchone() is not None
 
 
+def credited_since(creator_id: int, source_key: str, ref_kind: str,
+                   since: datetime.datetime) -> int:
+    """m2Z that ``source_key`` has posted to this creator under ``ref_kind``
+    since ``since``, counting the part of a credit that repaid debt.
+
+    Bounded on ``created_at``, so it reads one or two partitions through the
+    ``(credit_account_id, created_at)`` index. To decide a further credit from
+    the answer, hold the creator lock (:func:`lock_creator`) first: every
+    credit takes it, so the total cannot grow before this one is posted."""
+    _count()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT coalesce(sum(t.amount), 0) FROM ledger_transfer t "
+            " WHERE t.credit_account_id IN "
+            "       (SELECT a.id FROM ledger_account a WHERE a.key IN (%s, %s)) "
+            "   AND t.debit_account_id = %s AND t.ref_kind = %s AND t.created_at >= %s",
+            [f"user:{int(creator_id)}", f"user_debt:{int(creator_id)}",
+             system_account_id(source_key), ref_kind, since],
+        )
+        return int(cursor.fetchone()[0])
+
+
 # ------------------------------------------------------------------ rollout config
 
 _dual_write_since_stamped = False

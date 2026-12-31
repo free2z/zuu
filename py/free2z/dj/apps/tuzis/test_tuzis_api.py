@@ -163,7 +163,7 @@ def production_topology(settings):
 @pytest.mark.parametrize(
     "method,payload,expected_status",
     [
-        ("post", {}, 200),
+        ("post", {"expected_price": "15"}, 200),
         ("patch", {"max_price": "100"}, 200),
         # CreatorSubscribeView has no PUT implementation. A 405 proves the
         # valid request crossed SessionAuthentication's CSRF boundary; the

@@ -459,7 +459,7 @@ def test_browser_membership_receipts_are_rejected_before_native_dispatch(
     browser = APIClient()
     browser.force_authenticate(user=fan)
     path = "subscribe" if route == "legacy" else "subscribe-confirmed"
-    body = {} if route == "legacy" else {"creator_id": star.pk, "expected_price": 5}
+    body = {"creator_id": star.pk, "expected_price": 5}
     first = browser.post(
         f"/api/tuzis/{path}/{star.username}", body, format="json",
         HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
@@ -547,7 +547,8 @@ def test_legacy_receipt_cannot_be_reused_by_another_hosted_intent(
     browser = APIClient()
     browser.force_authenticate(user=payers[0])
     first = browser.post(
-        f"/api/tuzis/subscribe/{stars[0].username}", {}, format="json",
+        f"/api/tuzis/subscribe/{stars[0].username}",
+        {"expected_price": "5"}, format="json",
         HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
     )
     assert first.status_code == 200
@@ -617,7 +618,8 @@ def test_native_replay_discovered_after_preflight_is_not_adopted(
         browser = APIClient()
         browser.force_authenticate(user=fan)
         created = browser.post(
-            f"/api/tuzis/subscribe/{star.username}", {}, format="json",
+            f"/api/tuzis/subscribe/{star.username}",
+            {"expected_price": "5"}, format="json",
             HTTP_IDEMPOTENCY_KEY=args["idempotency_key"],
         )
         assert created.status_code == 200 and created.data["charged"]

@@ -2399,6 +2399,15 @@ COMMENT_TAGGING_TRANSPORT = _lenient_choice_env(
     "COMMENT_TAGGING_TRANSPORT", {"pubsub", "task"}, "pubsub",
 )
 
+# COMMENT_REWARD_DAILY_LIMIT_2Z -- the most 2Z one account can receive from
+# `sys:promo` for AI-scored comments in any rolling 24 hours. A single reward
+# is also never more than that comment cost its author. Read by the
+# `aiscore_comments` worker. Whole 2Z only; 0 turns the rewards off (comments
+# are still scored).
+COMMENT_REWARD_DAILY_LIMIT_2Z = _int_env(
+    "COMMENT_REWARD_DAILY_LIMIT_2Z", 10, minimum=0,
+)
+
 # Where django_redis logs the exceptions it SWALLOWS.
 #
 # prod sets IGNORE_EXCEPTIONS: True, so an ordinary Redis outage is absorbed
