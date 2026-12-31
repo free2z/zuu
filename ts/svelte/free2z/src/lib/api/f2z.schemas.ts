@@ -5835,6 +5835,8 @@ export interface TranslationBatchError {
   code: string;
   /** Human-readable message. */
   error: string;
+  /** On `settlement_policy_changed`: the refund-terms version purchases are made under now. */
+  settlement_policy?: number;
   /** The languages that failed, and why. Only the failing ones; an item absent here would have been accepted. */
   items?: TranslationItemFailure[];
   /** On `source_changed`: the article's current digest. */

@@ -8451,13 +8451,14 @@ paths:
     post:
       operationId: tuzis_donate_idempotent_create
       description: 'Atomically transfer 2Z and record a replayable response. The idempotency
-        key is bound to recipient, amount, and anonymity. This explicit route supports
-        backend-first rollout: clients must not fall back to the legacy donation POST
-        after an ambiguous response. `intent: ppv` (the former pay-per-view unlock)
-        is retired: a new request is refused with 400 `ppv_unlock_retired` and moves
-        nothing, because PPV admission is a balance reserve and PPV is billed per
-        minute watched; a key that completed a `ppv` unlock before the retirement
-        still replays its receipt. Completed results replay for 365 days.'
+        key is bound to recipient, amount, and anonymity. After an ambiguous response
+        send the same request with the same key. /api/tuzis/donate/{username} answers
+        for the same key; never retry on either route without it. `intent: ppv` (the
+        former pay-per-view unlock) is retired: a new request is refused with 400
+        `ppv_unlock_retired` and moves nothing, because PPV admission is a balance
+        reserve and PPV is billed per minute watched; a key that completed a `ppv`
+        unlock before the retirement still replays its receipt. Completed results
+        replay for 365 days.'
       parameters:
       - in: header
         name: Idempotency-Key
@@ -20247,6 +20248,10 @@ components:
         error:
           type: string
           description: Human-readable message.
+        settlement_policy:
+          type: integer
+          description: 'On `settlement_policy_changed`: the refund-terms version purchases
+            are made under now.'
         items:
           type: array
           items:
