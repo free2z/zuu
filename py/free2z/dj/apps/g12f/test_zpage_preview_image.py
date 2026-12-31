@@ -165,7 +165,7 @@ def test_unterminated_syntax_is_skipped_in_linear_time(line):
     content = line + "\n\n![real](/uploadz/public/u/real.png)"
     started = time.monotonic()
     assert body_image_upload_names(content) == ["u/real.png"]
-    # Tens of milliseconds; rescanning per opener takes half a minute or more.
+    # It takes tens of milliseconds; the margin is for a slow runner.
     assert time.monotonic() - started < 5
 
 
