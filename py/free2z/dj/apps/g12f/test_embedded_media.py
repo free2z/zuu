@@ -136,6 +136,7 @@ def test_embed_values_ignores_fenced_code_blocks():
     ("/media/bob/clip.mp4", None),
     ("javascript:alert(1)", None),
     ("/uploadz/public/", None),
+    ("/uploadz/public/bob/cut%00short.mp4", None),
 ])
 def test_upload_name_for_embed(value, expected):
     assert upload_name_for_embed(value) == expected

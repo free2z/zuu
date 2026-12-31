@@ -14,6 +14,7 @@ the mistake each one prevents:
   * a stale choice outliving the body or the upload's access,
   * an N+1 on the homepage feed.
 """
+import time
 import uuid
 
 import pytest
@@ -104,6 +105,10 @@ def test_candidates_are_first_party_images_in_document_order():
     "https://user:pw@evil.example/uploadz/public/u/x.png",
     "data:image/png;base64,AAAA",
     "/uploadz/public/u/../../etc/passwd.png",
+    "/uploadz/public/u/cut%00short.png",
+    "https://free2z.cash/uploadz/public/u/%00",
+    "/uploadz/public/",
+    "https://[free2z.cash/uploadz/public/u/x.png",
     "/not-uploads/u/x.png",
 ])
 def test_off_site_and_malformed_urls_are_never_candidates(url):
@@ -123,6 +128,32 @@ def test_code_frontmatter_and_videos_are_not_candidates():
         "![real](/uploadz/public/u/real.png)",
     ])
     assert body_image_upload_names(content) == ["u/real.png"]
+
+
+def test_escaped_and_nested_image_syntax_follows_the_renderer():
+    content = "\n".join([
+        r"\![a link](/uploadz/public/u/link.png)",
+        r"\\![after an escaped backslash](/uploadz/public/u/first.png)",
+        "![outer ![inner](/uploadz/public/u/inner.png)",
+        "![x](/uploadz/public/u/titled.png (a title))",
+    ])
+    assert body_image_upload_names(content) == [
+        "u/first.png", "u/inner.png", "u/titled.png",
+    ]
+
+
+@pytest.mark.parametrize("fragment", [
+    "![", "![\\", "![a](<", "![a](x (", "![a](", "![a](/uploadz/u/",
+])
+def test_unterminated_images_are_skipped_in_linear_time(fragment):
+    content = (
+        fragment * (100_000 // len(fragment))
+        + "\n\n![real](/uploadz/public/u/real.png)"
+    )
+    started = time.monotonic()
+    assert body_image_upload_names(content) == ["u/real.png"]
+    # Tens of milliseconds; a scan per opener takes half a minute or more.
+    assert time.monotonic() - started < 5
 
 
 def test_candidate_list_is_capped():
@@ -326,10 +357,11 @@ def test_backfill_derives_existing_pages_without_touching_updated_at(
     zPage.objects.filter(pk=page.pk).update(body_image=None)
     before = zPage.objects.get(pk=page.pk).updated_at
 
-    changed = backfill_body_images(zPage, GenericFile.objects, "default")
+    first_run = backfill_body_images(zPage, GenericFile.objects, "default")
 
     page.refresh_from_db()
-    assert changed == 1
+    assert first_run == (1, 0)
     assert page.body_image_id == body.pk
     assert page.updated_at == before
-    assert backfill_body_images(zPage, GenericFile.objects, "default") == 0
+    assert backfill_body_images(
+        zPage, GenericFile.objects, "default") == (0, 0)
