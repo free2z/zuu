@@ -17,6 +17,9 @@ What it does with one image
    new one, never a missing one.
 5. Deletes ``<name>.cleaned``.
 
+A run that goes through every image ends by deleting any ``.cleaned`` file whose
+upload was deleted between two runs.
+
 It can be stopped anywhere and run again. Until step 4 the original is in its
 place, and steps 2 and 3 accept what an earlier run left if it is the same
 bytes. After step 4 the image is clean, and the next run only does step 5.
@@ -46,8 +49,8 @@ Usage
     # one image, for real
     manage.py rm_exif --name kevin/photo.jpg --write --bucket <bucket>
 
-    # all of them, a few hundred at a time. Each run prints where the next
-    # one starts.
+    # all of them, changing a few hundred at a time. Each run prints where the
+    # next one starts, and names the images that failed.
     manage.py rm_exif --limit 500 --write --bucket <bucket>
     manage.py rm_exif --limit 500 --after 1234 --write --bucket <bucket>
 
@@ -63,6 +66,7 @@ import base64
 import time
 from collections import Counter
 from datetime import date
+from shlex import quote
 from tempfile import SpooledTemporaryFile
 
 import google_crc32c
@@ -88,6 +92,11 @@ _ATTRIBUTES = (
     'content_type', 'cache_control', 'content_disposition',
     'content_language',
 )
+
+
+# Outcomes that count towards --limit.
+CHANGES = frozenset({
+    'cleaned', 'would be cleaned', 'restored', 'would be restored'})
 
 
 class Conflict(Exception):
@@ -142,11 +151,14 @@ def store_cleaned(bucket, original, cleaned):
             REPLACED_METADATA_KEY: original.crc32c,
         }
         cleaned.seek(0)
-        blob.upload_from_file(
-            cleaned,
-            content_type=original.content_type,
-            if_generation_match=leftover.generation if leftover else 0,
-        )
+        try:
+            blob.upload_from_file(
+                cleaned,
+                content_type=original.content_type,
+                if_generation_match=leftover.generation if leftover else 0,
+            )
+        except PreconditionFailed:
+            pass  # sent twice because an answer was lost, or not: see below
         leftover = bucket.get_blob(name)
     if leftover is None or leftover.crc32c != expected:
         raise Conflict(f'{name} was not stored as it was sent')
@@ -190,11 +202,12 @@ class Command(BaseCommand):
             '--restore', type=date.fromisoformat, metavar='YYYY-MM-DD',
             help='Put back the originals that were backed up on this date.')
         parser.add_argument(
-            '--name', default='',
-            help='Only the image stored under this name.')
+            '--name', action='append', default=[], dest='names',
+            help='Only the image stored under this name. Can be repeated.')
         parser.add_argument(
             '--limit', type=int, default=0,
-            help='Stop after this many images (0: no limit).')
+            help='Change at most this many images, or report that many that '
+                 'would be (0: no limit). Others do not count.')
         parser.add_argument(
             '--after', type=int, default=0, metavar='ID',
             help='Start after this upload, as printed by the last run.')
@@ -214,6 +227,7 @@ class Command(BaseCommand):
         self.totals = Counter()
         self.today = timezone.now().date()
         self.last_id = options['after']
+        self.failed = []
 
         if options['restore']:
             work, process = self._backups(options), self._restore
@@ -222,6 +236,9 @@ class Command(BaseCommand):
         if not self.write_changes:
             self.stdout.write('Report only: nothing is changed.')
         finished = self._run(work, process, options)
+        if finished and self.write_changes and not (
+                options['restore'] or options['names']):
+            self._discard_orphans()
         self._summarize(finished, options)
 
     # -- setup ------------------------------------------------------------
@@ -249,26 +266,43 @@ class Command(BaseCommand):
 
     def _uploads(self, options):
         rows = GenericFile.objects.filter(
-            mime_type__in=IMAGE_MIME_TYPE_VALUES, pk__gt=options['after'],
-        ).exclude(file='')
-        if options['name']:
-            rows = rows.filter(file=options['name'])
+            pk__gt=options['after']).exclude(file='')
+        if options['names']:
+            rows = rows.filter(file__in=options['names'])
+        # From before uploads were limited to the types this knows.
+        self.other_images = rows.filter(
+            mime_type__startswith='image',
+        ).exclude(mime_type__in=IMAGE_MIME_TYPE_VALUES).count()
+        rows = rows.filter(mime_type__in=IMAGE_MIME_TYPE_VALUES)
         return rows.order_by('pk').values_list('pk', 'file').iterator()
 
     def _backups(self, options):
         prefix = f'{BACKUP_PREFIX}/{options["restore"].isoformat()}/'
         for backup in self.bucket.list_blobs(prefix=prefix):
             name = backup.name.removeprefix(prefix)
-            if options['name'] in ('', name):
+            if not options['names'] or name in options['names']:
                 yield backup, name
+
+    def _discard_orphans(self):
+        """Delete this command's temporary files that no upload is left for."""
+        for blob in self.bucket.list_blobs(
+                match_glob=f'**{TEMPORARY_SUFFIX}'):
+            if (not blob.name.endswith(TEMPORARY_SUFFIX)
+                    or REPLACED_METADATA_KEY not in (blob.metadata or {})):
+                continue  # not one of ours
+            name = blob.name.removesuffix(TEMPORARY_SUFFIX)
+            if not GenericFile.objects.filter(file=name).exists():
+                discard(self.bucket, blob)
+                self.totals['orphaned .cleaned files deleted'] += 1
 
     # -- the loop ---------------------------------------------------------
     def _run(self, work, process, options) -> bool:
         """Returns whether there was nothing left to do."""
         interval = 1 / options['per_second']
+        changes = 0
+        before_failures = self.last_id
         for key, name in work:
-            if options['limit'] and (
-                    self.totals['images'] >= options['limit']):
+            if options['limit'] and changes >= options['limit']:
                 return False
             started = time.monotonic()
             self.totals['images'] += 1
@@ -281,13 +315,19 @@ class Command(BaseCommand):
                 outcome = 'failed'
                 self._note(name, outcome, f'{type(exc).__name__}: {exc}')
             self.totals[outcome] += 1
-            if outcome == 'failed' and (
-                    self.totals['failed'] >= options['max_errors'] > 0):
-                self.stderr.write('Too many failures, stopping.')
-                return False
-            # Not past a failure: the next run is to try it again.
-            if not options['restore'] and not self.totals['failed']:
+            changes += outcome in CHANGES
+            if outcome == 'failed':
+                self.failed.append(name)
+                if len(self.failed) >= options['max_errors'] > 0:
+                    # Something is wrong with more than these images, so the
+                    # next run is to try them again.
+                    self.stderr.write('Too many failures, stopping.')
+                    self.last_id = before_failures
+                    return False
+            if not options['restore']:
                 self.last_id = key
+                if not self.failed:
+                    before_failures = key
             time.sleep(max(0, interval - (time.monotonic() - started)))
         return True
 
@@ -308,7 +348,9 @@ class Command(BaseCommand):
         with SpooledTemporaryFile(
                 max_size=settings.FILE_UPLOAD_MAX_MEMORY_SIZE,
                 dir=settings.FILE_UPLOAD_TEMP_DIR) as content:
-            original.download_to_file(
+            # Not with `original`: a download replaces its attributes and
+            # generation with those of the response.
+            self.bucket.blob(name).download_to_file(
                 content, if_generation_match=original.generation)
             try:
                 cleaned = remove_metadata(content)
@@ -370,6 +412,9 @@ class Command(BaseCommand):
         self.stdout.write('')
         for label, count in self.totals.items():
             self.stdout.write(f'{count:8} {label}')
+        if not options['restore'] and self.other_images:
+            self.stdout.write(
+                f'{self.other_images:8} not looked at: images of another type')
         if self.totals['cleaned']:
             self.stdout.write(
                 f'Originals are under {BACKUP_PREFIX}/{self.today}/. They '
@@ -378,9 +423,12 @@ class Command(BaseCommand):
             self.stdout.write(
                 'Cloud CDN can serve the previous files for up to an hour. '
                 f'To drop them now:\n{CDN_INVALIDATION_COMMAND}')
-        if not options['restore'] and (
-                not finished or self.totals['failed']):
-            self.stdout.write(f'To continue: --after {self.last_id}')
-        if self.totals['failed']:
+        if not finished:
+            self.stdout.write(
+                'To continue: run it again' + (
+                    '' if options['restore'] else
+                    f' with --after {self.last_id}'))
+        if self.failed:
             raise CommandError(
-                f'{self.totals["failed"]} image(s) failed. Run it again.')
+                f'{len(self.failed)} image(s) failed. To try them again:'
+                + ''.join(f' --name {quote(name)}' for name in self.failed))

@@ -63,6 +63,7 @@ OUTPUT_ALLOWANCE_BYTES = 4 * 1024
 # How many parts of each kind a file may have before we stop reading it. Real
 # files stay far below; the limits bound the time spent on one.
 _MAX_JPEG_SEGMENTS = 10_000
+_MAX_JPEG_SCANS = 100  # a progressive file has about ten
 _MAX_GIF_BLOCKS = 100_000
 _MAX_GIF_DATA_BLOCKS = 2_000_000  # a full one is 255 bytes
 _MAX_CHUNKS = 1_000_000
@@ -238,16 +239,25 @@ def _read_orientation(image, fileobj) -> int | None:
             image.info['exif'] = b'Exif\0\0' + exif
     if not image.info.keys() & {'exif', 'Raw profile type exif'}:
         return None
-    if image.format == 'WEBP':
-        # Pillow falls back to an orientation found in XMP. Viewers do not,
-        # and a WebP is to keep displaying the way it did.
-        image.info.pop('xmp', None)
     try:
-        value = image.getexif().get(_ORIENTATION)
+        if 'exif' in image.info:
+            value = _exif_orientation(image.info['exif'])
+        else:
+            value = image.getexif().get(_ORIENTATION)
     except Exception:
         # Unreadable EXIF is still EXIF: drop it, and rotate nothing.
         return 1
     return int(value) if value in range(2, 9) else 1
+
+
+def _exif_orientation(data: bytes):
+    """
+    The orientation in an EXIF block. `Image.getexif` falls back to one found
+    in XMP; viewers do not, and an image is to keep displaying the way it did.
+    """
+    exif = Image.Exif()
+    exif.load(data)
+    return exif.get(_ORIENTATION)
 
 
 def _orientation_only_exif(orientation: int) -> bytes:
@@ -263,9 +273,7 @@ def upright_turn(image):
     None when it already does. Reads the header only.
     """
     try:
-        exif = Image.Exif()
-        exif.load(image.info['exif'])
-        return _TURNS.get(exif.get(_ORIENTATION))
+        return _TURNS.get(_exif_orientation(image.info['exif']))
     except Exception:
         return None
 
@@ -306,9 +314,9 @@ def _copy_jpeg(source, output, orientation: int):
         _write_jpeg_segment(
             output, 0xE1, b'Exif\0\0' + _orientation_only_exif(orientation))
     profile = {}
-    has_scan = False
+    scans = 0
     for _ in range(_MAX_JPEG_SEGMENTS):
-        marker = _next_jpeg_marker(source, output if has_scan else None)
+        marker = _next_jpeg_marker(source, output if scans else None)
         if marker is None:
             break
         if marker == 0xD9:
@@ -323,7 +331,9 @@ def _copy_jpeg(source, output, orientation: int):
         if marker in _JPEG_RENDERING_MARKERS:
             output.write(bytes([0xFF, marker]) + size)
             copy_bytes(source, output, length)
-            has_scan = has_scan or marker == 0xDA
+            scans += marker == 0xDA
+            if scans > _MAX_JPEG_SCANS:
+                raise ValueError('too many JPEG scans')
             continue
         data = _read(source, length)
         if marker == 0xE0 and data.startswith(b'JFIF\0') and length >= 14:
@@ -335,7 +345,7 @@ def _copy_jpeg(source, output, orientation: int):
             _add_jpeg_profile(output, profile, data[len(_JPEG_PROFILE):])
     else:
         raise ValueError('too many JPEG segments')
-    if not has_scan:
+    if not scans:
         raise ValueError('no picture in this JPEG')
 
 

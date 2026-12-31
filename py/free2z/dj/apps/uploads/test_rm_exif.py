@@ -59,10 +59,16 @@ class FakeBlob:
             setattr(self, attribute, getattr(stored, attribute, None))
 
     def download_to_file(self, fileobj, if_generation_match):
+        self.bucket.before(('download', self.name))
         stored = self.bucket.objects[self.name]
         if stored.generation != if_generation_match:
             raise PreconditionFailed('412')
         fileobj.write(stored.data)
+        # As the client library does, from the headers of the response.
+        for attribute in ATTRIBUTES:
+            setattr(self, attribute, None)
+        self.cache_control = 'no-cache, no-store'
+        self.generation = None
 
     def upload_from_file(self, fileobj, content_type, if_generation_match):
         assert fileobj.tell() == 0
@@ -85,7 +91,8 @@ class FakeBucket:
     def blob(self, name):
         return FakeBlob(self, name)
 
-    def list_blobs(self, prefix):
+    def list_blobs(self, prefix='', match_glob='**'):
+        # Without the glob, which narrows a listing and decides nothing.
         return [self.get_blob(name) for name in sorted(self.objects)
                 if name.startswith(prefix)]
 
@@ -327,8 +334,8 @@ def test_it_can_stop_anywhere_and_be_run_again(
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('step', [STEPS[0], STEPS[2]], ids=str)
-def test_a_copy_whose_answer_was_lost_counts(bucket, upload, step):
+@pytest.mark.parametrize('step', STEPS, ids=str)
+def test_a_change_whose_answer_was_lost_counts(bucket, upload, step):
     """The client sends it again and is told the generation is another."""
     upload()
     bucket.after = lambda change: (
@@ -387,7 +394,9 @@ def test_the_row_is_locked_while_its_object_is_replaced(bucket, upload):
     bucket.before = lambda change: locked.update(
         {change: connection.in_atomic_block})
     _write()
-    assert locked == {step: step == ('copy', NAME) for step in STEPS}
+    assert locked == {
+        step: step == ('copy', NAME)
+        for step in [('download', NAME), *STEPS]}
 
 
 @pytest.mark.django_db
@@ -411,18 +420,70 @@ def test_a_limited_run_says_where_to_continue(bucket, upload):
 
     output = _write('--limit', '2', '--after', str(rows[1].pk))
     assert '1 cleaned' in output
-    assert '--after' not in output
+    assert 'To continue' not in output
     for index in range(3):
         assert bucket.contents()[f'kevin/{index}.jpg'] == _clean()
 
 
 @pytest.mark.django_db
-def test_one_image_can_be_named(bucket, upload):
-    upload('kevin/0.jpg')
-    upload('kevin/1.jpg')
-    _write('--name', 'kevin/1.jpg')
+def test_images_can_be_named(bucket, upload):
+    for index in range(3):
+        upload(f'kevin/{index}.jpg')
+    _write('--name', 'kevin/1.jpg', '--name', 'kevin/2.jpg')
     assert bucket.contents()['kevin/0.jpg'] == ORIGINAL
-    assert bucket.contents()['kevin/1.jpg'] == _clean()
+    for index in (1, 2):
+        assert bucket.contents()[f'kevin/{index}.jpg'] == _clean()
+
+
+@pytest.mark.django_db
+def test_limited_runs_get_past_images_that_always_fail(bucket, upload):
+    rows = [upload(f'kevin/{index}.jpg') for index in range(8)]
+    bucket.before = lambda change: (
+        _raise(ServiceUnavailable('503'))
+        if change == ('download', 'kevin/0.jpg') else None)
+    with pytest.raises(CommandError, match='--name kevin/0.jpg$'):
+        _write('--limit', '3')
+    assert '3 cleaned' in _run.output
+    assert f'--after {rows[3].pk}' in _run.output
+    assert '3 cleaned' in _write('--limit', '3', '--after', str(rows[3].pk))
+    assert '1 cleaned' in _write('--limit', '3', '--after', str(rows[6].pk))
+    assert bucket.contents()['kevin/7.jpg'] == _clean()
+
+    # And with nothing to remember, because what is done does not count.
+    bucket.before = lambda change: None
+    assert '1 cleaned' in _write('--limit', '3')
+    for expected in ('3 restored', '3 restored', '2 restored'):
+        assert expected in _write('--restore', TODAY, '--limit', '3')
+
+
+@pytest.mark.django_db
+def test_images_of_another_type_are_counted(bucket, upload):
+    upload('kevin/old.svg', b'<svg/>', 'image/svg+xml')
+    upload('kevin/clip.mp4', b'video', 'video/mp4')
+    assert '1 not looked at' in _run()
+
+
+@pytest.mark.django_db
+def test_a_finished_run_deletes_leftovers_of_deleted_uploads(bucket, upload):
+    row = upload()
+    bucket.after = lambda change: (
+        _raise(Killed()) if change == ('upload', TEMPORARY) else None)
+    with pytest.raises(Killed):
+        _write()
+    bucket.after = lambda change: None
+    row.delete()
+    del bucket.objects[NAME]
+    # Someone else's, and one whose upload is there.
+    bucket.add('kevin/other.cleaned', b'other')
+    upload('kevin/still.jpg', _clean())
+    bucket.objects['kevin/still.jpg.cleaned'] = bucket.objects[TEMPORARY]
+
+    _run()
+    assert TEMPORARY in bucket.objects
+    assert '1 orphaned' in _write()
+    assert TEMPORARY not in bucket.objects
+    assert 'kevin/still.jpg.cleaned' not in bucket.objects
+    assert 'kevin/other.cleaned' in bucket.objects
 
 
 @pytest.mark.django_db

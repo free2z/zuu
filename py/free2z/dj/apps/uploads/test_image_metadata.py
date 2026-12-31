@@ -20,6 +20,7 @@ from io import BytesIO
 
 import pytest
 from PIL import ExifTags, Image, ImageChops, ImageCms, ImageOps, ImageSequence
+from PIL.PngImagePlugin import PngInfo
 
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -170,12 +171,20 @@ def test_webp_keeps_its_pixels_and_only_its_orientation(lossless, orientation):
         assert _same(_upright(after), _upright(before))
 
 
-def test_webp_does_not_take_an_orientation_from_xmp():
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
+def test_an_orientation_is_not_taken_from_xmp(fmt):
+    """Viewers do not either."""
     exif = Image.Exif()
     exif[ExifTags.Base.Make] = "CameraMaker"
-    stored = _strip(_encoded(
-        _picture(), "WEBP", exif=exif, xmp=b'<x tiff:Orientation="6"/>'))
+    options = {"xmp": b'<x tiff:Orientation="6"/>'}
+    if fmt == "PNG":
+        text = PngInfo()
+        text.add_itxt("XML:com.adobe.xmp", options.pop("xmp").decode())
+        options["pnginfo"] = text
+    stored = _strip(_encoded(_picture(), fmt, exif=exif, **options))
     _assert_no_metadata(stored)
+    with Image.open(BytesIO(stored)) as image:
+        assert image.size == (32, 16)
 
 
 @pytest.mark.parametrize("orientation", [1, 6])
@@ -386,7 +395,6 @@ def _png_with_reduced_profile():
 
 
 def test_png_text_and_time_are_removed():
-    from PIL.PngImagePlugin import PngInfo
     text = PngInfo()
     text.add_text("Comment", "CameraMaker")
     text.add_text("Raw profile type iptc", "CameraMaker", zip=True)
@@ -588,6 +596,14 @@ def test_a_jpeg_without_a_picture_is_refused():
     header = header[:header.index(b"\xff\xda")]
     with pytest.raises(ValueError, match="no picture"):
         remove_metadata(BytesIO(header))
+
+
+def test_a_jpeg_in_many_scans_is_refused_before_it_is_decoded():
+    plain = _encoded(_picture(), "JPEG", progressive=True, exif=_exif(6))
+    scan = plain[plain.rindex(b"\xff\xda"):-2]
+    assert _strip(plain[:-2] + scan * 50 + plain[-2:])
+    source = plain[:-2] + scan * 9000 + plain[-2:]
+    assert _seconds(_refused, source, "too many JPEG scans") < 5
 
 
 @pytest.mark.parametrize("limit,fmt", [
