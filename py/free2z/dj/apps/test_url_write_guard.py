@@ -696,6 +696,17 @@ ALLOWED_METADATA_IN_WRITE = {
     ): "The shared UUIDv4 parser for the explicit confirmed-subscription "
        "retry receipt; the key is declared in f2z.yaml.",
     (
+        "dj/apps/tuzis/views.py::Donate2Z.post",
+        "request.headers['Idempotency-Key']",
+    ): "The original donation handler refuses a present but malformed "
+       "Idempotency-Key; the header selects the retry receipt and cannot "
+       "supply recipient or amount.",
+    (
+        "dj/apps/tuzis/views.py::Donate2Z.post -> dj/apps/tuzis/models.py::request_key",
+        "request.headers['Idempotency-Key']",
+    ): "The shared UUIDv4 parser for the optional donation retry receipt; the "
+       "key is declared in f2z.yaml.",
+    (
         "dj/apps/tuzis/views.py::IdempotentDonate2Z.post -> dj/apps/tuzis/models.py::request_key",
         "request.headers['Idempotency-Key']",
     ): "The shared UUIDv4 parser for the explicit donation retry receipt; the "

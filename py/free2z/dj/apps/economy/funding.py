@@ -23,9 +23,12 @@ class CapturedFundingResult:
 
 
 def funding_note_recipient(*, memo_plain, username):
-    """Legacy wallet parser already extracted act/id; username names recipient."""
-    from dj.apps.g12f.models import Creator
-    return Creator.objects.filter(username=username).first() if isinstance(username, str) else None
+    """Legacy wallet parser already extracted act/id; username names recipient.
+
+    With deposit references in use, one in the memo must name the same account.
+    """
+    from .deposit_references import recipient
+    return recipient(memo_plain=memo_plain, username=username) if isinstance(username, str) else None
 
 
 def receipt_result(reservation):

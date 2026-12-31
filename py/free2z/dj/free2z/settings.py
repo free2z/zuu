@@ -1555,6 +1555,16 @@ REST_KNOX = {
 #workload's service account. No manifest sets this today.
 KT_AUTHORITY_SECRET_NAME = os.environ.get("KT_AUTHORITY_SECRET_NAME", "")
 
+# ---- ZEC deposit references (dj.apps.economy.deposit_references) -----------
+#Whether deposit references are in use (default off). Off, none is handed out
+#by POST /api/economy/zec-deposit-reference/ and none is looked up: a purchase
+#memo names its account by username alone. On, a memo that carries a reference
+#must name one account by both. Set it on every process that reads purchase
+#memos before setting it on the web API.
+ZEC_DEPOSIT_REFERENCE_ENABLED = _strict_boolean_env(
+    "ZEC_DEPOSIT_REFERENCE_ENABLED", default=False,
+)
+
 # ---- Encrypted chat requests (dj.apps.e2ee, free2z/zuu#1022) ---------------
 #Whole 2Z charged to the sender and credited to the recipient for one chat
 #request. Served by GET /api/e2ee/chat-requests/price/; clients never send

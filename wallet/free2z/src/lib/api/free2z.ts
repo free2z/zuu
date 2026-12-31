@@ -2313,18 +2313,6 @@ export const tuzi = {
     return parseCheckoutPaymentStatus(value);
   },
 
-  async donate(username: string, tuzis: number): Promise<void> {
-    assertDigitalPurchaseAvailable();
-    if (useMock()) {
-      await delay(400);
-      return;
-    }
-    await request(`/api/tuzis/donate/${encodeURIComponent(username)}`, {
-      method: "POST",
-      body: { amount: tuzis },
-    });
-  },
-
   async donateIdempotent(
     username: string,
     tuzis: number,

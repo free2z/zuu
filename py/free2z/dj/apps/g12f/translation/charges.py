@@ -240,8 +240,7 @@ def request_fingerprint(*, zpage_id, language, source_digest, price):
 
 
 def initial_body(*, job_id, zpage_id, language, source_digest, target_digest,
-                 price, ai_model, balance, settlement_policy=None,
-                 batch_id=None):
+                 price, ai_model, balance, batch_id=None):
     """The response body AND the durable charge record. One object, one truth.
 
     ``target_digest`` is the digest of whatever draft already occupies the
@@ -263,15 +262,10 @@ def initial_body(*, job_id, zpage_id, language, source_digest, target_digest,
         "source_digest": source_digest,
         "target_digest": target_digest,
         "price": int(price),
-        # The settlement terms the CLIENT said it displayed, not the server's own
-        # version. Absent or stale means legacy terms -- an unconditional
-        # refund -- because a creator can only be charged against terms they were
-        # actually shown, and we do not control when a browser tab reloads.
-        "settlement_policy": (
-            int(settlement_policy)
-            if str(settlement_policy or "").isdigit()
-            else None
-        ),
+        # The terms the server sold this under. A purchase that names a
+        # different version is refused before the debit, so this is also the
+        # version the buyer named, whenever they named one.
+        "settlement_policy": settlement.METERED_POLICY_VERSION,
         "charged": str(ledger.to_tuzis(price)),
         "refunded": "0.000",
         "balance": str(balance),
@@ -290,9 +284,13 @@ def public_body(body):
     if not isinstance(body, dict):
         return {}
     return {
-        key: value
-        for key, value in body.items()
-        if not key.startswith("_")
+        **{
+            key: value
+            for key, value in body.items()
+            if not key.startswith("_")
+        },
+        # Derived, never stored: the words for the recorded version.
+        "refund_terms": settlement.refund_terms(body.get("settlement_policy")),
     }
 
 
@@ -918,20 +916,17 @@ def settle_failure(record_pk, *, code, detail="", fault=None, meter=None,
         if body.get("status") != QUEUED:
             return False
         charged = ledger.to_tuzis(body.get("charged") or 0)
-        # WHICH TERMS DID THIS BUYER ACTUALLY SEE? The purchase records the
-        # settlement policy the CLIENT declared, so a charge bought from a
-        # screen that promised an unconditional refund -- an editor tab opened
-        # before this deploy, or any client that never learned to send the
-        # field -- is refunded in full whatever the fault table says.
-        # Server-stamping the version here instead would charge that creator
-        # against a promise they were never shown.
+        # THE TERMS ON THE CHARGE decide: the server's own version, recorded at
+        # purchase. A charge from before it was recorded there holds ``None``
+        # when its client named no terms; it was sold with a full refund and
+        # still gets one, whatever the fault table says.
         may_bill = settlement.may_bill_under_policy(
             body.get("settlement_policy")
         )
         if fault == settlement.REQUEST and not may_bill:
             logger.warning(
-                "zpage translation job=%s was attributable (%s) but was bought "
-                "under settlement policy %r, which promised a full refund -- "
+                "zpage translation job=%s was attributable (%s) but its charge "
+                "records settlement policy %r, which promised a full refund -- "
                 "refunding in full",
                 body.get("job_id"), code, body.get("settlement_policy"),
             )

@@ -490,7 +490,7 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: npm run test:build-dependencies
       - name: Test classic rollback compatibility routes
-        run: npm test -- --watchAll=false --runTestsByPath src/components/AIzPageDialog.test.tsx src/components/LogoutButton.test.tsx src/components/Moderation.test.tsx src/classicRouteCompatibility.test.ts src/PageDetail.test.tsx src/RootSplitter.test.tsx src/CreatorDetail.test.tsx src/components/SubscribeToCreator.test.tsx src/components/MySubscriptionRow.test.tsx src/eventContentUrl.test.ts src/retiredMemoProtocols.test.ts src/AI2.test.tsx src/components/AITextarea.test.tsx src/CreatorLive.host.test.tsx src/CreatorLive.refresh.test.tsx src/CreatorLive.actor.test.tsx src/components/KYCPage.test.tsx src/components/ChangePasswordForm.test.tsx src/components/MFAManager.test.tsx src/utils/answerOnly.test.ts
+        run: npm test -- --watchAll=false --runTestsByPath src/components/AIzPageDialog.test.tsx src/components/LogoutButton.test.tsx src/components/Moderation.test.tsx src/classicRouteCompatibility.test.ts src/PageDetail.test.tsx src/RootSplitter.test.tsx src/CreatorDetail.test.tsx src/components/SubscribeToCreator.test.tsx src/components/MySubscriptionRow.test.tsx src/components/Donate2ZPanel.test.tsx src/eventContentUrl.test.ts src/retiredMemoProtocols.test.ts src/AI2.test.tsx src/components/AITextarea.test.tsx src/CreatorLive.host.test.tsx src/CreatorLive.refresh.test.tsx src/CreatorLive.actor.test.tsx src/components/KYCPage.test.tsx src/components/ChangePasswordForm.test.tsx src/components/MFAManager.test.tsx src/utils/answerOnly.test.ts
       - name: Build classic React app for Chromium tests
         run: NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" npm run build
         env:
@@ -562,6 +562,8 @@ jobs:
           - 8
           - 9
           - 10
+          - 11
+          - 12
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # packages: read lets the ledger pooler fixture pull its public ghcr.io
@@ -583,8 +585,8 @@ jobs:
       CHANNEL_REDIS_PORT: '6379'
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: '6379'
-      BACKEND_TEST_COMMAND: python -m pytest --durations=25 --durations-path .test_durations --splits 10 --group ${{ matrix.group }} --splitting-algorithm least_duration
-      BACKEND_TEST_LABEL: Backend pytest shard ${{ matrix.group }}/10
+      BACKEND_TEST_COMMAND: python -m pytest --durations=25 --durations-path .test_durations --splits 12 --group ${{ matrix.group }} --splitting-algorithm least_duration --store-durations --clean-durations
+      BACKEND_TEST_LABEL: Backend pytest shard ${{ matrix.group }}/12
       BACKEND_BUDGET_SECONDS: 600
       BACKEND_WARN_PERCENT: 85
     steps:
@@ -736,6 +738,18 @@ jobs:
       - name: pytest (real Postgres, under a named time budget)
         timeout-minutes: 12
         run: '"$GITHUB_WORKSPACE/scripts/free2z/ci-backend-pytest.sh"'
+      # What each test in this shard took. scripts/free2z/merge-pytest-durations.py
+      # turns one run's files into the next committed .test_durations. Only a
+      # shard that finished reports, and a lost report fails nothing.
+      - name: Upload this shard's measured test durations
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # reviewed immutable repository pin
+        with:
+          name: backend-durations-${{ matrix.group }}-${{ github.run_attempt }}
+          path: py/free2z/.test_durations
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
       - name: Remove owned ledger pooler fixture
         if: always()
         run: docker rm -f ledger-ci-pooler || true

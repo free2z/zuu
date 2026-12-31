@@ -27,7 +27,11 @@ def selected_browser_nodes(command):
     if runner[:3] != ['python', '-m', 'pytest']:
         raise ValueError('browser selection requires the exact backend pytest runner')
     selection = Selection()
-    status = pytest.main([*runner[3:], '--collect-only', '-qq'], plugins=[selection])
+    # A collection measures nothing, and storing that would empty the duration
+    # file this shard is about to be cut by.
+    arguments = [argument for argument in runner[3:]
+                 if argument not in ('--store-durations', '--clean-durations')]
+    status = pytest.main([*arguments, '--collect-only', '-qq'], plugins=[selection])
     if status != pytest.ExitCode.OK or not selection.nodes:
         raise RuntimeError('backend browser dependency collection failed or selected no tests')
     return sorted(BROWSER_NODES.intersection(selection.nodes))

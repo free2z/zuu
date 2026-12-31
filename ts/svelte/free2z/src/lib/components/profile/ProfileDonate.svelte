@@ -282,8 +282,7 @@
     // Take the submit lock SYNCHRONOUSLY, before the first await. The button's
     // `disabled={sending}` cannot guard an await that runs before the flag is
     // set: two fast clicks during `ensureAuthenticated()` would both fall
-    // through validation and both POST to /api/tuzis/donate/, which is not
-    // idempotent — the user is debited twice.
+    // through validation and both send a donation.
     if (sending) return;
     sending = true;
     paymentError = null;

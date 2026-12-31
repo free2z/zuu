@@ -202,6 +202,24 @@ def test_free_follow_and_private_notifications(signed_in, user, creator_factory)
     )
 
 
+@pytest.mark.parametrize(
+    "operation", ["zpage_translation_purchase", "zpage_translation_batch_purchase"]
+)
+def test_translation_purchase_instructions_state_the_refund_terms(
+    signed_in, user, operation,
+):
+    from dj.apps.g12f.translation import settlement
+
+    raw = issue(signed_in, user)[2]["access_token"]
+    _, result = tool(
+        raw, "free2z_describe_operation", {"operation_id": operation}
+    )
+    terms = settlement.refund_terms(settlement.METERED_POLICY_VERSION)
+    assert terms in result["instructions"]
+    assert "whether or not settlement_policy is sent" in result["instructions"]
+    assert "settlement_policy" in result["hosted_body_fields"]
+
+
 def test_translation_quote_purchase_replay_and_batch_ceiling(
     signed_in, user, creator_factory, monkeypatch, settings
 ):
