@@ -13,15 +13,19 @@
 //! it appends `CLIENT_IP,LOAD_BALANCER_IP` to whatever `X-Forwarded-For` the
 //! request arrived with, and does not verify what precedes those two. So the
 //! client is the **second entry from the right**, and entries further left are
-//! ignored. The same page says repeated instances of a header are combined into
-//! one comma-separated list, so a request from the balancer carries exactly one
-//! `X-Forwarded-For` line.
+//! ignored.
+//!
+//! A request may carry several `X-Forwarded-For` lines, and they may arrive here
+//! joined or separate, with the balancer's own two entries last. Both read the
+//! same: the lines are one list, in the order they arrived, because field lines
+//! with the same name mean the same as one line with their values joined by
+//! commas (RFC 9110 §5.3).
 //!
 //! The Django API reads the same entry (`direct_gclb_client_ident` in
 //! `py/free2z/dj/free2z/throttling.py`).
 //!
-//! A header from a trusted peer that is missing, repeated, or does not end in
-//! two IP addresses yields the peer's own address.
+//! A header from a trusted peer that is missing, or whose list does not end in
+//! two IP addresses, yields the peer's own address.
 //!
 //! # IPv6 clients are counted by /64
 //!
@@ -113,8 +117,9 @@ impl TrustedProxies {
 
     /// The address to count for a request that arrived from `peer`.
     ///
-    /// `forwarded_for` is the value of each `X-Forwarded-For` line of the
-    /// request, in order. It is not consulted unless `peer` is trusted.
+    /// `forwarded_for` is the value of **every** `X-Forwarded-For` line of the
+    /// request, in the order they arrived. It is not consulted unless `peer` is
+    /// trusted.
     pub fn client<'a, I>(&self, peer: IpAddr, forwarded_for: I) -> IpAddr
     where
         I: IntoIterator<Item = &'a [u8]>,
@@ -151,19 +156,16 @@ impl Network {
     }
 }
 
-/// The client the load balancer appended, or `None` if the lines are not the
-/// documented shape.
+/// The client the load balancer appended, or `None` if the lines, read as one
+/// list, are not the documented shape.
 fn appended_client<'a>(forwarded_for: impl IntoIterator<Item = &'a [u8]>) -> Option<IpAddr> {
-    let mut lines = forwarded_for.into_iter();
-    let line = lines.next()?;
-    if lines.next().is_some() {
-        return None;
-    }
-    let mut from_the_right = line.rsplit(|byte| *byte == b',');
-    let load_balancer = from_the_right.next()?;
-    let client = from_the_right.next()?;
-    address(load_balancer)?;
-    address(client)
+    let entries = forwarded_for
+        .into_iter()
+        .flat_map(|line| line.split(|byte| *byte == b','));
+    let (client, load_balancer) =
+        entries.fold((None, None), |(_, last), entry| (last, Some(entry)));
+    address(load_balancer?)?;
+    address(client?)
 }
 
 fn address(entry: &[u8]) -> Option<IpAddr> {
@@ -317,11 +319,102 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_repeated_header_yields_the_peer() {
+    fn a_missing_header_yields_the_peer() {
         assert_eq!(client(&GFE, GFE_PEER, &[]), ip(GFE_PEER));
-        let line = format!("203.0.113.10,{LOAD_BALANCER}");
-        assert_eq!(client(&GFE, GFE_PEER, &[&line, &line]), ip(GFE_PEER));
-        assert_eq!(client(&GFE, GFE_PEER, &["", &line]), ip(GFE_PEER));
+    }
+
+    /// The balancer's two entries end the last line, however many lines there
+    /// are and whatever the others hold.
+    #[test]
+    fn repeated_lines_are_one_list() {
+        let appended = format!("203.0.113.10,{LOAD_BALANCER}");
+        let after_an_entry = format!("192.0.2.51,{appended}");
+        for lines in [
+            &["192.0.2.50", &appended][..],
+            &["192.0.2.50", &after_an_entry],
+            &["192.0.2.50", "192.0.2.51", &appended],
+            &["192.0.2.50", "192.0.2.51", &after_an_entry],
+            &["192.0.2.50, 192.0.2.51", &appended],
+            &["192.0.2.50", "192.0.2.51, 192.0.2.52", &after_an_entry],
+            &[&appended, &appended],
+            &["", &appended],
+            &["192.0.2.50", "", ",,", &appended],
+            &["not an address", "\"quoted, text\"", &appended],
+            &["2001:db8::1", "[2001:db8::2]:443", &appended],
+        ] {
+            assert_eq!(
+                client(&GFE, GFE_PEER, lines),
+                ip("203.0.113.10"),
+                "{lines:?}"
+            );
+        }
+        // The two entries may themselves be on lines of their own.
+        assert_eq!(
+            client(
+                &GFE,
+                GFE_PEER,
+                &["192.0.2.50", "203.0.113.10", LOAD_BALANCER]
+            ),
+            ip("203.0.113.10")
+        );
+    }
+
+    #[test]
+    fn repeated_lines_need_not_be_text() {
+        let trusted = TrustedProxies::parse(GFE).unwrap();
+        assert_eq!(
+            trusted.client(
+                ip(GFE_PEER),
+                [
+                    b"\xff\x00".as_slice(),
+                    b"\xfe,203.0.113.10,198.51.100.5".as_slice()
+                ]
+            ),
+            ip("203.0.113.10")
+        );
+    }
+
+    #[test]
+    fn repeated_lines_that_do_not_end_in_two_addresses_yield_the_peer() {
+        let appended = format!("203.0.113.10,{LOAD_BALANCER}");
+        for lines in [
+            &["", ""][..],
+            &["192.0.2.50", ""],
+            &[&appended, ""],
+            &[&appended, "not an address"],
+            &["192.0.2.50", "not an address,198.51.100.5"],
+            &["not an address", LOAD_BALANCER],
+            &[&appended, "", LOAD_BALANCER],
+        ] {
+            assert_eq!(client(&GFE, GFE_PEER, lines), ip(GFE_PEER), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn repeated_lines_name_an_ipv6_client_by_its_slash_64() {
+        let appended = format!("2001:db8:1:2::9,{LOAD_BALANCER}");
+        assert_eq!(
+            client(&GFE, GFE_PEER, &["2001:db8:ffff::1", &appended]),
+            ip("2001:db8:1:2::")
+        );
+        // And through an IPv6 proxy.
+        assert_eq!(
+            client(&GFE, "2600:2d00:1:1::7", &["192.0.2.50", &appended]),
+            ip("2001:db8:1:2::")
+        );
+    }
+
+    #[test]
+    fn an_untrusted_peer_is_its_own_client_however_many_lines_it_sends() {
+        let appended = format!("203.0.113.10,{LOAD_BALANCER}");
+        for peer in ["192.0.2.1", "10.8.2.30", "35.192.0.0"] {
+            for lines in [
+                &["192.0.2.50", &appended][..],
+                &["192.0.2.50", "192.0.2.51", &appended],
+            ] {
+                assert_eq!(client(&GFE, peer, lines), ip(peer), "{peer} {lines:?}");
+            }
+        }
     }
 
     #[test]
