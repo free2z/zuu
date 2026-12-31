@@ -553,6 +553,13 @@ jobs:
           workspaces: rs
           key: rs-test
 
+      # A second Redis that takes only TLS and a password, with a certificate
+      # from a CA made for this run. After checkout, because the script that
+      # starts it is the one a developer runs, beside the tests that need it.
+      - name: Start the TLS Redis test service
+        id: redis_tls
+        run: rs/crates/f2z-ai/tests/redis-tls.sh start "$RUNNER_TEMP/redis-tls" >> "$GITHUB_ENV"
+
       # --locked: test the lockfile CI actually builds, so a resolution that
       # only happens on a developer's machine cannot change the verdict.
       - name: Run the rs/ test suite
@@ -679,6 +686,10 @@ jobs:
       # `MessageDecryptionError::AeadError`, so the case now runs in the
       # ordinary `cargo test --all-targets` above and this step would be a
       # second full compile of the same crate for nothing. See #723 and #701.
+
+      - name: Remove the TLS Redis test service
+        if: always() && steps.redis_tls.outcome == 'success'
+        run: rs/crates/f2z-ai/tests/redis-tls.sh stop
 
       - name: Remove the owned Redis test service
         if: always() && steps.redis.outputs.container_id != ''

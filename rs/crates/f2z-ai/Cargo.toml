@@ -125,11 +125,21 @@ base64 = { version = "0.22", default-features = false, features = ["std"] }
 # Lua that makes each of those one atomic round trip; `connection-manager`
 # reconnects behind the scenes, so a Redis restart is a few failed calls
 # (which fall back, or fail closed) rather than a dead client.
+# `tokio-rustls-comp` is TLS for `rediss://` URLs. With `tls-rustls-webpki-roots`
+# the default roots are compiled in, as they are for `reqwest` above; without it
+# the client re-reads the host's CA files on every connection, and fails when one
+# is unreadable, even if `redis_tls_ca` replaces them. `tls-rustls-insecure`
+# stays off: there is no way to skip a certificate check.
 redis = { version = "1.7.1", default-features = false, features = [
   "tokio-comp",
+  "tokio-rustls-comp",
+  "tls-rustls-webpki-roots",
   "script",
   "connection-manager",
 ] }
+# The TLS stack `redis` and `reqwest` already link, named here to choose its
+# crypto (`ring`) and to read a CA certificate.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
 # The integration tests drive the gateway over real sockets with hyper's own
