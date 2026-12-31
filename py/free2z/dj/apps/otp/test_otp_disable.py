@@ -206,6 +206,24 @@ def test_a_signed_in_browser_sends_either_proof_in_a_json_body(
     assert not OTPSecret.objects.filter(user=user).exists()
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("body", [[], ["token"], "token", 1, True, None])
+def test_the_body_must_be_an_object(api_client, creator_factory, body):
+    user = creator_factory()
+    _enable_otp(user)
+    api_client.force_authenticate(user=user)
+
+    response = api_client.delete(
+        "/api/otp/disable/", json.dumps(body), content_type="application/json",
+    )
+
+    assert response.status_code == 400, response.content
+    assert response.json() == {
+        "detail": "The request body must be a JSON object.",
+    }
+    assert OTPSecret.objects.filter(user=user).exists()
+
+
 def test_the_published_schema_declares_the_request_body():
     """The generated clients take their argument from here."""
     schema = SchemaGenerator().get_schema(request=None, public=True)

@@ -103,6 +103,33 @@
     "extends": [
       "react-app",
       "react-app/jest"
+    ],
+    "overrides": [
+      {
+        "files": [
+          "src/CreatorLoginModal.tsx",
+          "src/components/{ChangePasswordForm,CreatorLoginOTPModal,DisableMFADialog,LogoutButton,MFAManager,ResetPassword}.tsx",
+          "src/components/{EFM,Email,KYC,Twitter}*.tsx",
+          "src/components/{CreatorDonate,CreatorSubscribe,Donate2ZPanel,DonateZcashPanel,StripeCheckoutButton,SubscribeToCreator,Unsubscribe}.tsx"
+        ],
+        "rules": {
+          "no-restricted-syntax": [
+            "error",
+            {
+              "selector": "CallExpression[callee.object.name='console'] > :not(Literal):not(MemberExpression[property.name='status']).arguments",
+              "message": "Write only fixed text (and a status) to the console here."
+            },
+            {
+              "selector": "MemberExpression[object.name='console']:not(CallExpression > MemberExpression.callee)",
+              "message": "Call console methods directly here; do not pass them on."
+            },
+            {
+              "selector": "Identifier[name='console']:not(MemberExpression > Identifier.object)",
+              "message": "Call console methods directly here; do not pass them on."
+            }
+          ]
+        }
+      }
     ]
   },
   "browserslist": {

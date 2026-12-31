@@ -42,6 +42,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.permissions import AllowAny, IsAuthenticated
 
+from dj.free2z.request_body import body_fields
 from dj.free2z.throttling import (
     ACCOUNT_RECOVERY_THROTTLES, LINK_LANDING_THROTTLES,
     PASSWORD_CHANGE_THROTTLES,
@@ -423,14 +424,14 @@ def _posted_token(request):
     travel in that URL, and anything that already scripted the old query-string
     shape.
     """
-    data = request.data if hasattr(request.data, 'get') else {}
+    data = body_fields(request)
     token = data.get('token') or request.query_params.get('token')
     return _lookup_text(token) if isinstance(token, str) and token else None
 
 
 def _is_one_click_unsubscribe(request):
     """True for the fixed body an RFC 8058 client sends (and nothing else)."""
-    data = request.data if hasattr(request.data, 'get') else {}
+    data = body_fields(request)
     return data.get(ONE_CLICK_FIELD) == ONE_CLICK_VALUE
 
 
@@ -1663,7 +1664,9 @@ class ConfirmEmailView(APIView):
         ),
         responses={
             303: OpenApiResponse(description='Confirmed; redirect to /profile.'),
-            400: OpenApiResponse(description='No token supplied.'),
+            400: OpenApiResponse(
+                description='No token supplied, or the body is not an object.',
+            ),
             404: OpenApiResponse(
                 description='HTML page: the token is unknown or expired.',
             ),
@@ -1792,7 +1795,7 @@ class ToggleEmailPublicView(APIView):
 
             # Frontend calls this endpoint with the new value of is_public.
             # Narrow the write so a stale object cannot restore recovery data.
-            email_instance.is_public = request.data['value']
+            email_instance.is_public = body_fields(request)['value']
             email_instance.save(update_fields=['is_public', 'updated_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1823,7 +1826,7 @@ class ToggleEmailNotificationsView(APIView):
                 )
 
             # As above, update only the requested preference and timestamp.
-            email_instance.get_notifications = request.data['value']
+            email_instance.get_notifications = body_fields(request)['value']
             email_instance.save(update_fields=['get_notifications', 'updated_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -2023,6 +2026,7 @@ class OptOutEmailView(APIView):
                     'page so a reload does not re-submit.'
                 ),
             ),
+            400: OpenApiResponse(description='The body is not an object.'),
             404: OpenApiResponse(
                 description='HTML page: no address matches this token.',
             ),
@@ -2279,7 +2283,7 @@ class RequestResetPasswordView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = ACCOUNT_RECOVERY_THROTTLES
     def post(self, request):
-        email_address = request.data.get('email')
+        email_address = body_fields(request).get('email')
         if not email_address:
             return Response({"message": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2445,9 +2449,11 @@ class ResetPasswordAPIView(APIView):
         ),
     )
     def post(self, request):
-        token = request.data.get('token')
-        new_password = request.data.get('password')
-        otp_token = request.data.get('otp_token')
+        # A body without named fields holds neither, and gets that answer.
+        data = request.data if hasattr(request.data, 'get') else {}
+        token = data.get('token')
+        new_password = data.get('password')
+        otp_token = data.get('otp_token')
 
         # Check if token and new password are provided
         if not token or not new_password:

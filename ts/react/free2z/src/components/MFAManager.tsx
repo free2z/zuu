@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import QRCode from 'react-qr-code';
 import { useGlobalState } from '../state/global';
+import { rejectWithAnswer } from '../utils/answerOnly';
 import CopyToClipboard from './CopyToClipboard';
 import DisableMFADialog from './DisableMFADialog';
 
@@ -59,7 +60,7 @@ const MFAManager: React.FC = () => {
     });
 
     // Verify MFA setup
-    const { mutate: verifyMFA, isLoading: isVerifying, error: verifyError } = useMutation(() => axios.post('/api/otp/enable/', { token }), {
+    const { mutate: verifyMFA, isLoading: isVerifying, error: verifyError } = useMutation(() => axios.post('/api/otp/enable/', { token }).catch(rejectWithAnswer), {
         onSuccess: (response) => {
             setOpen(false);
             setToken('');
@@ -81,7 +82,7 @@ const MFAManager: React.FC = () => {
     };
 
     const errorMessage = (error: unknown) => {
-        // CreatorLoginModal's interceptor rejects with the response itself.
+        // A failed request rejects with the server's answer.
         const refused = error as { data?: { detail?: string, message?: string }, message?: string } | undefined;
         return refused?.data?.detail || refused?.data?.message || refused?.message || 'An unknown error occurred';
     };

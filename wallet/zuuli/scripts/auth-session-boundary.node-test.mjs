@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 
@@ -184,4 +184,42 @@ test("token publication and missing OAuth session binding still fail inside disc
   const changed = api.replace("return withOAuthSession<SocialAuthResult>(capture", "return anotherSession<SocialAuthResult>(capture");
   assert.notEqual(changed, api);
   assert.throws(() => assertOAuthCompletion(declarationSource(changed, "completeSocialOAuth", "auth")));
+});
+
+// What a source writes to the console besides fixed text. The name of a flow's
+// stage is the one value that may appear in it.
+function consoleValues(source) {
+  const file = ts.createSourceFile("console.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const isConsoleMethod = (node) => ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) && node.expression.text === "console";
+  const isFixedText = (node) => ts.isStringLiteralLike(node) || (ts.isTemplateExpression(node) &&
+    node.templateSpans.every(({ expression }) => ts.isIdentifier(expression) && expression.text === "stage"));
+  const found = [];
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && isConsoleMethod(node.expression)) {
+      found.push(...node.arguments.filter((argument) => !isFixedText(argument)).map((argument) => argument.getText(file)));
+      node.arguments.forEach(visit);
+      return;
+    }
+    if (isConsoleMethod(node)) found.push(node.getText(file));
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+test("the wallet writes only fixed text to the console", () => {
+  const source = new URL("../src/", import.meta.url);
+  // Start-up and rendering failures, reported before or outside any screen.
+  const reporters = new Set(["app-bootstrap.tsx", "main.tsx", "components/common/ErrorBoundary.tsx"]);
+  const files = readdirSync(source, { recursive: true })
+    .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !reporters.has(name));
+  assert.ok(files.includes("features/auth/useZcashChallengeFlow.ts"));
+  for (const name of files) {
+    assert.deepEqual(consoleValues(readFileSync(new URL(name, source), "utf8")), [], name);
+  }
+  assert.deepEqual(
+    consoleValues('console.error("a", e); console.warn(`b ${phrase}`); p.catch(console.log); console.info(`c ${stage}`, "d");'),
+    ["e", "`b ${phrase}`", "console.log"],
+  );
 });

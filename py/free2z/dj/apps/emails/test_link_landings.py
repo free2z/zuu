@@ -177,6 +177,30 @@ def test_confirm_with_an_unknown_token_is_404(api_client, pending_email, method)
     assert pending_email.confirmed_at is None
 
 
+_NOT_OBJECTS = [[], ["token"], "token", 1, True, None]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("body", _NOT_OBJECTS)
+def test_the_link_posts_need_an_object_body(
+    api_client, pending_email, confirmed_email, body,
+):
+    """A valid link does not make up for it, and nothing is written."""
+    for url in (
+        f"{CONFIRM_URL}?token={pending_email.token}",
+        _token_only_path(confirmed_email),
+    ):
+        response = api_client.post(
+            url, json.dumps(body), content_type="application/json",
+        )
+        assert response.status_code == 400, (url, response.content)
+
+    pending_email.refresh_from_db()
+    assert pending_email.confirmed_at is None
+    assert Email.objects.filter(pk=confirmed_email.pk).exists()
+    assert not OptOutEmail.objects.exists()
+
+
 # Query strings: a NUL, and a byte sequence that is not UTF-8.
 _MALFORMED_QUERY_TOKENS = ["a%00b", "%ed%a0%80"]
 

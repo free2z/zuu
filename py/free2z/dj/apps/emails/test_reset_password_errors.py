@@ -61,6 +61,13 @@ def _post(body):
     return APIClient().post(DO_RESET_URL, body, format="json")
 
 
+def _post_json(url, body):
+    """Any JSON value as the body, not only an object."""
+    return APIClient().post(
+        url, json.dumps(body), content_type="application/json",
+    )
+
+
 @pytest.mark.parametrize(
     ("password", "expected_code"),
     [
@@ -192,6 +199,21 @@ def test_a_malformed_token_is_answered_like_an_unknown_one(
     assert malformed_lookups == unknown_lookups == 1
     link.refresh_from_db()
     assert link.used is False
+
+
+@pytest.mark.parametrize("body", [[], ["token"], "token", 1, True, None])
+def test_a_body_that_is_not_an_object_is_missing_its_fields(body):
+    response = _post_json(DO_RESET_URL, body)
+
+    assert response.status_code == 400, response.content
+    assert response.json()["code"] == "missing_fields"
+
+
+@pytest.mark.parametrize("body", [[], ["email"], "email", 1, True, None])
+def test_asking_for_a_link_needs_an_object_body(body):
+    response = _post_json("/api/emails/reset-password", body)
+
+    assert response.status_code == 400, response.content
 
 
 def test_every_spelling_of_a_live_token_still_works(creator_factory):

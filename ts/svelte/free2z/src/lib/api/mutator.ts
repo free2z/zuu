@@ -342,7 +342,7 @@ export const customInstance = async <T>(
         /^(text\/|application\/(?:json|problem\+json))/i.test(contentType)
       ) {
         throw new ApiError(
-          `Unexpected content type for ZIP operation: ${url}`,
+          "Unexpected content type for ZIP operation",
           response.status,
           contentType,
         );
@@ -353,7 +353,7 @@ export const customInstance = async <T>(
       const text = await response.text();
       if (!expectsTextResponse(url)) {
         throw new ApiError(
-          `Unexpected text response for JSON operation: ${url}`,
+          "Unexpected text response for JSON operation",
           response.status,
           text,
         );
@@ -382,7 +382,18 @@ export const customInstance = async <T>(
       !(error instanceof Error && error.name === "AbortError") &&
       !clientError
     ) {
-      console.error("API request failed:", error);
+      // The kind of failure, not its URL or body: a private link's address is
+      // part of the first.
+      const { name, status, message, cause } = (error ?? {}) as Error & {
+        status?: number;
+        cause?: { code?: string };
+      };
+      console.error("API request failed:", {
+        name,
+        status,
+        message,
+        code: cause?.code,
+      });
     }
     throw error;
   } finally {

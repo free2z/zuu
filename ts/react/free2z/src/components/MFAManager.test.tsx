@@ -105,7 +105,7 @@ test("the password works in place of a code, sent as typed", async () => {
 });
 
 test("a refusal shows the server's reason, asks again and logs no proof", async () => {
-  // The app's response interceptor rejects with the response itself.
+  // A response as axios builds it, with the request it answers.
   del.mockRejectedValue({
     status: 403,
     data: { message: REFUSED },

@@ -681,8 +681,8 @@
         deletion_cancelled_at?: string | null;
       };
       deletionCancelledAt = body.deletion_cancelled_at ?? null;
-    } catch (error) {
-      console.error("settings: could not read deletion state", error);
+    } catch {
+      console.error("settings: could not read deletion state");
     }
   }
 

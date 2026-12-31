@@ -4261,7 +4261,7 @@ paths:
         '303':
           description: Confirmed; redirect to /profile.
         '400':
-          description: No token supplied.
+          description: No token supplied, or the body is not an object.
         '404':
           description: 'HTML page: the token is unknown or expired.'
   /api/emails/delete:
@@ -4399,6 +4399,8 @@ paths:
         '303':
           description: 'Browser flow: unsubscribed, redirect back to the landing page
             so a reload does not re-submit.'
+        '400':
+          description: The body is not an object.
         '404':
           description: 'HTML page: no address matches this token.'
   /api/emails/password-is-set:
@@ -6967,7 +6969,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OTPError'
-          description: Two-factor authentication is not on.
+          description: Two-factor authentication is not on, or the body is not an
+            object.
         '403':
           content:
             application/json:

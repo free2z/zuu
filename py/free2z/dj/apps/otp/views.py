@@ -11,6 +11,7 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import UserRateThrottle
 
+from dj.free2z.request_body import body_fields
 from dj.free2z.throttling import (
     PASSWORD_LOGIN_THROTTLES,
     FailClosedAuthThrottleMixin,
@@ -290,7 +291,9 @@ class DisableOTPView(APIView):
         responses={
             200: OTPChangedSerializer,
             400: OpenApiResponse(
-                OTPErrorSerializer, "Two-factor authentication is not on.",
+                OTPErrorSerializer,
+                "Two-factor authentication is not on, or the body is not an "
+                "object.",
             ),
             403: OpenApiResponse(
                 OTPErrorSerializer,
@@ -307,6 +310,7 @@ class DisableOTPView(APIView):
     )
     def delete(self, request):
         user = request.user
+        proof = body_fields(request)
 
         #  audit: the whole proof-then-delete runs under the row lock so
         # two concurrent disables serialize -- the loser sees the row already
@@ -366,8 +370,8 @@ class DisableOTPView(APIView):
             #
             # Each proof spends its own per-account budget before it is
             # compared, and a spent one is refused even when it is right.
-            token = request.data.get('token')
-            password = request.data.get('password')
+            token = proof.get('token')
+            password = proof.get('password')
 
             authorized = False
             refusal = Response(

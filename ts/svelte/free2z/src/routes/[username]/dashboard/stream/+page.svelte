@@ -967,7 +967,7 @@
     } catch (err: any) {
       if (!isCurrentStart() || controller.signal.aborted) return;
       if (startType === "private") {
-        console.error("Failed to start private stream:", err);
+        console.error("Failed to start private stream");
       } else {
         logHostStartFailure(err, hostStartStage);
       }
