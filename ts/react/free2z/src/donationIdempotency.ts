@@ -56,12 +56,15 @@ export function donationKey(donation: Donation): string {
   return key;
 }
 
-/** The server answered for this donation, so the next one is a new one. */
-export function resolveDonation(donation: Donation): void {
+/**
+ * The server answered for `key`, so the next equal donation is a new one. A
+ * newer key in the same slot belongs to a donation still unanswered and stays.
+ */
+export function resolveDonation(donation: Donation, key: string): void {
   const name = slot(donation);
-  memory.delete(name);
+  if (memory.get(name) === key) memory.delete(name);
   try {
-    localStorage.removeItem(name);
+    if (localStorage.getItem(name) === key) localStorage.removeItem(name);
   } catch {
     // Storage is blocked.
   }

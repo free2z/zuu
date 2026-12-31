@@ -44,12 +44,15 @@ export function tuziTipKey(tip: TuziTip): string {
   return key;
 }
 
-/** The server answered for this tip, so the next one is a new one. */
-export function resolveTuziTip(tip: TuziTip): void {
+/**
+ * The server answered for `key`, so the next equal tip is a new one. A newer
+ * key in the same slot belongs to a tip still unanswered and stays.
+ */
+export function resolveTuziTip(tip: TuziTip, key: string): void {
   const name = slot(tip);
-  memory.delete(name);
+  if (memory.get(name) === key) memory.delete(name);
   try {
-    localStorage.removeItem(name);
+    if (localStorage.getItem(name) === key) localStorage.removeItem(name);
   } catch {
     // Storage is unavailable.
   }

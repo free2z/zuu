@@ -178,14 +178,15 @@ export function TipButton({
     }
     if (!canSend || parsedAmount === null) return;
     const tip = { payer, recipient: creator.username, amount: parsedAmount };
+    const key = tuziTipKey(tip);
     setBusy(true);
     try {
       const result = await tuzi.donateIdempotent(
         tip.recipient,
         tip.amount,
-        tuziTipKey(tip),
+        key,
       );
-      resolveTuziTip(tip);
+      resolveTuziTip(tip, key);
       if (result.replayed) {
         // The receipt holds the balance of the original tip, not today's.
         void refreshSession();
@@ -208,7 +209,7 @@ export function TipButton({
         (error.body as { code?: unknown } | null)?.code ===
           "idempotency_mismatch"
       ) {
-        resolveTuziTip(tip);
+        resolveTuziTip(tip, key);
       }
       toast.error("Could not send your tip. Please try again.");
     } finally {

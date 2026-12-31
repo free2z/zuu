@@ -47,8 +47,11 @@ def named_in(memo_plain):
         payload = json.loads(memo_plain)
     except (ValueError, RecursionError):
         # The wallet reader also accepts an instruction with text around it.
-        found = re.search(r'"ref"\s*:\s*"(' + PATTERN.pattern + ')"', memo_plain)
-        return found.group(1) if found else None
+        from dj.apps.g12f.management.commands.credit_creators import extract_json
+        try:
+            payload = json.loads(extract_json(memo_plain))
+        except (ValueError, RecursionError):
+            return None
     value = payload.get('ref') if isinstance(payload, dict) else None
     return value if isinstance(value, str) and PATTERN.fullmatch(value) else None
 

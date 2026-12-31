@@ -55,16 +55,17 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
             amount: num2z,
             anon,
         }
+        const key = donationKey(donation)
         setSending(true)
         axios.post(
             `/api/tuzis/donate-idempotent/${creator.username}`, {
             amount: num2z,
             anon: anon,
         }, {
-            headers: { "Idempotency-Key": donationKey(donation) },
+            headers: { "Idempotency-Key": key },
         }).then((res) => {
             // console.log("DONATE SUCCESS", res)
-            resolveDonation(donation)
+            resolveDonation(donation, key)
             const replayed = res.data.replayed === true
             setSnackbar({
                 ...snackbar,
@@ -94,7 +95,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
             // happened, and a refusal leaves the key free to use again. Only
             // a key the server ties to another donation is of no more use.
             if (res?.response?.data?.code === "idempotency_mismatch") {
-                resolveDonation(donation)
+                resolveDonation(donation, key)
             }
             setSnackbar({
                 ...snackbar,

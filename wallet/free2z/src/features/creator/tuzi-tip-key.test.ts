@@ -17,8 +17,12 @@ it("keeps an unanswered tip's key across a restart of the app", async () => {
   expect(later.tuziTipKey(tip)).toBe(key);
   expect(later.tuziTipKey({ ...tip, amount: 101 })).not.toBe(key);
   expect(later.tuziTipKey({ ...tip, payer: "other" })).not.toBe(key);
-  later.resolveTuziTip(tip);
-  expect((await restart()).tuziTipKey(tip)).not.toBe(key);
+  later.resolveTuziTip(tip, key);
+  const next = (await restart()).tuziTipKey(tip);
+  expect(next).not.toBe(key);
+  // A late answer for the first tip leaves the next one's key alone.
+  later.resolveTuziTip(tip, key);
+  expect((await restart()).tuziTipKey(tip)).toBe(next);
 });
 
 it("still keeps the key while the page lives when storage is unavailable", async () => {
@@ -30,6 +34,6 @@ it("still keeps the key while the page lives when storage is unavailable", async
   const { resolveTuziTip, tuziTipKey } = await restart();
   const key = tuziTipKey(tip);
   expect(tuziTipKey(tip)).toBe(key);
-  resolveTuziTip(tip);
+  resolveTuziTip(tip, key);
   expect(tuziTipKey(tip)).not.toBe(key);
 });

@@ -124,8 +124,12 @@ it("keeps an unanswered donation's key across a reload", async () => {
       )}`
     )
   ).toBe(key);
-  reloaded.resolveDonation(donation);
-  expect(load().donationKey(donation)).not.toBe(key);
+  reloaded.resolveDonation(donation, key);
+  const next = load().donationKey(donation);
+  expect(next).not.toBe(key);
+  // A late answer for the first donation leaves the next one's key alone.
+  reloaded.resolveDonation(donation, key);
+  expect(load().donationKey(donation)).toBe(next);
 });
 
 it("gives a different donation its own key", async () => {
