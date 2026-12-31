@@ -15,6 +15,7 @@ from f2z import languages
 
 from dj.apps.g12f.serializers.translate import (
     QUOTED_SETTLEMENT_POLICY_HELP,
+    REFUND_TERMS_HELP,
     ExistingVariantSerializer,
     TranslationJobSerializer,
     TranslationWarningSerializer,
@@ -72,7 +73,8 @@ class TranslationBatchPurchaseSerializer(serializers.Serializer):
             "The refund terms the buyer was shown, for every job in the "
             "batch. Same meaning as on the single-language purchase: a "
             "version other than the quote's is refused with 409 "
-            "`settlement_policy_changed` and nothing is charged."
+            "`settlement_policy_changed` and nothing is charged, and leaving "
+            "it out does not change the terms."
         ),
     )
 
@@ -201,6 +203,7 @@ class TranslationBatchQuoteSerializer(serializers.Serializer):
     settlement_policy = serializers.IntegerField(
         help_text=QUOTED_SETTLEMENT_POLICY_HELP,
     )
+    refund_terms = serializers.CharField(help_text=REFUND_TERMS_HELP)
 
 
 class TranslationDraftReviewSerializer(serializers.Serializer):

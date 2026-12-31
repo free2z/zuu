@@ -93,6 +93,73 @@ def test_one_key_is_one_donation_across_both_donation_routes(pair, routes):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("routes", [
+    ("donate", "donate-idempotent"),
+    ("donate-idempotent", "donate"),
+])
+@pytest.mark.parametrize("spellings, hidden", [
+    ((False, "false"), False),
+    (("False", False), False),
+    ((None, "FALSE"), False),
+    ((True, "true"), True),
+    (("TRUE", True), True),
+])
+def test_a_retry_replays_on_the_other_route_however_anon_is_spelled(
+    pair, routes, spellings, hidden,
+):
+    """``None`` stands for a request that leaves the field out."""
+    fan, star = pair
+    key = new_key()
+
+    answers = [
+        donate(fan, star.username, key, route=route,
+               **({} if anon is None else {"anon": anon}))
+        for route, anon in zip(routes, spellings, strict=True)
+    ]
+
+    assert [answer.status_code for answer in answers] == [200, 200]
+    assert (balance(fan), balance(star)) == (Decimal("90"), Decimal("10"))
+    received = Event.objects.get(payee=star, type="DONATION_RECEIVED")
+    assert (received.contributor is None) is hidden
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("route", ["donate", "donate-idempotent"])
+@pytest.mark.parametrize("anon", ["yes", "", "1", 1, 0, None, [], {"a": 1}])
+def test_any_other_anon_is_refused_alike_on_both_routes(pair, route, anon):
+    fan, star = pair
+    key = new_key()
+
+    refused = donate(fan, star.username, key, route=route, anon=anon)
+
+    assert refused.status_code == 400
+    assert refused.data == {
+        "code": "invalid_request", "error": "anon must be true or false."}
+    assert balance(fan) == Decimal("100")
+    assert not IdempotencyKey.objects.filter(key=key).exists()
+
+
+@pytest.mark.django_db
+def test_a_form_post_spells_anon_as_text(pair):
+    fan, star = pair
+    client = APIClient()
+    client.force_authenticate(user=fan)
+    for anon, hidden in (("true", True), ("False", False), ("", False)):
+        key = new_key()
+        for route in ("donate", "donate-idempotent"):
+            response = client.post(
+                f"/api/tuzis/{route}/{star.username}",
+                {"amount": "10", "anon": anon}, format="multipart",
+                HTTP_IDEMPOTENCY_KEY=key,
+            )
+            assert response.status_code == 200, response.content
+        received = Event.objects.filter(
+            payee=star, type="DONATION_RECEIVED").latest("pk")
+        assert (received.contributor is None) is hidden
+    assert balance(star) == Decimal("30")
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("change", [{"amount": 11}, {"anon": True}])
 def test_a_key_is_bound_to_the_donation_it_was_first_sent_with(pair, change):
     fan, star = pair

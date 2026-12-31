@@ -58,6 +58,10 @@ class ExistingVariantSerializer(serializers.Serializer):
     origin = serializers.CharField(allow_null=True)
 
 
+REFUND_TERMS_HELP = (
+    "The same terms in one English sentence. Show it before confirming a "
+    "purchase."
+)
 QUOTED_SETTLEMENT_POLICY_HELP = (
     "Version of the refund terms a purchase made now is recorded under. "
     "Version 1: a failed translation is refunded in full, with one exception "
@@ -118,6 +122,7 @@ class TranslationQuoteSerializer(serializers.Serializer):
     settlement_policy = serializers.IntegerField(
         help_text=QUOTED_SETTLEMENT_POLICY_HELP,
     )
+    refund_terms = serializers.CharField(help_text=REFUND_TERMS_HELP)
     existing_variant = ExistingVariantSerializer(
         allow_null=True,
         help_text="The variant already in this language, or null. A PUBLISHED "
@@ -161,7 +166,10 @@ class TranslationPurchaseSerializer(serializers.Serializer):
             "`settlement_policy`. Optional, and a check rather than a choice: "
             "every purchase is recorded under the server's current version, "
             "and one that names a different version is refused with 409 "
-            "`settlement_policy_changed` before anything is charged. It never "
+            "`settlement_policy_changed` before anything is charged. Leaving "
+            "it out does not change the terms: under version 1 a failure is "
+            "refunded in full except when the article or its translation is "
+            "repeatedly changed or published while the job runs. It never "
             "changes the price."
         ),
     )
@@ -262,6 +270,10 @@ class TranslationJobSerializer(serializers.Serializer):
             "purchase made before the server recorded them: every failure is "
             "refunded in full."
         ),
+    )
+    refund_terms = serializers.CharField(
+        required=False,
+        help_text="The recorded terms in one English sentence.",
     )
     fault = serializers.ChoiceField(
         choices=["platform", "provider", "request"],

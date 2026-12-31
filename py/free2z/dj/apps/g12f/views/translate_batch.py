@@ -348,10 +348,13 @@ class ZPageTranslationJobsView(_TranslationRouteMixin, APIView):
             "and the balance -- 402 if the TOTAL is unaffordable, naming the "
             "total. Recent-failure cooldowns answer 429 as on the "
             "single-language purchase.\n\n"
-            "Every job settles independently afterwards, exactly as a "
-            "single-language purchase does: each lands as a DRAFT, and each "
-            "failure is refunded (or, under the accepted refund terms, settled) on its "
-            "own. One edit of the article that aborts several running jobs "
+            "Every job is recorded under the server's current refund terms, "
+            "whether or not the request sends `settlement_policy`; the quote "
+            "and each job carry them as `settlement_policy` and "
+            "`refund_terms`. Every job settles independently afterwards, "
+            "exactly as a single-language purchase does: each lands as a "
+            "DRAFT, and each failure is refunded (or, under those terms, "
+            "settled) on its own. One edit of the article that aborts several running jobs "
             "counts as ONE change toward the accepted edit allowance, not one per "
             "job.\n\n"
             "Owner only; a non-owner gets 404."
@@ -766,6 +769,8 @@ class ZPageTranslationBatchQuoteView(_TranslationRouteMixin, APIView):
             "in_flight": in_flight,
             "max_items": max_items,
             "settlement_policy": settlement.METERED_POLICY_VERSION,
+            "refund_terms": settlement.refund_terms(
+                settlement.METERED_POLICY_VERSION),
         })
 
 

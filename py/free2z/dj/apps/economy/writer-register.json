@@ -1386,31 +1386,31 @@
     },
     {
       "source": "py/free2z/dj/apps/g12f/translation/charges.py",
-      "line": 941,
+      "line": 945,
       "call": "ledger.credit",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
     {
       "source": "py/free2z/dj/apps/g12f/views/translate.py",
-      "line": 1032,
+      "line": 1037,
       "call": "ledger.lock_in_order",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
     {
       "source": "py/free2z/dj/apps/g12f/views/translate.py",
-      "line": 1073,
+      "line": 1078,
       "call": "ledger.debit",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
     {
       "source": "py/free2z/dj/apps/g12f/views/translate_batch.py",
-      "line": 520,
+      "line": 523,
       "call": "ledger.lock_in_order",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
     {
       "source": "py/free2z/dj/apps/g12f/views/translate_batch.py",
-      "line": 574,
+      "line": 577,
       "call": "ledger.debit",
       "disposition": "source writer identified; outer transaction order requires per-path review"
     },
@@ -1858,9 +1858,9 @@
     "py/free2z/dj/apps/g12f/models/viewed.py": "be1895e41d832bf45fbe2daac8a27c678038aa7a6ee7d486393bf97203d4574d",
     "py/free2z/dj/apps/g12f/models/zpage.py": "1c7791b4052e28421bd452478b44cf76a229b1358b4ee075b9831c4c529ff91c",
     "py/free2z/dj/apps/g12f/tasks.py": "ae67777a85346c2488e1a176a6adaeda95af552bdb9ae2d4b7a50821df147706",
-    "py/free2z/dj/apps/g12f/translation/charges.py": "5884152d8af154b7236273a5dc4dfed7358c96e113834b2cf0638f7813eeecd8",
-    "py/free2z/dj/apps/g12f/views/translate.py": "675b234455cbf017951e26f35e4578b39be142ff4a667426ca3af90164cf3cbc",
-    "py/free2z/dj/apps/g12f/views/translate_batch.py": "e1dfe986bbed74f7e615b786ff723364f0bb40ce29b664ee4709dc5845ff9da6",
+    "py/free2z/dj/apps/g12f/translation/charges.py": "d090b722bb1809816f789f2b26c2194878332ac92cbc68ec14871a3771240369",
+    "py/free2z/dj/apps/g12f/views/translate.py": "a86055d4730e349bfe1bf40107a6722716f617d0d8e556bbf63149373b6c0e23",
+    "py/free2z/dj/apps/g12f/views/translate_batch.py": "7f708262715fc70f35f30622e9d87af8b3bc93ea2468cb13280e60a46e1db56f",
     "py/free2z/dj/apps/g12f/views/zpage.py": "2d94a535dda3df39f8be688dfc704827cda4808545a7ece9a6038df59b7bd648",
     "py/free2z/dj/apps/handles/models.py": "4787949bbab9b905ca99b59918c492bcc1087e315605eea968526b9d45fdf808",
     "py/free2z/dj/apps/identity/models.py": "48c456c5e67fb01eaffa72f6584e5c2f679a47ef761dc1479a00ea5d2de0188d",

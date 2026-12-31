@@ -25,6 +25,16 @@ it("keeps an unanswered tip's key across a restart of the app", async () => {
   expect((await restart()).tuziTipKey(tip)).toBe(next);
 });
 
+it("lets a key stand for its tip for one day", async () => {
+  const start = 1_800_000_000_000;
+  const { TUZI_TIP_KEY_LIFE_MS, tuziTipKey } = await restart();
+  const key = tuziTipKey(tip, start);
+  expect(tuziTipKey(tip, start + TUZI_TIP_KEY_LIFE_MS)).toBe(key);
+  const later = await restart();
+  expect(later.tuziTipKey(tip, start + TUZI_TIP_KEY_LIFE_MS)).toBe(key);
+  expect(later.tuziTipKey(tip, start + TUZI_TIP_KEY_LIFE_MS + 1)).not.toBe(key);
+});
+
 it("still keeps the key while the page lives when storage is unavailable", async () => {
   for (const method of ["getItem", "setItem", "removeItem"] as const) {
     vi.spyOn(Storage.prototype, method).mockImplementation(() => {

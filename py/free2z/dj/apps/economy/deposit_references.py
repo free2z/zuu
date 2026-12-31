@@ -4,23 +4,27 @@ The purchase memo names its account by username: ``{"act":"buy_2z","id":"alice"}
 It may also carry ``"ref"``, the account's own deposit reference. A reference is
 random, belongs to one account for good and does not change when the username
 does. A memo that carries one buys 2Z only for the account both fields name;
-any other combination is kept for manual resolution, never credited elsewhere.
+any other combination is kept for manual resolution.
 
-References are handed out only while ``ZEC_DEPOSIT_REFERENCE_ENABLED`` is on.
-Enable it once every reader of purchase memos supports them. Reading one from a
-memo does not depend on that setting.
+``ZEC_DEPOSIT_REFERENCE_ENABLED`` governs all of it. While it is off no
+reference is handed out and none is looked up: ``ref`` is ordinary memo data and
+the username alone names the account. Set it on every process that reads
+purchase memos before setting it on the web API.
 """
 import base64
 import json
+import logging
 import re
 import secrets
 
 from django.conf import settings
+from django.db import DatabaseError, transaction
 
+logger = logging.getLogger(__name__)
 PATTERN = re.compile(r'dep_[a-z2-7]{32}')
 
 
-def issuing_enabled():
+def enabled():
     return settings.ZEC_DEPOSIT_REFERENCE_ENABLED
 
 
@@ -56,16 +60,39 @@ def named_in(memo_plain):
     return value if isinstance(value, str) and PATTERN.fullmatch(value) else None
 
 
-def recipients(*, memo_plain, username):
-    """The account a purchase memo names, as a queryset of one or none.
+def _account_id(reference):
+    """The account ``reference`` belongs to, or ``None``.
+
+    A database error is also ``None``. Notes are read in one loop, so an error
+    while resolving one of them holds that note and leaves the rest alone. The
+    lookup has its own savepoint for the same reason.
+    """
+    from .models import ZecDepositReference
+    try:
+        with transaction.atomic():
+            return ZecDepositReference.objects.filter(
+                reference=reference).values_list('account_id', flat=True).first()
+    except DatabaseError as exc:
+        # The error's text can quote the statement, so only its type is logged.
+        logger.error('zec_deposit_reference_lookup_failed error=%s',
+            type(exc.__cause__ or exc).__name__)
+        return None
+
+
+def recipient(*, memo_plain, username, bound_to=None):
+    """The account a purchase memo names, or ``None``.
 
     That is the username's account, if a reference in the memo agrees.
+    ``bound_to`` is the account an earlier observation bound the note to.
     """
     from dj.apps.g12f.models import Creator
-    from .models import ZecDepositReference
     named = Creator.objects.filter(username=username)
-    reference = named_in(memo_plain)
-    if reference is None:
-        return named
-    return named.filter(pk__in=ZecDepositReference.objects.filter(
-        reference=reference).values('account_id'))
+    if bound_to is not None:
+        named = named.filter(pk=bound_to)
+    reference = named_in(memo_plain) if enabled() else None
+    if reference is not None:
+        account_id = _account_id(reference)
+        if account_id is None:
+            return None
+        named = named.filter(pk=account_id)
+    return named.first()

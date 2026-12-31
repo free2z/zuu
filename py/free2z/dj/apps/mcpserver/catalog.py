@@ -364,4 +364,12 @@ def describe(raw, operation):
             result["instructions"] += (
                 " Supply a UUIDv4 idempotency_key and max_charge_tuzis; retain identical arguments after a lost response. Translation purchases require the quote's source_digest and expected_price."
             )
+        if result["paid"] in {"translation", "batch_translation"}:
+            from dj.apps.g12f.translation import settlement
+
+            result["instructions"] += (
+                " Show the user the quote's refund_terms before buying and send its settlement_policy. Current terms: "
+                + settlement.refund_terms(settlement.METERED_POLICY_VERSION)
+                + " They apply whether or not settlement_policy is sent; a different version is refused with 409 settlement_policy_changed and no charge. The response carries the settlement_policy and refund_terms recorded for each job."
+            )
     return result

@@ -64,8 +64,20 @@ def set_recorded_terms(response, value):
 @pytest.mark.django_db
 def test_the_quotes_publish_the_terms_a_purchase_is_recorded_under(owner, page):
     client = client_for(owner)
-    assert client.get(quote_url(page)).data["settlement_policy"] == CURRENT
-    assert bulk_quote(client, page, ["es", "fr"])["settlement_policy"] == CURRENT
+    for quoted in (
+        client.get(quote_url(page)).data,
+        bulk_quote(client, page, ["es", "fr"]),
+    ):
+        assert quoted["settlement_policy"] == CURRENT
+        assert quoted["refund_terms"] == settlement.refund_terms(CURRENT)
+
+
+def test_the_summary_states_the_one_exception_only_where_it_applies():
+    assert "exception" in settlement.refund_terms(CURRENT)
+    assert "never more than the price" in settlement.refund_terms(CURRENT)
+    for earlier in (None, 0):
+        assert settlement.refund_terms(earlier) == (
+            "Refunded in full if the translation fails.")
 
 
 @pytest.mark.django_db
@@ -77,6 +89,7 @@ def test_the_server_records_its_terms_and_settles_under_them(
     response = buy(client_for(owner), page, settlement_policy=sent)
     assert response.status_code == 202, response.data
     assert response.data["settlement_policy"] == CURRENT
+    assert response.data["refund_terms"] == settlement.refund_terms(CURRENT)
 
     owner_edits_while_it_runs(monkeypatch, owner, page)
     run_job(response)
@@ -130,8 +143,10 @@ def test_a_batch_records_the_servers_terms_on_every_job(
 ):
     response = bulk_buy(client_for(owner), page, ["es", "fr"])
     assert response.status_code == 202, response.data
-    assert [job["settlement_policy"] for job in response.data["jobs"]] == [
-        CURRENT, CURRENT]
+    assert [
+        (job["settlement_policy"], job["refund_terms"])
+        for job in response.data["jobs"]
+    ] == [(CURRENT, settlement.refund_terms(CURRENT))] * 2
 
 
 @pytest.mark.django_db
@@ -181,6 +196,8 @@ def test_a_charge_from_before_the_server_recorded_terms_keeps_its_full_refund(
     before = balance(owner)
     response = buy(client_for(owner), page)
     set_recorded_terms(response, recorded)
+    status = client_for(owner).get(translate_url(page))
+    assert status.data["refund_terms"] == settlement.refund_terms(None)
 
     owner_edits_while_it_runs(monkeypatch, owner, page)
     run_job(response)

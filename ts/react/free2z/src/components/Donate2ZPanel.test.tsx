@@ -132,6 +132,45 @@ it("keeps an unanswered donation's key across a reload", async () => {
   expect(load().donationKey(donation)).toBe(next);
 });
 
+it("lets a key stand for its donation for one day", () => {
+  const { donationKey, DONATION_KEY_LIFE_MS, resolveDonation } =
+    require("../donationIdempotency") as typeof import("../donationIdempotency");
+  const donation = { payer: "fan", recipient: "star", amount: 10, anon: false };
+  const start = 1_800_000_000_000;
+  for (const blocked of [false, true]) {
+    const spies = blocked
+      ? (["getItem", "setItem", "removeItem"] as const).map((method) =>
+          jest.spyOn(Storage.prototype, method).mockImplementation(() => {
+            throw new Error("blocked");
+          })
+        )
+      : [];
+    const key = donationKey(donation, start);
+    expect(donationKey(donation, start + DONATION_KEY_LIFE_MS)).toBe(key);
+    const later = donationKey(donation, start + DONATION_KEY_LIFE_MS + 1);
+    expect(later).not.toBe(key);
+    resolveDonation(donation, later);
+    spies.forEach((spy) => spy.mockRestore());
+  }
+});
+
+it("starts the day of a key stored without a date when it is next read", () => {
+  const { donationKey, DONATION_KEY_LIFE_MS } =
+    require("../donationIdempotency") as typeof import("../donationIdempotency");
+  const donation = { payer: "fan", recipient: "star", amount: 10, anon: false };
+  const start = 1_800_000_000_000;
+  const first = donationKey(donation, start);
+  const name = Object.keys(localStorage).find(
+    (entry) => localStorage.getItem(entry) === first
+  ) as string;
+  localStorage.removeItem(`${name}:since`);
+  expect(donationKey(donation, start + 2 * DONATION_KEY_LIFE_MS)).toBe(first);
+  expect(donationKey(donation, start + 3 * DONATION_KEY_LIFE_MS)).toBe(first);
+  expect(donationKey(donation, start + 3 * DONATION_KEY_LIFE_MS + 1)).not.toBe(
+    first
+  );
+});
+
 it("gives a different donation its own key", async () => {
   post.mockRejectedValue(new Error("Network Error"));
   panel();

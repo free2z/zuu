@@ -284,9 +284,13 @@ def public_body(body):
     if not isinstance(body, dict):
         return {}
     return {
-        key: value
-        for key, value in body.items()
-        if not key.startswith("_")
+        **{
+            key: value
+            for key, value in body.items()
+            if not key.startswith("_")
+        },
+        # Derived, never stored: the words for the recorded version.
+        "refund_terms": settlement.refund_terms(body.get("settlement_policy")),
     }
 
 

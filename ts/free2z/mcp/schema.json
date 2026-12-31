@@ -14662,7 +14662,7 @@
       },
       "post": {
         "operationId": "zpage_translation_batch_purchase",
-        "description": "Buy AI translations of this zPage into several languages at once. **All or nothing**: either every item is bought and enqueued (202, one job per language) or nothing is charged.\n\nEach item is checked exactly as `POST .../variants/{language}/translate/` checks one: `expected_price` must equal the server's price, nothing published is overwritten, no job for that exact language may already be running, and the result must fit the published- and draft-translation ceilings -- counting the drafts that already-running jobs will create -- and the translation must be able to finish inside the time limit (`translation_too_long`). Any failure answers 409 `items_refused` listing EVERY failing language with its own `code`. A changed article answers 409 `source_changed`, and a `settlement_policy` other than the quote's answers 409 `settlement_policy_changed`.\n\nThen the batch as a whole: the account's concurrent-translation cap (409 `translation_in_progress`, with `in_flight` and `max_in_flight`), the platform queue (503 `translation_backlog`) and the balance -- 402 if the TOTAL is unaffordable, naming the total. Recent-failure cooldowns answer 429 as on the single-language purchase.\n\nEvery job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under the accepted refund terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.\n\nOwner only; a non-owner gets 404.",
+        "description": "Buy AI translations of this zPage into several languages at once. **All or nothing**: either every item is bought and enqueued (202, one job per language) or nothing is charged.\n\nEach item is checked exactly as `POST .../variants/{language}/translate/` checks one: `expected_price` must equal the server's price, nothing published is overwritten, no job for that exact language may already be running, and the result must fit the published- and draft-translation ceilings -- counting the drafts that already-running jobs will create -- and the translation must be able to finish inside the time limit (`translation_too_long`). Any failure answers 409 `items_refused` listing EVERY failing language with its own `code`. A changed article answers 409 `source_changed`, and a `settlement_policy` other than the quote's answers 409 `settlement_policy_changed`.\n\nThen the batch as a whole: the account's concurrent-translation cap (409 `translation_in_progress`, with `in_flight` and `max_in_flight`), the platform queue (503 `translation_backlog`) and the balance -- 402 if the TOTAL is unaffordable, naming the total. Recent-failure cooldowns answer 429 as on the single-language purchase.\n\nEvery job is recorded under the server's current refund terms, whether or not the request sends `settlement_policy`; the quote and each job carry them as `settlement_policy` and `refund_terms`. Every job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under those terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.\n\nOwner only; a non-owner gets 404.",
         "parameters": [
           {
             "in": "header",
@@ -14940,7 +14940,7 @@
       },
       "post": {
         "operationId": "zpage_translation_purchase",
-        "description": "Buy an AI translation of this zPage into `language`. Debits `expected_price` 2Z, enqueues the work and answers **202** with a job id -- a long article takes minutes, so this is never synchronous. Poll `GET .../translate/`.\n\n`expected_price` must equal the server's own recomputed price or the purchase is refused with 409 `price_changed` and nothing is charged. New clients must also send the quote's `source_digest`; if the article body changed, the purchase is refused with 409 `source_changed` and nothing is charged. Legacy callers that omit the digest are checked against the body read at request start. `Idempotency-Key` is required: a double-click charges once.\n\nThe purchase is recorded under the server's current refund terms, the quote's `settlement_policy`, and a failure is settled under that record. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.\n\nThe result is always a **DRAFT** variant with `origin: \"ai\"` -- machine translations are never auto-published, and editing one flips it to `human`. If the translation fails for any reason -- the provider, unusable output, a safety check, a job that never runs, our own output cap -- the full amount is credited back and nothing is written. The ONE exception: if the article is edited or re-labelled, or its translation is edited or published, from under a job that has already been paid for, repeatedly inside one window, the provider work that was already done and billed to us is settled at metered cost (`status: \"settled\"`) instead of refunded. Never more than the quoted price, and never more than the provider actually did.\n\nDeleting the article, an ownership change, and a re-label our own language detector made are deliberately NOT in that set: we cannot tell them from an action of ours, so they refund in full.\n\nRecent FAILURES are rate-limited (429 `translation_failure_cooldown`, or `translation_failing` when the whole feature is failing), with `retry_after` in seconds. The refused attempt is not charged, and successful purchases are not rate-limited at all.\n\nA **published** variant in the target language is refused (409 `variant_published`): unreviewed machine output never overwrites live content. Unpublish or delete it first.\n\nAn article already at its published-translation ceiling is refused (409 `published_variant_limit`) -- the draft it would buy could never be published. An article already at its draft-translation ceiling is refused too (409 `draft_variant_limit`) -- we do not charge for a translation that cannot be stored. An article too long to translate into `language` inside our time limit is refused (409 `translation_too_long`) -- we do not sell a translation that cannot finish.\n\nOwner only; a non-owner gets 404.",
+        "description": "Buy an AI translation of this zPage into `language`. Debits `expected_price` 2Z, enqueues the work and answers **202** with a job id -- a long article takes minutes, so this is never synchronous. Poll `GET .../translate/`.\n\n`expected_price` must equal the server's own recomputed price or the purchase is refused with 409 `price_changed` and nothing is charged. New clients must also send the quote's `source_digest`; if the article body changed, the purchase is refused with 409 `source_changed` and nothing is charged. Legacy callers that omit the digest are checked against the body read at request start. `Idempotency-Key` is required: a double-click charges once.\n\nThe purchase is recorded under the server's current refund terms, whether or not it sends `settlement_policy`, and a failure is settled under that record. The quote publishes the terms as `settlement_policy` and, in words, `refund_terms`; the response carries both as recorded. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.\n\nThe result is always a **DRAFT** variant with `origin: \"ai\"` -- machine translations are never auto-published, and editing one flips it to `human`. If the translation fails for any reason -- the provider, unusable output, a safety check, a job that never runs, our own output cap -- the full amount is credited back and nothing is written. The ONE exception: if the article is edited or re-labelled, or its translation is edited or published, from under a job that has already been paid for, repeatedly inside one window, the provider work that was already done and billed to us is settled at metered cost (`status: \"settled\"`) instead of refunded. Never more than the quoted price, and never more than the provider actually did.\n\nDeleting the article, an ownership change, and a re-label our own language detector made are deliberately NOT in that set: we cannot tell them from an action of ours, so they refund in full.\n\nRecent FAILURES are rate-limited (429 `translation_failure_cooldown`, or `translation_failing` when the whole feature is failing), with `retry_after` in seconds. The refused attempt is not charged, and successful purchases are not rate-limited at all.\n\nA **published** variant in the target language is refused (409 `variant_published`): unreviewed machine output never overwrites live content. Unpublish or delete it first.\n\nAn article already at its published-translation ceiling is refused (409 `published_variant_limit`) -- the draft it would buy could never be published. An article already at its draft-translation ceiling is refused too (409 `draft_variant_limit`) -- we do not charge for a translation that cannot be stored. An article too long to translate into `language` inside our time limit is refused (409 `translation_too_long`) -- we do not sell a translation that cannot finish.\n\nOwner only; a non-owner gets 404.",
         "parameters": [
           {
             "in": "header",
@@ -22098,7 +22098,13 @@
       },
       "IdempotentDonationRequest": {
         "type": "object",
+        "description": "The one field the two donation routes parse in common.",
         "properties": {
+          "anon": {
+            "type": "boolean",
+            "default": false,
+            "description": "Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; anything else is 400."
+          },
           "intent": {
             "allOf": [
               {
@@ -22113,10 +22119,6 @@
             "format": "decimal",
             "pattern": "^-?\\d{0,10}(?:\\.\\d{0,0})?$",
             "description": "Whole 2Z amount to transfer (maximum 2147483647)."
-          },
-          "anon": {
-            "type": "boolean",
-            "default": false
           }
         },
         "required": [
@@ -27838,7 +27840,7 @@
           "settlement_policy": {
             "type": "integer",
             "minimum": 0,
-            "description": "The refund terms the buyer was shown, for every job in the batch. Same meaning as on the single-language purchase: a version other than the quote's is refused with 409 `settlement_policy_changed` and nothing is charged."
+            "description": "The refund terms the buyer was shown, for every job in the batch. Same meaning as on the single-language purchase: a version other than the quote's is refused with 409 `settlement_policy_changed` and nothing is charged, and leaving it out does not change the terms."
           }
         },
         "required": [
@@ -27894,6 +27896,10 @@
           "settlement_policy": {
             "type": "integer",
             "description": "Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`."
+          },
+          "refund_terms": {
+            "type": "string",
+            "description": "The same terms in one English sentence. Show it before confirming a purchase."
           }
         },
         "required": [
@@ -27904,6 +27910,7 @@
           "in_flight",
           "items",
           "max_items",
+          "refund_terms",
           "settlement_policy",
           "source_digest",
           "source_language",
@@ -28091,6 +28098,10 @@
             "type": "integer",
             "nullable": true,
             "description": "The refund terms the server recorded for this purchase, and the ones a failure is settled under. `null` appears only on a purchase made before the server recorded them: every failure is refunded in full."
+          },
+          "refund_terms": {
+            "type": "string",
+            "description": "The recorded terms in one English sentence."
           },
           "fault": {
             "allOf": [
@@ -28369,7 +28380,7 @@
           "settlement_policy": {
             "type": "integer",
             "minimum": 0,
-            "description": "The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. It never changes the price."
+            "description": "The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. Leaving it out does not change the terms: under version 1 a failure is refunded in full except when the article or its translation is repeatedly changed or published while the job runs. It never changes the price."
           }
         },
         "required": [
@@ -28423,6 +28434,10 @@
             "type": "integer",
             "description": "Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`."
           },
+          "refund_terms": {
+            "type": "string",
+            "description": "The same terms in one English sentence. Show it before confirming a purchase."
+          },
           "existing_variant": {
             "allOf": [
               {
@@ -28443,6 +28458,7 @@
           "input_tokens",
           "language",
           "price",
+          "refund_terms",
           "settlement_policy",
           "source_digest",
           "source_language"

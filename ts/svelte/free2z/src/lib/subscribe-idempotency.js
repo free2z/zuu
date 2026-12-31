@@ -1325,7 +1325,15 @@ export function retireResolvedSubscribeIdempotencyKeys(
 const DONATION_STORAGE_PREFIX = "f2z:donation-idempotency:";
 const INTENT_STORAGE_PREFIX = "f2z:intent:";
 
-/** @typedef {{ storage?: Storage | null, key?: string, expectedKey?: string }} KeyDeps */
+/**
+ * How long a stored donation key stands for the donation it was made for. A
+ * person retries a lost answer within the day; the same gift sent later is a
+ * new one. Far shorter than the server keeps its receipts, so a key is always
+ * dropped while the server could still replay it.
+ */
+export const DONATION_KEY_LIFE_MS = 24 * 60 * 60 * 1000;
+
+/** @typedef {{ storage?: Storage | null, key?: string, expectedKey?: string, now?: number }} KeyDeps */
 /**
  * The complete identity of one paid UI intent. `actor` is the AUTHENTICATED
  * payer — required, never defaulted: localStorage is per
@@ -1629,7 +1637,55 @@ function rememberRefusal(storage, to, refused) {
 }
 
 /**
- * Keep a donation/PPV key stable across an ambiguous response and reload.
+ * Where a donation bucket records when its key was first offered. The record
+ * names the key, so it never speaks for a later key an older build stored in
+ * the same bucket. The classic app reads and writes the same record.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+function donationSinceName(name) {
+  return `${name}:since`;
+}
+
+/**
+ * Whether `key` has been offered from this bucket for longer than its life.
+ * A key with no record starts its life now.
+ *
+ * @param {Storage | null} storage
+ * @param {string} name
+ * @param {string} key
+ * @param {number} now
+ * @returns {boolean}
+ */
+function donationKeyIsPastItsLife(storage, name, key, now) {
+  const [stampedKey, stamped] = (
+    rawRead(storage, donationSinceName(name)) ?? ""
+  ).split(" ");
+  const since = Number(stamped);
+  if (stampedKey === key && since > 0 && since <= now)
+    return now - since > DONATION_KEY_LIFE_MS;
+  stampDonationKey(storage, name, key, now);
+  return false;
+}
+
+/**
+ * @param {Storage | null} storage
+ * @param {string} name
+ * @param {string} key
+ * @param {number} now
+ */
+function stampDonationKey(storage, name, key, now) {
+  try {
+    storage?.setItem(donationSinceName(name), `${key} ${now}`);
+  } catch {
+    // Without the record the key keeps protecting its donation, only longer.
+  }
+}
+
+/**
+ * Keep a donation/PPV key stable across an ambiguous response and reload, for
+ * `DONATION_KEY_LIFE_MS`.
  *
  * Call this only AFTER `ensureAuthenticated()` has resolved to a user and
  * pass that user as `actor`; it throws otherwise. See `requireActor`.
@@ -1640,17 +1696,28 @@ function rememberRefusal(storage, to, refused) {
  */
 export function donationIdempotencyKey(identity, deps = {}) {
   const storage = deps.storage === undefined ? getKeyStorage() : deps.storage;
+  const now = deps.now ?? Date.now();
   const name = donationStorageKey(identity);
-  return (
-    readUsableKey(storage, name) ??
+  const held = readUsableKey(storage, name);
+  if (held !== undefined) {
+    if (!donationKeyIsPastItsLife(storage, name, held, now)) return held;
+    try {
+      clearDonationIdempotencyKey(identity, { storage, expectedKey: held });
+    } catch (error) {
+      // A key that cannot be retired durably goes on standing for its donation.
+      if (isIdempotencyStorageCleanupFailure(error)) return held;
+      throw error;
+    }
+  }
+  const key =
     adoptKey(
       storage,
       legacyDonationStorageKey(identity),
       name,
       identity.actor,
-    ) ??
-    mintAndStore(storage, name)
-  );
+    ) ?? mintAndStore(storage, name);
+  stampDonationKey(storage, name, key, now);
+  return key;
 }
 
 /**
@@ -1685,6 +1752,7 @@ export function clearDonationIdempotencyKey(identity, deps = {}) {
     );
   }
   removeSettlement(storage, name);
+  forget(storage, donationSinceName(name));
 }
 
 /**

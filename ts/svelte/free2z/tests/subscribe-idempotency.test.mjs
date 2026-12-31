@@ -18,6 +18,7 @@ import {
   retireSubscribeKeyResolvedByMembership,
   clearDonationIdempotencyKey,
   donationIdempotencyKey,
+  DONATION_KEY_LIFE_MS,
   clearIntentIdempotencyKey,
   archiveUnknownIntentIdempotencyKey,
   intentIdempotencyKey,
@@ -1338,6 +1339,66 @@ test("an unresolved payment minted by the pre-#1589 build is adopted, not abando
     A_STORED_KEY,
     "a still-open older tab lost its only retry handle",
   );
+});
+
+test("a donation key stands for one day, then an equal gift is a new one", () => {
+  const storage = fakeStorage();
+  const start = 1_800_000_000_000;
+  const at = (ms) =>
+    donationIdempotencyKey(gift(), { storage, now: start + ms });
+
+  const key = at(0);
+  // Using it does not extend it: the life runs from the first offer.
+  assert.equal(at(DONATION_KEY_LIFE_MS / 2), key);
+  assert.equal(at(DONATION_KEY_LIFE_MS), key);
+  const later = at(DONATION_KEY_LIFE_MS + 1);
+  assert.notEqual(later, key);
+  assert.equal(at(DONATION_KEY_LIFE_MS + 2), later);
+  // Well inside the receipts the server keeps for a year.
+  assert.ok(DONATION_KEY_LIFE_MS < 365 * 24 * 60 * 60 * 1000);
+});
+
+test("a key stored without a date starts its day when it is next read", () => {
+  const storage = fakeStorage();
+  const start = 1_800_000_000_000;
+  const at = (ms) =>
+    donationIdempotencyKey(gift(), { storage, now: start + ms });
+  const name = `f2z:donation-idempotency:${encodeURIComponent(JSON.stringify({ actor: "fan", creator: "alice", amount: "5", anonymous: false, intent: "donation" }))}`;
+
+  storage.setItem(name, A_STORED_KEY);
+  assert.equal(at(0), A_STORED_KEY);
+  assert.equal(at(DONATION_KEY_LIFE_MS), A_STORED_KEY);
+
+  // Another build stores a key of its own: the older record is not about it.
+  const other = "11111111-2222-4333-8444-555555555555";
+  storage.setItem(name, other);
+  assert.equal(at(DONATION_KEY_LIFE_MS + 1), other);
+  assert.equal(at(2 * DONATION_KEY_LIFE_MS), other);
+  assert.notEqual(at(2 * DONATION_KEY_LIFE_MS + 2), other);
+});
+
+test("a key past its life is not adopted again from the older name", () => {
+  const storage = fakeStorage();
+  const start = 1_800_000_000_000;
+  storage.setItem(LEGACY_DONATION_NAME, A_STORED_KEY);
+  assert.equal(
+    donationIdempotencyKey(gift(), { storage, now: start }),
+    A_STORED_KEY,
+  );
+  const next = donationIdempotencyKey(gift(), {
+    storage,
+    now: start + DONATION_KEY_LIFE_MS + 1,
+  });
+  assert.notEqual(next, A_STORED_KEY);
+});
+
+test("a settled donation leaves no date behind", () => {
+  const storage = fakeStorage();
+  donationIdempotencyKey(gift(), { storage });
+  clearDonationIdempotencyKey(gift(), { storage });
+  const name = `f2z:donation-idempotency:${encodeURIComponent(JSON.stringify({ actor: "fan", creator: "alice", amount: "5", anonymous: false, intent: "donation" }))}`;
+  assert.equal(storage.getItem(name), null);
+  assert.equal(storage.getItem(`${name}:since`), null);
 });
 
 test("a settled payment can never re-adopt the pre-#1589 key", () => {

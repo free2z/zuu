@@ -318,7 +318,7 @@ export function createZpageTranslationJobs<TData = Awaited<ReturnType<typeof zpa
  *
  * Then the batch as a whole: the account's concurrent-translation cap (409 `translation_in_progress`, with `in_flight` and `max_in_flight`), the platform queue (503 `translation_backlog`) and the balance -- 402 if the TOTAL is unaffordable, naming the total. Recent-failure cooldowns answer 429 as on the single-language purchase.
  *
- * Every job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under the accepted refund terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.
+ * Every job is recorded under the server's current refund terms, whether or not the request sends `settlement_policy`; the quote and each job carry them as `settlement_policy` and `refund_terms`. Every job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under those terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.
  *
  * Owner only; a non-owner gets 404.
  */
@@ -381,7 +381,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * Then the batch as a whole: the account's concurrent-translation cap (409 `translation_in_progress`, with `in_flight` and `max_in_flight`), the platform queue (503 `translation_backlog`) and the balance -- 402 if the TOTAL is unaffordable, naming the total. Recent-failure cooldowns answer 429 as on the single-language purchase.
  *
- * Every job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under the accepted refund terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.
+ * Every job is recorded under the server's current refund terms, whether or not the request sends `settlement_policy`; the quote and each job carry them as `settlement_policy` and `refund_terms`. Every job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under those terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.
  *
  * Owner only; a non-owner gets 404.
  */
@@ -563,7 +563,7 @@ export function createZpageTranslationStatus<TData = Awaited<ReturnType<typeof z
  *
  * `expected_price` must equal the server's own recomputed price or the purchase is refused with 409 `price_changed` and nothing is charged. New clients must also send the quote's `source_digest`; if the article body changed, the purchase is refused with 409 `source_changed` and nothing is charged. Legacy callers that omit the digest are checked against the body read at request start. `Idempotency-Key` is required: a double-click charges once.
  *
- * The purchase is recorded under the server's current refund terms, the quote's `settlement_policy`, and a failure is settled under that record. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.
+ * The purchase is recorded under the server's current refund terms, whether or not it sends `settlement_policy`, and a failure is settled under that record. The quote publishes the terms as `settlement_policy` and, in words, `refund_terms`; the response carries both as recorded. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.
  *
  * The result is always a **DRAFT** variant with `origin: "ai"` -- machine translations are never auto-published, and editing one flips it to `human`. If the translation fails for any reason -- the provider, unusable output, a safety check, a job that never runs, our own output cap -- the full amount is credited back and nothing is written. The ONE exception: if the article is edited or re-labelled, or its translation is edited or published, from under a job that has already been paid for, repeatedly inside one window, the provider work that was already done and billed to us is settled at metered cost (`status: "settled"`) instead of refunded. Never more than the quoted price, and never more than the provider actually did.
  *
@@ -635,7 +635,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * `expected_price` must equal the server's own recomputed price or the purchase is refused with 409 `price_changed` and nothing is charged. New clients must also send the quote's `source_digest`; if the article body changed, the purchase is refused with 409 `source_changed` and nothing is charged. Legacy callers that omit the digest are checked against the body read at request start. `Idempotency-Key` is required: a double-click charges once.
  *
- * The purchase is recorded under the server's current refund terms, the quote's `settlement_policy`, and a failure is settled under that record. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.
+ * The purchase is recorded under the server's current refund terms, whether or not it sends `settlement_policy`, and a failure is settled under that record. The quote publishes the terms as `settlement_policy` and, in words, `refund_terms`; the response carries both as recorded. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.
  *
  * The result is always a **DRAFT** variant with `origin: "ai"` -- machine translations are never auto-published, and editing one flips it to `human`. If the translation fails for any reason -- the provider, unusable output, a safety check, a job that never runs, our own output cap -- the full amount is credited back and nothing is written. The ONE exception: if the article is edited or re-labelled, or its translation is edited or published, from under a job that has already been paid for, repeatedly inside one window, the provider work that was already done and billed to us is settled at metered cost (`status: "settled"`) instead of refunded. Never more than the quoted price, and never more than the provider actually did.
  *

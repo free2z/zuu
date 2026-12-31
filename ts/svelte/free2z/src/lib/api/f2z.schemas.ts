@@ -3310,7 +3310,12 @@ export const IdempotentDonationRequestIntentEnum = {
   ppv: 'ppv',
 } as const;
 
+/**
+ * The one field the two donation routes parse in common.
+ */
 export interface IdempotentDonationRequest {
+  /** Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; anything else is 400. */
+  anon?: boolean;
   /**
      * The paid intent. `donation` and `ppv` are separate replay identities even when recipient and amount match. `ppv` is retired: it is accepted only so a receipt recorded before the retirement replays; a new `ppv` request is refused with 400 `ppv_unlock_retired` and moves no 2Z.
      *
@@ -3323,7 +3328,6 @@ export interface IdempotentDonationRequest {
      * @pattern ^-?\d{0,10}(?:\.\d{0,0})?$
      */
   amount: string;
-  anon?: boolean;
 }
 
 export interface IdempotentDonationResult {
@@ -5957,6 +5961,8 @@ export interface TranslationJob {
      * @nullable
      */
   settlement_policy?: number | null;
+  /** The recorded terms in one English sentence. */
+  refund_terms?: string;
   /**
      * Who the failure was attributed to. `platform` our defect -- a mis-set cap, our timeout, our bug, a kill switch: always a full refund. `provider` an outage or unusable output: always a full refund. `request` the buyer changed the article under a job they had already paid for, repeatedly: settled at metered cost.
      *
@@ -6032,7 +6038,7 @@ export interface TranslationBatchPurchase {
      */
   source_digest: string;
   /**
-     * The refund terms the buyer was shown, for every job in the batch. Same meaning as on the single-language purchase: a version other than the quote's is refused with 409 `settlement_policy_changed` and nothing is charged.
+     * The refund terms the buyer was shown, for every job in the batch. Same meaning as on the single-language purchase: a version other than the quote's is refused with 409 `settlement_policy_changed` and nothing is charged, and leaving it out does not change the terms.
      * @minimum 0
      */
   settlement_policy?: number;
@@ -6082,6 +6088,8 @@ export interface TranslationBatchQuote {
   max_items: number;
   /** Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`. */
   settlement_policy: number;
+  /** The same terms in one English sentence. Show it before confirming a purchase. */
+  refund_terms: string;
 }
 
 /**
@@ -6207,7 +6215,7 @@ export interface TranslationPurchase {
      */
   source_digest?: string;
   /**
-     * The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. It never changes the price.
+     * The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. Leaving it out does not change the terms: under version 1 a failure is refunded in full except when the article or its translation is repeatedly changed or published while the job runs. It never changes the price.
      * @minimum 0
      */
   settlement_policy?: number;
@@ -6244,6 +6252,8 @@ export interface TranslationQuote {
   chunks: number;
   /** Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`. */
   settlement_policy: number;
+  /** The same terms in one English sentence. Show it before confirming a purchase. */
+  refund_terms: string;
   /** The variant already in this language, or null. A PUBLISHED one cannot be overwritten by machine output -- unpublish or delete it first. */
   existing_variant: ExistingVariant | null;
 }

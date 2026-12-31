@@ -825,6 +825,8 @@ class ZPageTranslationQuoteView(_TranslationRouteMixin, APIView):
             "estimated_output_tokens": quote.output_tokens,
             "chunks": quote.chunks,
             "settlement_policy": settlement.METERED_POLICY_VERSION,
+            "refund_terms": settlement.refund_terms(
+                settlement.METERED_POLICY_VERSION),
             "existing_variant": _public_variant(existing),
         })
 
@@ -868,9 +870,12 @@ class ZPageTranslationView(_TranslationRouteMixin, APIView):
             "`Idempotency-Key` is required: "
             "a double-click charges once.\n\n"
             "The purchase is recorded under the server's current refund terms, "
-            "the quote's `settlement_policy`, and a failure is settled under "
-            "that record. A purchase that names a different version is refused "
-            "with 409 `settlement_policy_changed` and nothing is charged.\n\n"
+            "whether or not it sends `settlement_policy`, and a failure is "
+            "settled under that record. The quote publishes the terms as "
+            "`settlement_policy` and, in words, `refund_terms`; the response "
+            "carries both as recorded. A purchase that names a different "
+            "version is refused with 409 `settlement_policy_changed` and "
+            "nothing is charged.\n\n"
             "The result is always a **DRAFT** variant with `origin: \"ai\"` -- "
             "machine translations are never auto-published, and editing one "
             "flips it to `human`. If the translation fails for any reason -- "

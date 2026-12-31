@@ -278,11 +278,13 @@ FAULT_BY_CODE = {
 #under the version on the charge. One recorded under an earlier version than
 #this is refunded in full, so a bump can only favour purchases already made.
 #
-#The quote publishes this number, and a purchase may send back the number it
-#displayed. That is a check, not a choice: a different number is refused with
-#409 ``settlement_policy_changed`` before any debit, exactly as a stale
+#The quote publishes this number with a one-line summary
+#(:func:`refund_terms`), and a purchase may send back the number it displayed.
+#That is a check, not a choice: a different number is refused with 409
+#``settlement_policy_changed`` before any debit, exactly as a stale
 #``expected_price`` is, so nobody buys under terms other than the ones on
-#their screen.
+#their screen. A purchase that sends no number is made under the current terms
+#like any other: nothing in the request says which client sent it.
 #
 #Charges made before the server recorded this hold what their client sent,
 #``None`` when it sent nothing. Those settle as they were sold:
@@ -296,6 +298,18 @@ METERED_POLICY_VERSION = 1
 #entirely. The third is metered. Two, because one is a typo fixed mid-flight
 #and a pattern needs more than one point.
 DEFAULT_FORGIVEN_MUTATIONS = 2
+
+
+def refund_terms(recorded):
+    """One line a person can read before paying, for the terms ``recorded``."""
+    if may_bill_under_policy(recorded):
+        return (
+            "Refunded in full if the translation fails, with one exception: "
+            "if you repeatedly change or publish the article or its "
+            "translation while it runs, the work already done is charged, "
+            "never more than the price."
+        )
+    return "Refunded in full if the translation fails."
 
 
 def may_bill_under_policy(recorded):

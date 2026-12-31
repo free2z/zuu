@@ -376,7 +376,7 @@ class ZecDepositReferenceView(SelfView):
             return error('invalid_request', 'Provide the original positive integer account ID.', 400)
         if serializer.validated_data['expected_actor_id'] != request.user.pk:
             return error('actor_changed', 'The signed-in account changed. Keep the original account view.')
-        if not deposit_references.issuing_enabled():
+        if not deposit_references.enabled():
             return error('deposit_reference_unavailable', 'Deposit references are not in use yet. Use the purchase memo with your username.', 503)
         return Response({'actor_id': request.user.pk, 'reference': deposit_references.reference_for(request.user.pk)})
 

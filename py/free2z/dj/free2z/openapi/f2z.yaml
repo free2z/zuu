@@ -9600,7 +9600,7 @@ paths:
 
         Then the batch as a whole: the account's concurrent-translation cap (409 `translation_in_progress`, with `in_flight` and `max_in_flight`), the platform queue (503 `translation_backlog`) and the balance -- 402 if the TOTAL is unaffordable, naming the total. Recent-failure cooldowns answer 429 as on the single-language purchase.
 
-        Every job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under the accepted refund terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.
+        Every job is recorded under the server's current refund terms, whether or not the request sends `settlement_policy`; the quote and each job carry them as `settlement_policy` and `refund_terms`. Every job settles independently afterwards, exactly as a single-language purchase does: each lands as a DRAFT, and each failure is refunded (or, under those terms, settled) on its own. One edit of the article that aborts several running jobs counts as ONE change toward the accepted edit allowance, not one per job.
 
         Owner only; a non-owner gets 404.
       parameters:
@@ -9798,7 +9798,7 @@ paths:
 
         `expected_price` must equal the server's own recomputed price or the purchase is refused with 409 `price_changed` and nothing is charged. New clients must also send the quote's `source_digest`; if the article body changed, the purchase is refused with 409 `source_changed` and nothing is charged. Legacy callers that omit the digest are checked against the body read at request start. `Idempotency-Key` is required: a double-click charges once.
 
-        The purchase is recorded under the server's current refund terms, the quote's `settlement_policy`, and a failure is settled under that record. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.
+        The purchase is recorded under the server's current refund terms, whether or not it sends `settlement_policy`, and a failure is settled under that record. The quote publishes the terms as `settlement_policy` and, in words, `refund_terms`; the response carries both as recorded. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.
 
         The result is always a **DRAFT** variant with `origin: "ai"` -- machine translations are never auto-published, and editing one flips it to `human`. If the translation fails for any reason -- the provider, unusable output, a safety check, a job that never runs, our own output cap -- the full amount is credited back and nothing is written. The ONE exception: if the article is edited or re-labelled, or its translation is edited or published, from under a job that has already been paid for, repeatedly inside one window, the provider work that was already done and billed to us is settled at metered cost (`status: "settled"`) instead of refunded. Never more than the quoted price, and never more than the provider actually did.
 
@@ -15681,7 +15681,13 @@ components:
         * `unavailable` - unavailable
     IdempotentDonationRequest:
       type: object
+      description: The one field the two donation routes parse in common.
       properties:
+        anon:
+          type: boolean
+          default: false
+          description: Hide the donor's name from the recipient. A boolean, or `true`/`false`
+            as text; anything else is 400.
         intent:
           allOf:
           - $ref: '#/components/schemas/IdempotentDonationRequestIntentEnum'
@@ -15696,9 +15702,6 @@ components:
           format: decimal
           pattern: ^-?\d{0,10}(?:\.\d{0,0})?$
           description: Whole 2Z amount to transfer (maximum 2147483647).
-        anon:
-          type: boolean
-          default: false
       required:
       - amount
     IdempotentDonationRequestIntentEnum:
@@ -20337,7 +20340,7 @@ components:
           description: 'The refund terms the buyer was shown, for every job in the
             batch. Same meaning as on the single-language purchase: a version other
             than the quote''s is refused with 409 `settlement_policy_changed` and
-            nothing is charged.'
+            nothing is charged, and leaving it out does not change the terms.'
       required:
       - items
       - source_digest
@@ -20384,6 +20387,10 @@ components:
             -- repeatedly changing or publishing the article or its translation while
             a job already paid for is generating is settled at metered cost, never
             more than the price. Show the terms and send this back as `settlement_policy`.'
+        refund_terms:
+          type: string
+          description: The same terms in one English sentence. Show it before confirming
+            a purchase.
       required:
       - affordable
       - ai_model
@@ -20392,6 +20399,7 @@ components:
       - in_flight
       - items
       - max_items
+      - refund_terms
       - settlement_policy
       - source_digest
       - source_language
@@ -20569,6 +20577,9 @@ components:
           description: 'The refund terms the server recorded for this purchase, and
             the ones a failure is settled under. `null` appears only on a purchase
             made before the server recorded them: every failure is refunded in full.'
+        refund_terms:
+          type: string
+          description: The recorded terms in one English sentence.
         fault:
           allOf:
           - $ref: '#/components/schemas/FaultEnum'
@@ -20847,7 +20858,9 @@ components:
             Optional, and a check rather than a choice: every purchase is recorded
             under the server''s current version, and one that names a different version
             is refused with 409 `settlement_policy_changed` before anything is charged.
-            It never changes the price.'
+            Leaving it out does not change the terms: under version 1 a failure is
+            refunded in full except when the article or its translation is repeatedly
+            changed or published while the job runs. It never changes the price.'
       required:
       - expected_price
     TranslationQuote:
@@ -20905,6 +20918,10 @@ components:
             -- repeatedly changing or publishing the article or its translation while
             a job already paid for is generating is settled at metered cost, never
             more than the price. Show the terms and send this back as `settlement_policy`.'
+        refund_terms:
+          type: string
+          description: The same terms in one English sentence. Show it before confirming
+            a purchase.
         existing_variant:
           allOf:
           - $ref: '#/components/schemas/ExistingVariant'
@@ -20922,6 +20939,7 @@ components:
       - input_tokens
       - language
       - price
+      - refund_terms
       - settlement_policy
       - source_digest
       - source_language

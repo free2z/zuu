@@ -5,7 +5,8 @@ import { isDonationIdempotencyKey } from "@/lib/api/donation";
  *
  * The key is kept until the server has answered for it, so tapping again after
  * a lost answer, a restart of the app included, sends the same request and the
- * server replays it instead of charging again.
+ * server replays it instead of charging again. A key stands for its tip for one
+ * day; the same tip sent later is a new one.
  */
 export interface TuziTip {
   payer: string;
@@ -13,9 +14,16 @@ export interface TuziTip {
   amount: number;
 }
 
+export const TUZI_TIP_KEY_LIFE_MS = 24 * 60 * 60 * 1000;
 const STORAGE_PREFIX = "free2z.pending-tuzi-tip.v1:";
+
+interface Held {
+  key: string;
+  since: number;
+}
+
 // Covers a webview without storage: the key then lives as long as the page.
-const memory = new Map<string, string>();
+const memory = new Map<string, Held>();
 
 function slot({ payer, recipient, amount }: TuziTip): string {
   return `${STORAGE_PREFIX}${encodeURIComponent(
@@ -23,25 +31,34 @@ function slot({ payer, recipient, amount }: TuziTip): string {
   )}`;
 }
 
-/** The key for this exact tip: the unresolved one, or a new one. */
-export function tuziTipKey(tip: TuziTip): string {
-  const name = slot(tip);
-  let key: string | null | undefined;
+function read(name: string, now: number): Held | undefined {
   try {
-    key = localStorage.getItem(name);
+    const held = JSON.parse(
+      localStorage.getItem(name) ?? "null",
+    ) as Held | null;
+    if (held && isDonationIdempotencyKey(held.key) && held.since > 0) {
+      return { key: held.key, since: Math.min(held.since, now) };
+    }
   } catch {
-    // Storage is unavailable.
+    // Storage is unavailable, or the entry is not ours.
   }
-  if (!key || !isDonationIdempotencyKey(key)) {
-    key = memory.get(name) ?? crypto.randomUUID();
+  return memory.get(name);
+}
+
+/** The key for this exact tip: the unresolved one, or a new one. */
+export function tuziTipKey(tip: TuziTip, now = Date.now()): string {
+  const name = slot(tip);
+  let held = read(name, now);
+  if (!held || now - held.since > TUZI_TIP_KEY_LIFE_MS) {
+    held = { key: crypto.randomUUID(), since: now };
   }
-  memory.set(name, key);
+  memory.set(name, held);
   try {
-    localStorage.setItem(name, key);
+    localStorage.setItem(name, JSON.stringify(held));
   } catch {
     // Storage is unavailable or full.
   }
-  return key;
+  return held.key;
 }
 
 /**
@@ -50,9 +67,10 @@ export function tuziTipKey(tip: TuziTip): string {
  */
 export function resolveTuziTip(tip: TuziTip, key: string): void {
   const name = slot(tip);
-  if (memory.get(name) === key) memory.delete(name);
+  if (read(name, Date.now())?.key !== key) return;
+  memory.delete(name);
   try {
-    if (localStorage.getItem(name) === key) localStorage.removeItem(name);
+    localStorage.removeItem(name);
   } catch {
     // Storage is unavailable.
   }

@@ -102,7 +102,34 @@ class SubscriptionMaxPriceSerializer(serializers.Serializer):
     )
 
 
-class IdempotentDonationRequestSerializer(serializers.Serializer):
+class AnonymityField(serializers.BooleanField):
+    """Whether a donation hides the donor's name.
+
+    A boolean, or the words ``true`` and ``false`` in any case for clients that
+    send a form. Anything else is refused rather than guessed at: the answer is
+    part of what a retry key is bound to.
+    """
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            return data
+        if isinstance(data, str) and data.lower() in ("true", "false"):
+            return data.lower() == "true"
+        self.fail("invalid", input=data)
+
+
+class DonationAnonymitySerializer(serializers.Serializer):
+    """The one field the two donation routes parse in common."""
+
+    anon = AnonymityField(
+        required=False,
+        default=False,
+        help_text="Hide the donor's name from the recipient. A boolean, or "
+                  "`true`/`false` as text; anything else is 400.",
+    )
+
+
+class IdempotentDonationRequestSerializer(DonationAnonymitySerializer):
     intent = serializers.ChoiceField(
         choices=("donation", "ppv"),
         required=False,
@@ -129,7 +156,6 @@ class IdempotentDonationRequestSerializer(serializers.Serializer):
         max_value=2_147_483_647,
         help_text="Whole 2Z amount to transfer (maximum 2147483647).",
     )
-    anon = serializers.BooleanField(required=False, default=False)
 
 
 class IdempotentDonationResultSerializer(serializers.Serializer):

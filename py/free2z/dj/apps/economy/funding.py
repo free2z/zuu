@@ -25,10 +25,10 @@ class CapturedFundingResult:
 def funding_note_recipient(*, memo_plain, username):
     """Legacy wallet parser already extracted act/id; username names recipient.
 
-    A deposit reference in the memo must name the same account.
+    With deposit references in use, one in the memo must name the same account.
     """
-    from .deposit_references import recipients
-    return recipients(memo_plain=memo_plain, username=username).first() if isinstance(username, str) else None
+    from .deposit_references import recipient
+    return recipient(memo_plain=memo_plain, username=username) if isinstance(username, str) else None
 
 
 def receipt_result(reservation):

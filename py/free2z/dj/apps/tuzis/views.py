@@ -31,6 +31,7 @@ from . import models as idempotency
 from .serializers import (
     ConfirmedSubscriptionRequestSerializer,
     ConfirmedSubscriptionResultSerializer,
+    DonationAnonymitySerializer,
     IdempotentDonationRequestSerializer,
     IdempotentDonationResultSerializer,
     CreditErrorSerializer,
@@ -337,6 +338,14 @@ def _credit_error(code, message, http_status, **fields):
     return Response(
         {"code": code, "error": message, **fields},
         status=http_status,
+    )
+
+
+def _anonymity_error():
+    return _credit_error(
+        "invalid_request",
+        "anon must be true or false.",
+        status.HTTP_400_BAD_REQUEST,
     )
 
 
@@ -1423,7 +1432,10 @@ class Donate2Z(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        anonymous = bool(request.data.get('anon', False))
+        anonymity = DonationAnonymitySerializer(data=request.data)
+        if not anonymity.is_valid():
+            return _anonymity_error()
+        anonymous = anonymity.validated_data["anon"]
         if key is not None:
             response = _with_live_balance(IdempotentDonate2Z.donate(
                 fan, key, kwargs.get("username"), amount, anonymous,
@@ -1510,6 +1522,8 @@ class IdempotentDonate2Z(APIView):
             )
         serializer = IdempotentDonationRequestSerializer(data=request.data)
         if not serializer.is_valid():
+            if set(serializer.errors) == {"anon"}:
+                return _anonymity_error()
             return _credit_error(
                 "invalid_request",
                 "Enter a whole donation of at least 1 2Z.",
