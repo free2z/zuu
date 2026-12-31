@@ -11,6 +11,10 @@
 //! to a private network and put a terminator in front.** The default `listen`
 //! is `127.0.0.1:8443` for exactly that reason.
 //!
+//! Behind a load balancer every connection comes from the load balancer. List
+//! its networks in `trusted_proxies` and the rate limits also count the client
+//! it reports; see [`crate::ratelimit`].
+//!
 //! # The handle is in the body
 //!
 //! `/kt/v1/lookup` and `/kt/v1/history` are `POST`. §9.2: so the queried handle
@@ -29,12 +33,15 @@
 //! `tls_codec` bytes, base64url — because JSON is a container, never a
 //! transcript.
 
+use std::convert::Infallible;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use f2z_codec::Canonical as _;
@@ -46,7 +53,7 @@ use crate::error::{LogError, Result};
 use crate::json;
 use crate::log::LogService;
 use crate::policy::SignedAuthorityPolicy;
-use crate::ratelimit::{Class, RateLimiter};
+use crate::ratelimit::{Class, Client, RateLimiter};
 use crate::wire::{ErrorBody, HistoryRequest, LookupRequest};
 
 /// Everything a handler needs.
@@ -59,7 +66,8 @@ pub struct AppState {
     pub descriptor: SignedLogDescriptor,
     /// The signed handle-authority policy — zuu#594's reporting requirement.
     pub policy: SignedAuthorityPolicy,
-    /// Per-endpoint-class rate limits (`KT.md` §9.3).
+    /// Per-endpoint-class rate limits (`KT.md` §9.3), and each client's share
+    /// of them.
     pub limits: RateLimiter,
     /// The clock, injected so tests can stand at an instant.
     pub clock: Arc<dyn Fn() -> u64 + Send + Sync>,
@@ -83,7 +91,28 @@ fn trailing_u64(uri: &Uri) -> Option<u64> {
     uri.path().rsplit('/').next()?.parse::<u64>().ok()
 }
 
+/// Per request and not per connection: a load balancer reuses one connection
+/// for many clients.
+impl FromRequestParts<Arc<AppState>> for Client {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> core::result::Result<Self, Infallible> {
+        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>();
+        let forwarded_for = parts.headers.get_all("x-forwarded-for");
+        Ok(state.limits.client(
+            peer.map(|ConnectInfo(peer)| peer.ip()),
+            forwarded_for.iter().map(HeaderValue::as_bytes),
+        ))
+    }
+}
+
 /// Build the router.
+///
+/// Serve it with `into_make_service_with_connect_info::<SocketAddr>()`, which
+/// is where the rate limits take the peer address from.
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/.well-known/free2z-kt/v1/log", get(descriptor))
@@ -142,21 +171,31 @@ async fn sth_at(headers: HeaderMap, State(state): State<Arc<AppState>>, uri: Uri
     finish(&headers, state.log.bundle_at(epoch).await)
 }
 
-async fn audit(headers: HeaderMap, State(state): State<Arc<AppState>>, uri: Uri) -> Response {
+async fn audit(
+    headers: HeaderMap,
+    client: Client,
+    State(state): State<Arc<AppState>>,
+    uri: Uri,
+) -> Response {
     let (Some(from), Some(to)) = (query_u64(&uri, "from"), query_u64(&uri, "to")) else {
         return error_response(&headers, &LogError::Malformed);
     };
     // §9.3: "It MUST be rate-limited separately from every other endpoint."
     // Separately, because an audit response is measured in megabytes and a
     // shared bucket would let one auditor starve every lookup.
-    if !state.limits.allow(Class::Audit, (state.clock)()) {
+    if !state.limits.allow(Class::Audit, client, (state.clock)()) {
         return error_response(&headers, &LogError::RateLimited);
     }
     finish(&headers, state.log.audit(from, to).await)
 }
 
-async fn lookup(headers: HeaderMap, State(state): State<Arc<AppState>>, body: Bytes) -> Response {
-    if !state.limits.allow(Class::Query, (state.clock)()) {
+async fn lookup(
+    headers: HeaderMap,
+    client: Client,
+    State(state): State<Arc<AppState>>,
+    body: Bytes,
+) -> Response {
+    if !state.limits.allow(Class::Query, client, (state.clock)()) {
         return error_response(&headers, &LogError::RateLimited);
     }
     if body.len() > state.log.settings().max_request_bytes {
@@ -173,8 +212,13 @@ async fn lookup(headers: HeaderMap, State(state): State<Arc<AppState>>, body: By
     finish(&headers, state.log.lookup(&request.handle).await)
 }
 
-async fn history(headers: HeaderMap, State(state): State<Arc<AppState>>, body: Bytes) -> Response {
-    if !state.limits.allow(Class::Query, (state.clock)()) {
+async fn history(
+    headers: HeaderMap,
+    client: Client,
+    State(state): State<Arc<AppState>>,
+    body: Bytes,
+) -> Response {
+    if !state.limits.allow(Class::Query, client, (state.clock)()) {
         return error_response(&headers, &LogError::RateLimited);
     }
     if body.len() > state.log.settings().max_request_bytes {
@@ -196,15 +240,25 @@ async fn history(headers: HeaderMap, State(state): State<Arc<AppState>>, body: B
     finish(&headers, state.log.history(&request.handle, params).await)
 }
 
-async fn submit(headers: HeaderMap, State(state): State<Arc<AppState>>, body: Bytes) -> Response {
-    if !state.limits.allow(Class::Submit, (state.clock)()) {
+async fn submit(
+    headers: HeaderMap,
+    client: Client,
+    State(state): State<Arc<AppState>>,
+    body: Bytes,
+) -> Response {
+    if !state.limits.allow(Class::Submit, client, (state.clock)()) {
         return error_response(&headers, &LogError::RateLimited);
     }
     finish(&headers, state.log.submit(&body, (state.clock)()).await)
 }
 
-async fn cosign(headers: HeaderMap, State(state): State<Arc<AppState>>, body: Bytes) -> Response {
-    if !state.limits.allow(Class::Cosign, (state.clock)()) {
+async fn cosign(
+    headers: HeaderMap,
+    client: Client,
+    State(state): State<Arc<AppState>>,
+    body: Bytes,
+) -> Response {
+    if !state.limits.allow(Class::Cosign, client, (state.clock)()) {
         return error_response(&headers, &LogError::RateLimited);
     }
     // A log with no configured witnesses recognises nobody (zuu#669), and that

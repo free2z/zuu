@@ -17,6 +17,7 @@
 //! reset_authority_pk = <64 hex>
 //! authority_pk = <64 hex>        # repeatable; omit entirely for no-authority
 //! witness_pk = <64 hex>          # repeatable; NO line means no cosigning
+//! trusted_proxies = 35.191.0.0/16, 130.211.0.0/22   # default: none
 //! ```
 //!
 //! Every numeric knob has a default drawn from `KT.md`'s proposed placeholders,
@@ -30,6 +31,7 @@ use std::path::{Path, PathBuf};
 use f2z_authority::authority::{
     AuthorityConfig, AuthorityKey, AuthoritySet, DEFAULT_CLOCK_SKEW_MS, DEFAULT_MAX_VALIDITY_MS,
 };
+use f2z_client_addr::TrustedProxies;
 use f2z_codec::types::{PublicKey, ShortBytes};
 use f2z_kt_core::{PROPOSED_EPOCH_INTERVAL_SECONDS, PROPOSED_MAX_MERGE_DELAY_SECONDS};
 
@@ -137,6 +139,17 @@ pub struct Config {
     /// no `witness_pk` line refuses every `/kt/v1/cosign` request rather than
     /// accepting one from anybody (zuu#669), and says so at startup.
     pub witnesses: Vec<PublicKey>,
+    /// The networks of the load balancer or reverse proxy in front of this log,
+    /// as comma-separated CIDRs. The rate limits then also count the client
+    /// such a peer reports in `X-Forwarded-For`, and every other peer's own
+    /// address. **Empty, the default, means the per-class ceilings only.**
+    ///
+    /// The header rule is in [`f2z_client_addr`], and it is Google's external
+    /// Application Load Balancer's; list only proxies that append to the
+    /// header the same way. For that load balancer these are its "GFE proxy
+    /// ranges" at
+    /// <https://docs.cloud.google.com/load-balancing/docs/firewall-rules>.
+    pub trusted_proxies: TrustedProxies,
     /// The published numbers.
     pub settings: LogSettings,
 }
@@ -170,6 +183,7 @@ impl Config {
         let mut genesis_log_pk = None;
         let mut authorities = Vec::new();
         let mut witnesses = Vec::new();
+        let mut trusted_proxies = TrustedProxies::default();
         let mut authority_max_validity_ms = DEFAULT_MAX_VALIDITY_MS;
         let mut authority_clock_skew_ms = DEFAULT_CLOCK_SKEW_MS;
         let mut numbers = Numbers::default();
@@ -210,6 +224,7 @@ impl Config {
                 "genesis_log_pk" => genesis_log_pk = Some(public_key(key, value)?),
                 "authority_pk" => authorities.push(public_key(key, value)?),
                 "witness_pk" => witnesses.push(public_key(key, value)?),
+                "trusted_proxies" => trusted_proxies = networks(key, value)?,
                 "authority_max_validity_ms" => authority_max_validity_ms = number_u64(key, value)?,
                 "authority_clock_skew_ms" => authority_clock_skew_ms = number_u64(key, value)?,
                 _ => numbers
@@ -249,6 +264,7 @@ impl Config {
             authority_max_validity_ms,
             authority_clock_skew_ms,
             witnesses,
+            trusted_proxies,
             settings,
         })
     }
@@ -416,6 +432,12 @@ fn public_key(key: &str, value: &str) -> Result<PublicKey> {
         .ok_or_else(|| LogError::Config(format!("`{key}` is not 64 hex characters")))
 }
 
+fn networks(key: &str, value: &str) -> Result<TrustedProxies> {
+    let networks = value.split(',').map(str::trim);
+    TrustedProxies::parse(networks.filter(|network| !network.is_empty()))
+        .map_err(|error| LogError::Config(format!("`{key}`: {error}")))
+}
+
 fn number_u64(key: &str, value: &str) -> Result<u64> {
     value
         .parse::<u64>()
@@ -470,6 +492,34 @@ mod tests {
         );
         let config = Config::parse(&two_authorities).unwrap();
         assert_eq!(config.authorities.len(), 2);
+    }
+
+    #[test]
+    fn no_proxy_is_trusted_unless_it_is_listed() {
+        assert!(Config::parse(MINIMAL).unwrap().trusted_proxies.is_empty());
+        let with = |value: &str| Config::parse(&format!("{MINIMAL}\ntrusted_proxies = {value}\n"));
+
+        // The value a deployment behind Google's load balancer sets.
+        let trusted = with("35.191.0.0/16, 130.211.0.0/22, 2600:2d00:1:1::/64")
+            .unwrap()
+            .trusted_proxies;
+        for inside in ["35.191.10.20", "130.211.3.255", "2600:2d00:1:1::7"] {
+            assert!(trusted.contains(inside.parse().unwrap()), "{inside}");
+        }
+        assert!(!trusted.contains("10.8.2.30".parse().unwrap()));
+
+        // Set but empty is the default, not an error.
+        assert!(with("").unwrap().trusted_proxies.is_empty());
+
+        for (value, culprit) in [
+            ("google", "google"),
+            ("35.191.0.0/16, 35.191.0.1/16", "35.191.0.1/16"),
+            ("0.0.0.0/0", "0.0.0.0/0"),
+        ] {
+            let error = with(value).unwrap_err().to_string();
+            assert!(error.contains("`trusted_proxies`"), "{error}");
+            assert!(error.contains(culprit), "{error}");
+        }
     }
 
     #[test]
