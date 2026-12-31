@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatDate, formatDateTime, toTimestamp } from "$lib/utils/date";
-  import type { ActionData, PageData } from "./$types";
+  import type { ActionData, PageData, SubmitFunction } from "./$types";
   import { onMount } from "svelte";
   import { get } from "svelte/store";
   import { browser } from "$app/env";
@@ -128,6 +128,12 @@
   }
 
   let quantity = 1000;
+  // `enhance` resets a form after success, which empties the amount that the
+  // answer is about. Keep what was entered.
+  const keepAmount: SubmitFunction =
+    () =>
+    ({ update }) =>
+      update({ reset: false });
   let zcashAmount2z = 2500;
   let checkoutError = "";
   let redirectingToStripe = false;
@@ -1272,7 +1278,7 @@
                 method="POST"
                 action={checkoutAction}
                 class="space-y-6"
-                use:enhance
+                use:enhance={keepAmount}
               >
                 <input
                   type="hidden"
@@ -1329,7 +1335,8 @@
                         {$t("dashboard.billing.credit", "2Z Credit")}
                       </span>
                       <span class="font-mono">
-                        {quantity.toLocaleString($locale)} 2Z
+                        <!-- An emptied number field binds null. -->
+                        {(quantity ?? 0).toLocaleString($locale)} 2Z
                       </span>
                     </div>
                     <div class="flex justify-between text-sm">
@@ -2254,7 +2261,7 @@
                             method="POST"
                             action="?/updateSubscription"
                             class="flex items-end gap-2"
-                            use:enhance
+                            use:enhance={keepAmount}
                           >
                             <input
                               type="hidden"

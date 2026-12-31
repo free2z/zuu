@@ -72,11 +72,25 @@ test.beforeEach(async ({ page }) => {
   await authenticate(page);
 });
 
+// A form submitted before hydration is a full page load. These tests are about
+// the hydrated form, so wait until the page is interactive.
+async function hydrated(page: Page) {
+  await expect(page.getByRole("tab").first()).toHaveAttribute(
+    "aria-controls",
+    /.+/,
+  );
+}
+
+async function enterCardAmount(page: Page, amount: string) {
+  await page.goto(CARD_URL);
+  await hydrated(page);
+  await page.locator("#quantity").fill(amount);
+}
+
 test("card checkout confirms the backend's exact quote before Stripe", async ({
   page,
 }) => {
-  await page.goto(CARD_URL);
-  await page.locator("#quantity").fill("2");
+  await enterCardAmount(page, "2");
   await page.getByRole("button", { name: "Review exact charge" }).click();
 
   const quote = page.getByTestId("authoritative-card-quote");
@@ -89,6 +103,44 @@ test("card checkout confirms the backend's exact quote before Stripe", async ({
 
   await page.locator("#quantity").fill("3");
   await expect(quote).toHaveCount(0);
+});
+
+test("the amount and the maximum stay in their fields after a submit", async ({
+  page,
+}) => {
+  await enterCardAmount(page, "2");
+  await page.getByRole("button", { name: "Review exact charge" }).click();
+  await expect(page.getByTestId("authoritative-card-quote")).toBeVisible();
+  await expect(page.locator("#quantity")).toHaveValue("2");
+
+  await page.goto(BILLING_URL);
+  await hydrated(page);
+  const target = card(page, "mutation_target");
+  const maximum = target.getByLabel("Maximum 2Z per month");
+  await maximum.fill("100");
+  await target.getByRole("button", { name: "Update" }).click();
+  await expect(
+    page.getByText("Updated the maximum monthly amount"),
+  ).toBeVisible();
+  await expect(maximum).toHaveValue("100");
+});
+
+test("an emptied card amount cannot be submitted and keeps the page", async ({
+  page,
+}) => {
+  await enterCardAmount(page, "2");
+  const amount = page.locator("#quantity");
+  await amount.fill("");
+  await expect(
+    page.getByRole("button", { name: "Review exact charge" }),
+  ).toBeDisabled();
+  await expect(page.locator("form").filter({ has: amount })).toContainText(
+    "0 2Z",
+  );
+  await amount.fill("5");
+  await expect(
+    page.getByRole("button", { name: "Review exact charge" }),
+  ).toBeEnabled();
 });
 
 test("card checkout fails closed when the returned quote changes quantity", async ({
@@ -123,6 +175,7 @@ test("updating a maximum is reactive and remains authoritative after reload", as
   page,
 }) => {
   await page.goto(BILLING_URL);
+  await hydrated(page);
   const target = card(page, "mutation_target");
   await expect(target).toContainText("exactly your maximum");
 
@@ -513,8 +566,7 @@ test("the billing 2Z balance is formatted, and never rounded up", async ({
 test("card handoff refuses a different authenticated actor after quote review", async ({
   page,
 }) => {
-  await page.goto(CARD_URL);
-  await page.locator("#quantity").fill("2");
+  await enterCardAmount(page, "2");
   await page.getByRole("button", { name: "Review exact charge" }).click();
   const quote = page.getByTestId("authoritative-card-quote");
   await expect(quote).toBeVisible();
