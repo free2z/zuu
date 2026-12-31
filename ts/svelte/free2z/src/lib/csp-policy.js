@@ -20,27 +20,42 @@ export const SCRIPT_SRC = [
   "https://js.stripe.com",
 ];
 
-// These are the player origins that may serve an actual iframe. The broader
-// list of links eligible for a reader's consent includes provider web pages.
-export const EMBED_FRAME_ORIGINS = /** @type {const} */ ([
-  "https://www.youtube.com",
-  "https://www.youtube-nocookie.com",
-  "https://player.vimeo.com",
-  "https://w.soundcloud.com",
-  "https://open.spotify.com",
-  "https://platform.twitter.com",
-  "https://player.twitch.tv",
-  "https://player.kick.com",
-  "https://iframe.ly",
-  "https://cdn.iframe.ly",
-  "https://iframely.net",
-  "https://cdn.iframely.net",
+/**
+ * Every origin that may serve a reader's embed. This one table decides which
+ * frames the sanitizer keeps (embed-sanitize.ts), which of them get
+ * `allow-same-origin`, and the document's `frame-src`. The broader list of links
+ * eligible for a reader's consent includes provider web pages.
+ *
+ * Iframely answers with a frame on its own origin, and that frame moves on to
+ * the provider's player. The policy applies to that move too, so a player that
+ * is reached only through Iframely needs its own line here.
+ *
+ * `ownOrigin`: the player does not run in an opaque origin. Each was loaded in
+ * one and did not play: they read cookies, local storage or Cache Storage at
+ * startup, or call their own API with a CORS check. An Iframely frame keeps its
+ * sandbox when it moves to the player. Load a new player in an opaque origin
+ * before setting this.
+ */
+export const EMBED_PLAYERS = /** @type {const} */ ([
+  { origin: "https://www.youtube.com", ownOrigin: true },
+  { origin: "https://www.youtube-nocookie.com", ownOrigin: true },
+  { origin: "https://player.vimeo.com", ownOrigin: true },
+  { origin: "https://w.soundcloud.com", ownOrigin: true },
+  { origin: "https://open.spotify.com", ownOrigin: true },
+  { origin: "https://platform.twitter.com", ownOrigin: true },
+  { origin: "https://player.twitch.tv", ownOrigin: true },
+  { origin: "https://player.kick.com", ownOrigin: true },
+  { origin: "https://iframe.ly", ownOrigin: true },
+  { origin: "https://cdn.iframe.ly", ownOrigin: true },
+  { origin: "https://iframely.net", ownOrigin: true },
+  { origin: "https://cdn.iframely.net", ownOrigin: false },
 ]);
+
+export const EMBED_FRAME_ORIGINS = EMBED_PLAYERS.map(({ origin }) => origin);
 
 // Payment and verification frames belong to the application. They are
 // deliberately outside the provider HTML allowed by the embed sanitizer.
-export const FRAME_SRC = /** @type {const} */ ([
-  ...EMBED_FRAME_ORIGINS,
+export const APPLICATION_FRAME_ORIGINS = /** @type {const} */ ([
   "https://www.google.com",
   "https://google.com",
   "https://recaptcha.google.com",
@@ -50,3 +65,5 @@ export const FRAME_SRC = /** @type {const} */ ([
   "https://hooks.stripe.com",
   "https://checkout.stripe.com",
 ]);
+
+export const FRAME_SRC = [...EMBED_FRAME_ORIGINS, ...APPLICATION_FRAME_ORIGINS];

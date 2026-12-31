@@ -8,9 +8,9 @@ from django.conf import settings
 from django.http import HttpResponseNotFound, HttpResponseRedirect
 
 from dj.free2z.routers import Free2zRouter
-from drf_spectacular.views import SpectacularRedocView, SpectacularSwaggerView
+from drf_spectacular.views import SpectacularRedocView
 
-from dj.free2z.schema_view import SchemaView
+from dj.free2z.schema_view import SchemaView, SwaggerView
 
 from dj.apps.g12f import views
 from dj.apps.g12f.views import crawler
@@ -232,7 +232,7 @@ urlpatterns = [
     path('api/schema/', SchemaView.as_view(), name='schema'),
     # Optional UI:
     path('api/schema/swagger-ui/',
-         SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
+         SwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     path('api/schema/redoc/',
          SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
 ]

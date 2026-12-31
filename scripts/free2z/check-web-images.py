@@ -42,7 +42,7 @@ def inspect(kind, image, commit):
         print(run(*options, '--entrypoint=node', image, '-e', "const fs=require('fs');for(const p of ['/usr/local/bin/npm','/usr/local/bin/npx','/usr/local/bin/corepack','/usr/local/bin/yarn'])if(fs.existsSync(p))throw Error(p);if(process.env.PUBLIC_BUILD_SHA!=="+repr(commit)+")throw Error('source identity');import('./build/handler.js')"))
     elif kind == 'static':
         print(run(*options, '--entrypoint=/usr/sbin/nginx', image, '-t'))
-        version = run(*options, '--entrypoint=sh', image, '-ec', '/usr/sbin/nginx -V 2>&1; test -s /base/build/index.html; test -s /base/docsbuild/index.html; test -d /base/dj/free2z/static/admin; test -s /base/bridge-pages/site/free2z.html')
+        version = run(*options, '--entrypoint=sh', image, '-ec', '/usr/sbin/nginx -V 2>&1; test -s /base/build/index.html; test -s /base/docsbuild/index.html; test -d /base/dj/free2z/static/admin; cd /base/dj/free2z/static/drf_spectacular_sidecar; test -s redoc/bundles/redoc.standalone.js; test -s swagger-ui-dist/swagger-ui-bundle.js; test -s swagger-ui-dist/swagger-ui.css; if grep -rl --include=*.html "<script>" /base/docsbuild; then exit 1; fi; test -s /base/bridge-pages/site/free2z.html')
         if '--add-module=/nginx-vod-module' not in version:
             raise ValueError('static server is missing VOD support')
         print(version)

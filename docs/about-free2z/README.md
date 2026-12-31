@@ -12,7 +12,9 @@ npm run build
 ```
 
 The build synchronizes the plain-text legal pages and writes the site to
-`docsbuild/`. `npm run start` runs the local development server. After a build,
+`docsbuild/`. It then moves Docusaurus' inline theme script into a file
+(`scripts/external-scripts.mjs`), because the site is served with
+`script-src 'self'`. `npm run start` runs the local development server. After a build,
 `npm run typecheck` checks the TypeScript sources,
 `npm run test:build-dependencies` checks the overridden build APIs, and
 `node scripts/check-legal-plain.mjs docsbuild` checks the legal-page output.
