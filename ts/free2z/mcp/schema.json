@@ -13419,6 +13419,26 @@
         "tags": [
           "tuzis"
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DonationRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/DonationRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/DonationRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "security": [
           {
             "cookieAuth": []
@@ -21026,6 +21046,26 @@
         "type": "string",
         "description": "* `ltr` - ltr\n* `rtl` - rtl"
       },
+      "DonationRequest": {
+        "type": "object",
+        "description": "A donation of 2Z to the creator in the path.",
+        "properties": {
+          "anon": {
+            "type": "boolean",
+            "default": false,
+            "description": "Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; a field left out, or blank in a form, is false. Anything else is 400."
+          },
+          "amount": {
+            "type": "string",
+            "format": "decimal",
+            "pattern": "^-?\\d{0,14}(?:\\.\\d{0,3})?$",
+            "description": "2Z to transfer, at least 1, rounded to three decimals."
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
       "Earnings": {
         "type": "object",
         "properties": {
@@ -22098,12 +22138,12 @@
       },
       "IdempotentDonationRequest": {
         "type": "object",
-        "description": "The one field the two donation routes parse in common.",
+        "description": "A donation of whole 2Z, sent under an `Idempotency-Key`.",
         "properties": {
           "anon": {
             "type": "boolean",
             "default": false,
-            "description": "Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; anything else is 400."
+            "description": "Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; a field left out, or blank in a form, is false. Anything else is 400."
           },
           "intent": {
             "allOf": [
@@ -27895,7 +27935,7 @@
           },
           "settlement_policy": {
             "type": "integer",
-            "description": "Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`."
+            "description": "Version of the refund terms a purchase made now is recorded under. Send it back as `settlement_policy`. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price."
           },
           "refund_terms": {
             "type": "string",
@@ -28380,7 +28420,7 @@
           "settlement_policy": {
             "type": "integer",
             "minimum": 0,
-            "description": "The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. Leaving it out does not change the terms: under version 1 a failure is refunded in full except when the article or its translation is repeatedly changed or published while the job runs. It never changes the price."
+            "description": "The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. Leaving it out does not change the terms, and it never changes the price. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price."
           }
         },
         "required": [
@@ -28432,7 +28472,7 @@
           },
           "settlement_policy": {
             "type": "integer",
-            "description": "Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`."
+            "description": "Version of the refund terms a purchase made now is recorded under. Send it back as `settlement_policy`. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price."
           },
           "refund_terms": {
             "type": "string",

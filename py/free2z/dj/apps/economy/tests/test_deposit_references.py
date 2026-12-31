@@ -6,17 +6,19 @@ from decimal import Decimal
 
 import pytest
 from django.core.management import CommandError, call_command
-from django.db import connection, connections, transaction
+from django.db import OperationalError, connection, connections, transaction
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from dj.apps.economy import deposit_references
+from dj.apps.economy.deposit_references import ReferenceLookupFailed
 from dj.apps.economy.funding import funding_note_recipient
 from dj.apps.economy.live_zec import purchase_target
 from dj.apps.economy.models import FundingReservation, ZecDepositReference, ZecNoteDisposition
 from dj.apps.economy.tests.test_foundation import activate_for_test
 from dj.apps.economy.tests.test_integration import reset_isolated_policy  # noqa: F401
 from dj.apps.economy.tests.test_live_zec import buyer, notes, price, process, receive  # noqa: F401
+from dj.apps.events.models import Event
 from dj.apps.g12f.paymentd_memo import parse_memo
 from dj.apps.g12f.test_zec_credit_integrity import FakeWallet
 from dj.apps.tuzis.models import ZecCreditReceipt
@@ -225,7 +227,7 @@ def test_a_failed_lookup_holds_its_own_note_and_is_resolved_on_a_later_cycle(
             cursor.execute(f'ALTER TABLE {TABLE}_away RENAME TO {TABLE}')
     assert list(ZecCreditReceipt.objects.values_list('creator_id', flat=True)) == [two.pk]
     assert 'BLOCKED' in out
-    assert 'zec_deposit_reference_lookup_failed error=UndefinedTable' in caplog.text
+    assert 'deposit reference lookup failed (UndefinedTable)' in caplog.text
     assert reference not in out + caplog.text
 
     wallet_cycle(*memos)
@@ -237,11 +239,43 @@ def test_a_failed_lookup_leaves_the_surrounding_transaction_usable(buyer, table_
     note = receive(buyer, tx='a', memo=memo(buyer.username, UNKNOWN))
     plain = receive(buyer, tx='b')
     with transaction.atomic():
-        assert purchase_target(note) is None
+        with pytest.raises(ReferenceLookupFailed):
+            purchase_target(note)
         assert purchase_target(plain) == buyer
     assert notes.prepare_payment_notice(note_id=note.pk, confirmations=0) is None
-    assert held(note)
+    assert process(note).reason == 'deposit_reference_unavailable'
     assert process(plain).receipt.creator_id == buyer.pk
+
+
+def test_a_passing_failure_is_left_to_the_callers_retry(buyer, in_use, monkeypatch):  # noqa: F811
+    price()
+    note = receive(buyer, memo=memo(buyer.username, deposit_references.reference_for(buyer.pk)))
+
+    def busy(**_kwargs):
+        raise OperationalError('canceling statement due to lock timeout')
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ZecDepositReference.objects, 'filter', busy)
+        with pytest.raises(ReferenceLookupFailed) as failed:
+            process(note)
+        assert not failed.value.lasting
+    assert not note.dispositions.filter(kind='pending_resolution').exists()
+    assert process(note).receipt.creator_id == buyer.pk
+
+
+def test_an_announcement_is_deferred_not_finished_when_the_lookup_fails(buyer, in_use, monkeypatch):  # noqa: F811
+    price()
+    note = receive(buyer, memo=memo(buyer.username, deposit_references.reference_for(buyer.pk)))
+    assert notes.prepare_payment_notice(note_id=note.pk, confirmations=0)
+
+    def busy(**_kwargs):
+        raise OperationalError('canceling statement due to lock timeout')
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ZecDepositReference.objects, 'filter', busy)
+        assert not notes.deliver_payment_notice(note_id=note.pk)
+    assert notes.recover_payment_notices() == 1
+    assert Event.objects.filter(type='ZEC_PENDING', receiving_user=buyer).count() == 1
 
 
 def test_the_longest_memo_with_a_reference_is_accepted_by_the_shared_parser():

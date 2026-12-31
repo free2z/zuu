@@ -2674,6 +2674,19 @@ export const DirectionEnum = {
   rtl: 'rtl',
 } as const;
 
+/**
+ * A donation of 2Z to the creator in the path.
+ */
+export interface DonationRequest {
+  /** Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; a field left out, or blank in a form, is false. Anything else is 400. */
+  anon?: boolean;
+  /**
+     * 2Z to transfer, at least 1, rounded to three decimals.
+     * @pattern ^-?\d{0,14}(?:\.\d{0,3})?$
+     */
+  amount: string;
+}
+
 export interface LegalPayee {
   display_name: string;
   jurisdiction: string;
@@ -3311,10 +3324,10 @@ export const IdempotentDonationRequestIntentEnum = {
 } as const;
 
 /**
- * The one field the two donation routes parse in common.
+ * A donation of whole 2Z, sent under an `Idempotency-Key`.
  */
 export interface IdempotentDonationRequest {
-  /** Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; anything else is 400. */
+  /** Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; a field left out, or blank in a form, is false. Anything else is 400. */
   anon?: boolean;
   /**
      * The paid intent. `donation` and `ppv` are separate replay identities even when recipient and amount match. `ppv` is retired: it is accepted only so a receipt recorded before the retirement replays; a new `ppv` request is refused with 400 `ppv_unlock_retired` and moves no 2Z.
@@ -6086,7 +6099,7 @@ export interface TranslationBatchQuote {
   in_flight: number;
   /** Most languages one quote or purchase may name. */
   max_items: number;
-  /** Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`. */
+  /** Version of the refund terms a purchase made now is recorded under. Send it back as `settlement_policy`. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price. */
   settlement_policy: number;
   /** The same terms in one English sentence. Show it before confirming a purchase. */
   refund_terms: string;
@@ -6215,7 +6228,7 @@ export interface TranslationPurchase {
      */
   source_digest?: string;
   /**
-     * The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. Leaving it out does not change the terms: under version 1 a failure is refunded in full except when the article or its translation is repeatedly changed or published while the job runs. It never changes the price.
+     * The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. Leaving it out does not change the terms, and it never changes the price. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price.
      * @minimum 0
      */
   settlement_policy?: number;
@@ -6250,7 +6263,7 @@ export interface TranslationQuote {
   estimated_output_tokens: number;
   /** Provider calls this translation will take. Code blocks are never sent, so a code-heavy article costs less. */
   chunks: number;
-  /** Version of the refund terms a purchase made now is recorded under. Version 1: a failed translation is refunded in full, with one exception -- repeatedly changing or publishing the article or its translation while a job already paid for is generating is settled at metered cost, never more than the price. Show the terms and send this back as `settlement_policy`. */
+  /** Version of the refund terms a purchase made now is recorded under. Send it back as `settlement_policy`. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price. */
   settlement_policy: number;
   /** The same terms in one English sentence. Show it before confirming a purchase. */
   refund_terms: string;

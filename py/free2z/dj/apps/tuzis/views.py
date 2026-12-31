@@ -32,6 +32,7 @@ from .serializers import (
     ConfirmedSubscriptionRequestSerializer,
     ConfirmedSubscriptionResultSerializer,
     DonationAnonymitySerializer,
+    DonationRequestSerializer,
     IdempotentDonationRequestSerializer,
     IdempotentDonationResultSerializer,
     CreditErrorSerializer,
@@ -1385,6 +1386,7 @@ class Donate2Z(APIView):
     ]
     @extend_schema(
         parameters=[DONATION_IDEMPOTENCY_KEY_PARAMETER],
+        request=DonationRequestSerializer,
         responses={
             200: OpenApiResponse(
                 response={"type": "string", "format": "decimal"},

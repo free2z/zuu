@@ -132,7 +132,7 @@ it("keeps an unanswered donation's key across a reload", async () => {
   expect(load().donationKey(donation)).toBe(next);
 });
 
-it("lets a key stand for its donation for one day", () => {
+it("lets a key stand for its donation for one day after it was last sent", () => {
   const { donationKey, DONATION_KEY_LIFE_MS, resolveDonation } =
     require("../donationIdempotency") as typeof import("../donationIdempotency");
   const donation = { payer: "fan", recipient: "star", amount: 10, anon: false };
@@ -146,8 +146,13 @@ it("lets a key stand for its donation for one day", () => {
         )
       : [];
     const key = donationKey(donation, start);
-    expect(donationKey(donation, start + DONATION_KEY_LIFE_MS)).toBe(key);
-    const later = donationKey(donation, start + DONATION_KEY_LIFE_MS + 1);
+    const day = DONATION_KEY_LIFE_MS;
+    expect(donationKey(donation, start + day - 1)).toBe(key);
+    expect(donationKey(donation, start + day + 60_000)).toBe(key);
+    // A clock set back and corrected does not end it.
+    expect(donationKey(donation, start - 3 * day)).toBe(key);
+    expect(donationKey(donation, start + day + 120_000)).toBe(key);
+    const later = donationKey(donation, start + 2 * day + 120_001);
     expect(later).not.toBe(key);
     resolveDonation(donation, later);
     spies.forEach((spy) => spy.mockRestore());
@@ -163,9 +168,8 @@ it("starts the day of a key stored without a date when it is next read", () => {
   const name = Object.keys(localStorage).find(
     (entry) => localStorage.getItem(entry) === first
   ) as string;
-  localStorage.removeItem(`${name}:since`);
+  localStorage.removeItem(`${name}:offered`);
   expect(donationKey(donation, start + 2 * DONATION_KEY_LIFE_MS)).toBe(first);
-  expect(donationKey(donation, start + 3 * DONATION_KEY_LIFE_MS)).toBe(first);
   expect(donationKey(donation, start + 3 * DONATION_KEY_LIFE_MS + 1)).not.toBe(
     first
   );

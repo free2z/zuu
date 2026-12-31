@@ -1341,40 +1341,49 @@ test("an unresolved payment minted by the pre-#1589 build is adopted, not abando
   );
 });
 
-test("a donation key stands for one day, then an equal gift is a new one", () => {
-  const storage = fakeStorage();
+const donationClock = (storage) => {
   const start = 1_800_000_000_000;
-  const at = (ms) =>
-    donationIdempotencyKey(gift(), { storage, now: start + ms });
+  return (ms) => donationIdempotencyKey(gift(), { storage, now: start + ms });
+};
+
+test("a donation key stands for one day after it was last sent", () => {
+  const at = donationClock(fakeStorage());
+  const day = DONATION_KEY_LIFE_MS;
 
   const key = at(0);
-  // Using it does not extend it: the life runs from the first offer.
-  assert.equal(at(DONATION_KEY_LIFE_MS / 2), key);
-  assert.equal(at(DONATION_KEY_LIFE_MS), key);
-  const later = at(DONATION_KEY_LIFE_MS + 1);
+  // A retry late in the day is followed by its own retry a minute later.
+  assert.equal(at(day - 1), key);
+  assert.equal(at(day + 60_000), key);
+  assert.equal(at(2 * day + 60_000), key);
+  const later = at(3 * day + 60_001);
   assert.notEqual(later, key);
-  assert.equal(at(DONATION_KEY_LIFE_MS + 2), later);
+  assert.equal(at(3 * day + 60_002), later);
   // Well inside the receipts the server keeps for a year.
-  assert.ok(DONATION_KEY_LIFE_MS < 365 * 24 * 60 * 60 * 1000);
+  assert.ok(day < 365 * 24 * 60 * 60 * 1000);
+});
+
+test("a clock set back and corrected does not end a key", () => {
+  const at = donationClock(fakeStorage());
+  const day = DONATION_KEY_LIFE_MS;
+  const key = at(0);
+  assert.equal(at(-3 * day), key);
+  assert.equal(at(60_000), key);
 });
 
 test("a key stored without a date starts its day when it is next read", () => {
   const storage = fakeStorage();
-  const start = 1_800_000_000_000;
-  const at = (ms) =>
-    donationIdempotencyKey(gift(), { storage, now: start + ms });
+  const at = donationClock(storage);
+  const day = DONATION_KEY_LIFE_MS;
   const name = `f2z:donation-idempotency:${encodeURIComponent(JSON.stringify({ actor: "fan", creator: "alice", amount: "5", anonymous: false, intent: "donation" }))}`;
 
   storage.setItem(name, A_STORED_KEY);
   assert.equal(at(0), A_STORED_KEY);
-  assert.equal(at(DONATION_KEY_LIFE_MS), A_STORED_KEY);
 
   // Another build stores a key of its own: the older record is not about it.
   const other = "11111111-2222-4333-8444-555555555555";
   storage.setItem(name, other);
-  assert.equal(at(DONATION_KEY_LIFE_MS + 1), other);
-  assert.equal(at(2 * DONATION_KEY_LIFE_MS), other);
-  assert.notEqual(at(2 * DONATION_KEY_LIFE_MS + 2), other);
+  assert.equal(at(2 * day), other);
+  assert.notEqual(at(3 * day + 1), other);
 });
 
 test("a key past its life is not adopted again from the older name", () => {
@@ -1398,7 +1407,7 @@ test("a settled donation leaves no date behind", () => {
   clearDonationIdempotencyKey(gift(), { storage });
   const name = `f2z:donation-idempotency:${encodeURIComponent(JSON.stringify({ actor: "fan", creator: "alice", amount: "5", anonymous: false, intent: "donation" }))}`;
   assert.equal(storage.getItem(name), null);
-  assert.equal(storage.getItem(`${name}:since`), null);
+  assert.equal(storage.getItem(`${name}:offered`), null);
 });
 
 test("a settled payment can never re-adopt the pre-#1589 key", () => {

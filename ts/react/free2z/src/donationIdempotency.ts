@@ -5,11 +5,11 @@
 // sends the same request and the server replays it instead of moving the 2Z
 // again.
 //
-// A key stands for its donation for one day; the same gift sent later is a new
-// one.
+// A key stands for its donation for one day after it was last sent; the same
+// gift sent later is a new one.
 //
 // The storage names are the Svelte app's (`donationStorageKey` and
-// `donationSinceName` in subscribe-idempotency.js). Both bundles are served
+// `donationOfferedName` in subscribe-idempotency.js). Both bundles are served
 // from one origin, and a donor who meets one after the other is still making
 // one donation.
 
@@ -28,7 +28,7 @@ export type Donation = {
 
 export const DONATION_KEY_LIFE_MS = 24 * 60 * 60 * 1000;
 
-type Held = { key: string; since: number };
+type Held = { key: string; offered: number };
 
 // Covers a browser that blocks storage: the key then lives as long as the page.
 const memory = new Map<string, Held>();
@@ -45,17 +45,16 @@ function slot({ payer, recipient, amount, anon }: Donation): string {
   )}`;
 }
 
-/** The stored key and when it was first offered; one without a date is new. */
+/** The stored key and when it was last offered; `now` if that is not recorded. */
 function read(name: string, now: number): Held | undefined {
   try {
     const key = localStorage.getItem(name);
     if (key && UUID_V4.test(key)) {
-      const [stamped, at] = (localStorage.getItem(`${name}:since`) ?? "").split(
-        " "
-      );
-      const since = Number(at);
-      const dated = stamped === key && since > 0 && since <= now;
-      return { key, since: dated ? since : now };
+      const [recorded, at] = (
+        localStorage.getItem(`${name}:offered`) ?? ""
+      ).split(" ");
+      const known = recorded === key && Number(at) > 0;
+      return { key, offered: known ? Number(at) : now };
     }
   } catch {
     // Storage is blocked.
@@ -67,13 +66,15 @@ function read(name: string, now: number): Held | undefined {
 export function donationKey(donation: Donation, now = Date.now()): string {
   const name = slot(donation);
   let held = read(name, now);
-  if (!held || now - held.since > DONATION_KEY_LIFE_MS) {
-    held = { key: mintKey(), since: now };
+  if (!held || now - held.offered > DONATION_KEY_LIFE_MS) {
+    held = { key: mintKey(), offered: now };
   }
+  // Never move the record back: the clock may be the one that is wrong.
+  held = { key: held.key, offered: Math.max(held.offered, now) };
   memory.set(name, held);
   try {
     localStorage.setItem(name, held.key);
-    localStorage.setItem(`${name}:since`, `${held.key} ${held.since}`);
+    localStorage.setItem(`${name}:offered`, `${held.key} ${held.offered}`);
   } catch {
     // Storage is blocked or full.
   }
@@ -90,7 +91,7 @@ export function resolveDonation(donation: Donation, key: string): void {
   try {
     if (localStorage.getItem(name) !== key) return;
     localStorage.removeItem(name);
-    localStorage.removeItem(`${name}:since`);
+    localStorage.removeItem(`${name}:offered`);
   } catch {
     // Storage is blocked.
   }

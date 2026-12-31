@@ -125,11 +125,23 @@ class DonationAnonymitySerializer(serializers.Serializer):
         required=False,
         default=False,
         help_text="Hide the donor's name from the recipient. A boolean, or "
-                  "`true`/`false` as text; anything else is 400.",
+                  "`true`/`false` as text; a field left out, or blank in a "
+                  "form, is false. Anything else is 400.",
+    )
+
+
+class DonationRequestSerializer(DonationAnonymitySerializer):
+    """A donation of 2Z to the creator in the path."""
+
+    amount = serializers.DecimalField(
+        max_digits=17, decimal_places=3, min_value=1,
+        help_text="2Z to transfer, at least 1, rounded to three decimals.",
     )
 
 
 class IdempotentDonationRequestSerializer(DonationAnonymitySerializer):
+    """A donation of whole 2Z, sent under an `Idempotency-Key`."""
+
     intent = serializers.ChoiceField(
         choices=("donation", "ppv"),
         required=False,

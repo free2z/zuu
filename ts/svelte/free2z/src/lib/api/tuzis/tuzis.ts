@@ -29,6 +29,7 @@ import type {
   ConfirmedSubscriptionRequest,
   ConfirmedSubscriptionResult,
   CreditError,
+  DonationRequest,
   IdempotentDonationRequest,
   IdempotentDonationResult,
   InsufficientFundsError,
@@ -124,12 +125,15 @@ export const createTuzisDonateIdempotentCreate = <TError = CreditError | Insuffi
  */
 export const tuzisDonateCreate = (
     username: string,
+    donationRequest: DonationRequest,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<string>(
-      {url: `/api/tuzis/donate/${apiPathSegment(username)}`, method: 'POST', signal
+      {url: `/api/tuzis/donate/${apiPathSegment(username)}`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: donationRequest, signal
     },
       options);
     }
@@ -154,9 +158,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof tuzisDonateCreate>>, TuzisDonateCreateMutationVariables> = (props) => {
-          const {username} = props ?? {};
+          const {username,data} = props ?? {};
 
-          return  tuzisDonateCreate(username,requestOptions)
+          return  tuzisDonateCreate(username,data,requestOptions)
         }
 
 
@@ -167,9 +171,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type TuzisDonateCreateMutationResult = NonNullable<Awaited<ReturnType<typeof tuzisDonateCreate>>>
-
+    export type TuzisDonateCreateMutationBody = DonationRequest
     export type TuzisDonateCreateMutationError = CreditError | InsufficientFundsError
-    export type TuzisDonateCreateMutationVariables = {username: string}
+    export type TuzisDonateCreateMutationVariables = {username: string;data: DonationRequest}
 
     /** Donate 2Z to the creator in the url */
 export const createTuzisDonateCreate = <TError = CreditError | InsufficientFundsError,

@@ -1326,10 +1326,9 @@ const DONATION_STORAGE_PREFIX = "f2z:donation-idempotency:";
 const INTENT_STORAGE_PREFIX = "f2z:intent:";
 
 /**
- * How long a stored donation key stands for the donation it was made for. A
- * person retries a lost answer within the day; the same gift sent later is a
- * new one. Far shorter than the server keeps its receipts, so a key is always
- * dropped while the server could still replay it.
+ * How long after it was last sent a stored donation key stands for its
+ * donation. A person retries a lost answer within the day; the same gift sent
+ * later is a new one. Far shorter than the server keeps its receipts.
  */
 export const DONATION_KEY_LIFE_MS = 24 * 60 * 60 * 1000;
 
@@ -1637,55 +1636,50 @@ function rememberRefusal(storage, to, refused) {
 }
 
 /**
- * Where a donation bucket records when its key was first offered. The record
- * names the key, so it never speaks for a later key an older build stored in
- * the same bucket. The classic app reads and writes the same record.
+ * Where a donation bucket records when its key was last offered for sending.
+ * The record names the key, so it never speaks for a later key an older build
+ * stored in the same bucket. The classic app reads and writes the same record.
  *
  * @param {string} name
  * @returns {string}
  */
-function donationSinceName(name) {
-  return `${name}:since`;
+function donationOfferedName(name) {
+  return `${name}:offered`;
 }
 
 /**
- * Whether `key` has been offered from this bucket for longer than its life.
- * A key with no record starts its life now.
+ * When `key` was last offered from this bucket; `now` if that is not recorded.
  *
  * @param {Storage | null} storage
  * @param {string} name
  * @param {string} key
  * @param {number} now
- * @returns {boolean}
+ * @returns {number}
  */
-function donationKeyIsPastItsLife(storage, name, key, now) {
-  const [stampedKey, stamped] = (
-    rawRead(storage, donationSinceName(name)) ?? ""
+function donationOfferedAt(storage, name, key, now) {
+  const [recordedKey, at] = (
+    rawRead(storage, donationOfferedName(name)) ?? ""
   ).split(" ");
-  const since = Number(stamped);
-  if (stampedKey === key && since > 0 && since <= now)
-    return now - since > DONATION_KEY_LIFE_MS;
-  stampDonationKey(storage, name, key, now);
-  return false;
+  return recordedKey === key && Number(at) > 0 ? Number(at) : now;
 }
 
 /**
  * @param {Storage | null} storage
  * @param {string} name
  * @param {string} key
- * @param {number} now
+ * @param {number} at
  */
-function stampDonationKey(storage, name, key, now) {
+function recordDonationOffer(storage, name, key, at) {
   try {
-    storage?.setItem(donationSinceName(name), `${key} ${now}`);
+    storage?.setItem(donationOfferedName(name), `${key} ${at}`);
   } catch {
     // Without the record the key keeps protecting its donation, only longer.
   }
 }
 
 /**
- * Keep a donation/PPV key stable across an ambiguous response and reload, for
- * `DONATION_KEY_LIFE_MS`.
+ * Keep a donation/PPV key stable across an ambiguous response and reload, until
+ * `DONATION_KEY_LIFE_MS` after it was last offered.
  *
  * Call this only AFTER `ensureAuthenticated()` has resolved to a user and
  * pass that user as `actor`; it throws otherwise. See `requireActor`.
@@ -1700,7 +1694,12 @@ export function donationIdempotencyKey(identity, deps = {}) {
   const name = donationStorageKey(identity);
   const held = readUsableKey(storage, name);
   if (held !== undefined) {
-    if (!donationKeyIsPastItsLife(storage, name, held, now)) return held;
+    const offered = donationOfferedAt(storage, name, held, now);
+    if (now - offered <= DONATION_KEY_LIFE_MS) {
+      // Never move the record back: the clock may be the one that is wrong.
+      recordDonationOffer(storage, name, held, Math.max(offered, now));
+      return held;
+    }
     try {
       clearDonationIdempotencyKey(identity, { storage, expectedKey: held });
     } catch (error) {
@@ -1716,7 +1715,7 @@ export function donationIdempotencyKey(identity, deps = {}) {
       name,
       identity.actor,
     ) ?? mintAndStore(storage, name);
-  stampDonationKey(storage, name, key, now);
+  recordDonationOffer(storage, name, key, now);
   return key;
 }
 
@@ -1752,7 +1751,7 @@ export function clearDonationIdempotencyKey(identity, deps = {}) {
     );
   }
   removeSettlement(storage, name);
-  forget(storage, donationSinceName(name));
+  forget(storage, donationOfferedName(name));
 }
 
 /**

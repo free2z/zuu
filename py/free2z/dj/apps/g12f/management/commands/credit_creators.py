@@ -51,6 +51,7 @@ from django.core.management.base import BaseCommand, CommandError
 from zcashrpc.paymentd_mode import legacy_buy_producer
 
 from zcashrpc.client import Client
+from dj.apps.economy.deposit_references import ReferenceLookupFailed
 from dj.apps.g12f.models.creator import Creator
 from dj.apps.tuzis.zec import (
     CREDIT_BLOCKED_SIGNAL, CREDIT_UNBACKED_SIGNAL, AlreadyCredited,
@@ -727,6 +728,11 @@ class Command(BaseCommand):
                 creator = funding_note_recipient(memo_plain=ascii_memo, username=username)
                 if creator is None:
                     raise Creator.DoesNotExist
+            except ReferenceLookupFailed as exc:
+                # This note alone waits: the wallet reports it again next cycle.
+                failed += 1
+                print(BLOCKED.format(reason=f"could not resolve {txid}:{output_index}: {exc}"))
+                continue
             except Creator.DoesNotExist:
                 # Past `act == "buy_2z"` this is a real payment with a
                 # recipient we cannot resolve -- a typo, a renamed or deleted
@@ -893,7 +899,7 @@ class Command(BaseCommand):
                 creator = funding_note_recipient(memo_plain=ascii_memo, username=username)
                 if creator is None:
                     raise Creator.DoesNotExist
-            except Creator.DoesNotExist:
+            except (Creator.DoesNotExist, ReferenceLookupFailed):
                 # Deliberately quiet HERE and loud later. The confirmed pass
                 # pages for exactly this, and paging twice for one payment --
                 # once while it is merely young -- would train the responder

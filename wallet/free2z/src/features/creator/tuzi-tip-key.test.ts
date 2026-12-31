@@ -25,14 +25,17 @@ it("keeps an unanswered tip's key across a restart of the app", async () => {
   expect((await restart()).tuziTipKey(tip)).toBe(next);
 });
 
-it("lets a key stand for its tip for one day", async () => {
+it("lets a key stand for its tip for one day after it was last sent", async () => {
   const start = 1_800_000_000_000;
-  const { TUZI_TIP_KEY_LIFE_MS, tuziTipKey } = await restart();
+  const { TUZI_TIP_KEY_LIFE_MS: day, tuziTipKey } = await restart();
   const key = tuziTipKey(tip, start);
-  expect(tuziTipKey(tip, start + TUZI_TIP_KEY_LIFE_MS)).toBe(key);
+  expect(tuziTipKey(tip, start + day - 1)).toBe(key);
   const later = await restart();
-  expect(later.tuziTipKey(tip, start + TUZI_TIP_KEY_LIFE_MS)).toBe(key);
-  expect(later.tuziTipKey(tip, start + TUZI_TIP_KEY_LIFE_MS + 1)).not.toBe(key);
+  expect(later.tuziTipKey(tip, start + day + 60_000)).toBe(key);
+  // A clock set back and corrected does not end it.
+  expect(later.tuziTipKey(tip, start - 3 * day)).toBe(key);
+  expect(later.tuziTipKey(tip, start + day + 120_000)).toBe(key);
+  expect(later.tuziTipKey(tip, start + 2 * day + 120_001)).not.toBe(key);
 });
 
 it("still keeps the key while the page lives when storage is unavailable", async () => {

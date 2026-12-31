@@ -305,9 +305,9 @@ def refund_terms(recorded):
     if may_bill_under_policy(recorded):
         return (
             "Refunded in full if the translation fails, with one exception: "
-            "if you repeatedly change or publish the article or its "
-            "translation while it runs, the work already done is charged, "
-            "never more than the price."
+            "if you keep changing the article, or changing or publishing its "
+            "translation, while translations of it are running, the work "
+            "already done is charged, never more than the price."
         )
     return "Refunded in full if the translation fails."
 

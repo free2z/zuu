@@ -18,10 +18,25 @@ import re
 import secrets
 
 from django.conf import settings
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, OperationalError, transaction
 
 logger = logging.getLogger(__name__)
 PATTERN = re.compile(r'dep_[a-z2-7]{32}')
+
+
+class ReferenceLookupFailed(Exception):
+    """The database could not say whose reference this is.
+
+    Not the same as an unknown reference: the answer may exist. ``lasting``
+    tells a failure that repeats until someone changes the deployment, such as
+    a missing table, from one that passes, such as a timeout. Only the type of
+    the database error is kept, because its text can quote the statement.
+    """
+
+    def __init__(self, error):
+        self.lasting = not isinstance(error, OperationalError)
+        super().__init__('deposit reference lookup failed '
+            f'({type(error.__cause__ or error).__name__})')
 
 
 def enabled():
@@ -61,11 +76,10 @@ def named_in(memo_plain):
 
 
 def _account_id(reference):
-    """The account ``reference`` belongs to, or ``None``.
+    """The account ``reference`` belongs to, or ``None`` if there is none.
 
-    A database error is also ``None``. Notes are read in one loop, so an error
-    while resolving one of them holds that note and leaves the rest alone. The
-    lookup has its own savepoint for the same reason.
+    The lookup has its own savepoint, so a caller that sets one note aside goes
+    on with the others in the same transaction.
     """
     from .models import ZecDepositReference
     try:
@@ -73,10 +87,9 @@ def _account_id(reference):
             return ZecDepositReference.objects.filter(
                 reference=reference).values_list('account_id', flat=True).first()
     except DatabaseError as exc:
-        # The error's text can quote the statement, so only its type is logged.
-        logger.error('zec_deposit_reference_lookup_failed error=%s',
-            type(exc.__cause__ or exc).__name__)
-        return None
+        failure = ReferenceLookupFailed(exc)
+        logger.error('zec_deposit_reference_lookup_failed: %s', failure)
+        raise failure from None
 
 
 def recipient(*, memo_plain, username, bound_to=None):
@@ -84,6 +97,8 @@ def recipient(*, memo_plain, username, bound_to=None):
 
     That is the username's account, if a reference in the memo agrees.
     ``bound_to`` is the account an earlier observation bound the note to.
+    Raises :class:`ReferenceLookupFailed`; every reader of notes sets that note
+    aside and goes on.
     """
     from dj.apps.g12f.models import Creator
     named = Creator.objects.filter(username=username)

@@ -11,6 +11,8 @@ an untyped blob.
 """
 from rest_framework import serializers
 
+from dj.apps.g12f.translation import settlement
+
 
 class TranslationErrorSerializer(serializers.Serializer):
     """Every non-2xx answer except 402 on these routes has this shape."""
@@ -63,12 +65,10 @@ REFUND_TERMS_HELP = (
     "purchase."
 )
 QUOTED_SETTLEMENT_POLICY_HELP = (
-    "Version of the refund terms a purchase made now is recorded under. "
-    "Version 1: a failed translation is refunded in full, with one exception "
-    "-- repeatedly changing or publishing the article or its translation while "
-    "a job already paid for is generating is settled at metered cost, never "
-    "more than the price. Show the terms and send this back as "
-    "`settlement_policy`."
+    "Version of the refund terms a purchase made now is recorded under. Send "
+    "it back as `settlement_policy`. "
+    f"Version {settlement.METERED_POLICY_VERSION}: "
+    + settlement.refund_terms(settlement.METERED_POLICY_VERSION)
 )
 
 
@@ -167,10 +167,9 @@ class TranslationPurchaseSerializer(serializers.Serializer):
             "every purchase is recorded under the server's current version, "
             "and one that names a different version is refused with 409 "
             "`settlement_policy_changed` before anything is charged. Leaving "
-            "it out does not change the terms: under version 1 a failure is "
-            "refunded in full except when the article or its translation is "
-            "repeatedly changed or published while the job runs. It never "
-            "changes the price."
+            "it out does not change the terms, and it never changes the price. "
+            f"Version {settlement.METERED_POLICY_VERSION}: "
+            + settlement.refund_terms(settlement.METERED_POLICY_VERSION)
         ),
     )
 

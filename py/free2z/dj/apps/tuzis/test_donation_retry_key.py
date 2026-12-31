@@ -140,23 +140,26 @@ def test_any_other_anon_is_refused_alike_on_both_routes(pair, route, anon):
 
 
 @pytest.mark.django_db
-def test_a_form_post_spells_anon_as_text(pair):
+@pytest.mark.parametrize("anon, hidden", [
+    ("true", True), ("False", False), ("", False),
+])
+def test_a_form_post_spells_anon_as_text(pair, anon, hidden):
     fan, star = pair
     client = APIClient()
     client.force_authenticate(user=fan)
-    for anon, hidden in (("true", True), ("False", False), ("", False)):
-        key = new_key()
-        for route in ("donate", "donate-idempotent"):
-            response = client.post(
-                f"/api/tuzis/{route}/{star.username}",
-                {"amount": "10", "anon": anon}, format="multipart",
-                HTTP_IDEMPOTENCY_KEY=key,
-            )
-            assert response.status_code == 200, response.content
-        received = Event.objects.filter(
-            payee=star, type="DONATION_RECEIVED").latest("pk")
-        assert (received.contributor is None) is hidden
-    assert balance(star) == Decimal("30")
+    key = new_key()
+
+    for route in ("donate", "donate-idempotent"):
+        response = client.post(
+            f"/api/tuzis/{route}/{star.username}",
+            {"amount": "10", "anon": anon}, format="multipart",
+            HTTP_IDEMPOTENCY_KEY=key,
+        )
+        assert response.status_code == 200, response.content
+
+    received = Event.objects.get(payee=star, type="DONATION_RECEIVED")
+    assert (received.contributor is None) is hidden
+    assert balance(star) == Decimal("10")
 
 
 @pytest.mark.django_db
