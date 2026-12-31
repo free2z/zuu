@@ -17,9 +17,13 @@ from dj.free2z.throttling import (
 )
 from . import password_admission
 from .models import OTPSecret
+from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 
 from .serializers import (
+    DisableOTPRequestSerializer,
+    OTPErrorSerializer,
+    OTPMessageSerializer,
     PasswordTokenErrorSerializer,
     PasswordTokenLoginSerializer,
     PasswordTokenResponseSerializer,
@@ -199,10 +203,52 @@ class EnableOTPView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+class DeleteWithBodyAutoSchema(AutoSchema):
+    """Publish the request body of a DELETE that reads one.
+
+    drf-spectacular leaves it out for every DELETE, and the generated clients
+    then have no argument to send it with.
+    """
+
+    def _get_request_body(self, direction='request'):
+        if self.method != 'DELETE':
+            return super()._get_request_body(direction)
+        self.method = 'POST'
+        try:
+            return super()._get_request_body(direction)
+        finally:
+            self.method = 'DELETE'
+
+
 class DisableOTPView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [BruteRateThrottle]
+    schema = DeleteWithBodyAutoSchema()
 
+    @extend_schema(
+        description=(
+            "Turn two-factor authentication off. Send a current authenticator "
+            "code as `token`, or the account password as `password`."
+        ),
+        request={"application/json": DisableOTPRequestSerializer},
+        responses={
+            200: OTPMessageSerializer,
+            400: OpenApiResponse(
+                OTPErrorSerializer, "Two-factor authentication is not on.",
+            ),
+            403: OpenApiResponse(
+                OTPErrorSerializer,
+                "No current code or correct password was sent.",
+            ),
+            429: OpenApiResponse(
+                OTPErrorSerializer,
+                "Too many attempts. `Retry-After` gives the wait in seconds.",
+            ),
+            503: OpenApiResponse(
+                OTPErrorSerializer, "Temporarily unavailable.",
+            ),
+        },
+    )
     def delete(self, request):
         user = request.user
 

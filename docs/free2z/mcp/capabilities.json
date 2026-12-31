@@ -2351,7 +2351,7 @@
       "operation_id": "otp_disable_destroy",
       "method": "DELETE",
       "path": "/api/otp/disable/",
-      "summary": "",
+      "summary": "Turn two-factor authentication off. Send a current authenticator code as `token`, or the account password as `password`.",
       "supported": false,
       "keywords": "",
       "reason": "Identity, credential or account security operation requires its native authentication context.",

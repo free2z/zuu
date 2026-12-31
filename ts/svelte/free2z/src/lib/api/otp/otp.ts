@@ -21,6 +21,12 @@ import type {
   QueryKey
 } from '@tanstack/svelte-query';
 
+import type {
+  DisableOTPRequest,
+  OTPError,
+  OTPMessage
+} from '../f2z.schemas.ts';
+
 import { customInstance } from '.././mutator.ts';
 
 
@@ -28,14 +34,19 @@ type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
 
+/**
+ * Turn two-factor authentication off. Send a current authenticator code as `token`, or the account password as `password`.
+ */
 export const otpDisableDestroy = (
-
+    disableOTPRequest?: DisableOTPRequest,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<void>(
-      {url: `/api/otp/disable/`, method: 'DELETE', signal
+      return customInstance<OTPMessage>(
+      {url: `/api/otp/disable/`, method: 'DELETE',
+      headers: {'Content-Type': 'application/json', },
+      data: disableOTPRequest, signal
     },
       options);
     }
@@ -45,9 +56,9 @@ export const otpDisableDestroy = (
 
 export const getOtpDisableDestroyMutationKey = () => ['otpDisableDestroy'] as const;
 
-export const getOtpDisableDestroyMutationOptions = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpDisableDestroy>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
-): CreateMutationOptions<Awaited<ReturnType<typeof otpDisableDestroy>>, TError,void, TContext> => {
+export const getOtpDisableDestroyMutationOptions = <TError = OTPError,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpDisableDestroy>>, TError,OtpDisableDestroyMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): CreateMutationOptions<Awaited<ReturnType<typeof otpDisableDestroy>>, TError,OtpDisableDestroyMutationVariables, TContext> => {
 
 const mutationKey = getOtpDisableDestroyMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -59,10 +70,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof otpDisableDestroy>>, void> = () => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof otpDisableDestroy>>, OtpDisableDestroyMutationVariables> = (props) => {
+          const {data} = props ?? {};
 
-
-          return  otpDisableDestroy(requestOptions)
+          return  otpDisableDestroy(data,requestOptions)
         }
 
 
@@ -73,16 +84,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type OtpDisableDestroyMutationResult = NonNullable<Awaited<ReturnType<typeof otpDisableDestroy>>>
+    export type OtpDisableDestroyMutationBody = DisableOTPRequest | undefined
+    export type OtpDisableDestroyMutationError = OTPError
+    export type OtpDisableDestroyMutationVariables = {data?: DisableOTPRequest}
 
-    export type OtpDisableDestroyMutationError = unknown
-
-
-    export const createOtpDisableDestroy = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpDisableDestroy>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+    /** Turn two-factor authentication off. Send a current authenticator code as `token`, or the account password as `password`. */
+export const createOtpDisableDestroy = <TError = OTPError,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpDisableDestroy>>, TError,OtpDisableDestroyMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof otpDisableDestroy>>,
         TError,
-        void,
+        OtpDisableDestroyMutationVariables,
         TContext
       > => {
       return createMutation(getOtpDisableDestroyMutationOptions(options));

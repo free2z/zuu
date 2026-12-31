@@ -9,6 +9,7 @@ the second factor: a current TOTP token or the account password.
 Real Postgres per project rule; the OTP boundary is pure ORM + pyotp, no
 external service to stub.
 """
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -16,6 +17,8 @@ import pyotp
 import pyotp.totp
 import pytest
 from django.core.cache import cache
+from drf_spectacular.generators import SchemaGenerator
+from rest_framework.test import APIClient
 
 from dj.apps.otp.models import OTPSecret
 from dj.apps.otp.test_clock import pin_pyotp_212_clock
@@ -171,3 +174,44 @@ def test_disable_when_not_enabled_is_400_not_500(api_client, creator_factory):
     response = api_client.delete("/api/otp/disable/")
 
     assert response.status_code == 400, response.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("proof", ["token", "password"])
+def test_a_signed_in_browser_sends_either_proof_in_a_json_body(
+    creator_factory, proof,
+):
+    """The website's request: session cookie, CSRF header, DELETE with a body."""
+    user = creator_factory(password="s3cret-pw")
+    secret = _enable_otp(user, _TEST_TOTP_SECRET)
+    client = APIClient(enforce_csrf_checks=True)
+    client.force_login(user)
+    csrf = "c" * 32
+    client.cookies["csrftoken"] = csrf
+    value = pyotp.TOTP(secret).now() if proof == "token" else "s3cret-pw"
+
+    def send(body):
+        cache.clear()
+        return client.delete(
+            "/api/otp/disable/", json.dumps(body),
+            content_type="application/json", HTTP_X_CSRFTOKEN=csrf,
+        )
+
+    bare = send({})
+    assert bare.status_code == 403, bare.content
+    assert "password is required to disable MFA" in bare.json()["message"]
+
+    done = send({proof: value})
+    assert done.status_code == 200, done.content
+    assert not OTPSecret.objects.filter(user=user).exists()
+
+
+def test_the_published_schema_declares_the_request_body():
+    """The generated clients take their argument from here."""
+    schema = SchemaGenerator().get_schema(request=None, public=True)
+    operation = schema["paths"]["/api/otp/disable/"]["delete"]
+
+    ref = operation["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+    body = schema["components"]["schemas"][ref.rsplit("/", 1)[1]]
+    assert set(body["properties"]) == {"token", "password"}
+    assert {"200", "400", "403", "429"} <= set(operation["responses"])

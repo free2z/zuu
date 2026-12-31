@@ -2707,6 +2707,7 @@
     },
     "security": {
       "activateMfa": "Activer la MFA",
+      "authenticatorCodeHint": "Saisissez le code actuel à 6 chiffres de votre application d’authentification.",
       "changePassword": "Modifier le mot de passe",
       "copySecret": "Copier la clé secrète",
       "currentPassword": "Mot de passe actuel",
@@ -2718,13 +2719,15 @@
         "fetchMfaStatus": "Impossible de vérifier l’état de la MFA.",
         "newPasswordRequired": "Saisissez un nouveau mot de passe.",
         "startMfaSetup": "Impossible de lancer la configuration de la MFA.",
+        "tooManyAttempts": "Trop de tentatives. Patientez {duration} puis réessayez.",
+        "tooManyAttemptsNoWait": "Trop de tentatives. Patientez quelques minutes puis réessayez.",
         "updatePassword": "Impossible de modifier le mot de passe.",
         "verificationCodeRequired": "Saisissez le code de vérification à 6 chiffres.",
         "verifyMfa": "Impossible de vérifier la MFA."
       },
       "loading": "Chargement",
       "manageMfa": "Gérer la MFA",
-      "manageMfaDescription": "L’authentification multifacteur ajoute une étape supplémentaire lors de la connexion. Vous pouvez la désactiver ci-dessous.",
+      "manageMfaDescription": "L’authentification multifacteur ajoute une étape supplémentaire lors de la connexion. Pour la désactiver, confirmez votre identité.",
       "manageSettings": "Gérer les paramètres",
       "mfaActivationDescription": "Activez l’authentification multifacteur pour renforcer au maximum la sécurité.",
       "mfaAlreadyEnabled": "La MFA est déjà activée. Désactivez-la avant d’enregistrer un nouvel authentificateur.",
@@ -2748,6 +2751,8 @@
       "setupMfaDescription": "Scannez le code QR avec votre application d’authentification, puis saisissez le code à 6 chiffres pour confirmer.",
       "updatePassword": "Mettre à jour le mot de passe",
       "updating": "Mise à jour…",
+      "useCodeInstead": "Utiliser plutôt un code d’authentification",
+      "usePasswordInstead": "Utiliser plutôt votre mot de passe",
       "vaultAccess": "Accès sécurisé",
       "vaultDescription": "Modifiez et gérez les identifiants de votre compte.",
       "reauthenticate": "Connectez-vous avec une méthode existante avant d’ajouter un mot de passe. Revenez ensuite à ce formulaire pour enregistrer."

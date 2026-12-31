@@ -18,7 +18,11 @@ the rest of the MFA coverage in ``dj/apps/test_totp_credential_issuers.py``.
 Real Postgres, per the project rule; nothing here is mocked.
 """
 
+import json
+
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -138,6 +142,65 @@ def test_a_spent_or_unknown_link_says_invalid(creator_factory, used):
         "message": "Invalid token.",
         "code": "token_invalid",
     }
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "synthetic",
+        "00000000-0000-0000-0000-00000000000g",
+        "a\x00b",
+        "\ud800",
+        "x" * 5000,
+        12345,
+        -1,
+        1.5,
+        True,
+        ["synthetic"],
+        {"token": "synthetic"},
+    ],
+    ids=lambda value: repr(value)[:24],
+)
+def test_a_malformed_token_is_answered_like_an_unknown_one(
+    creator_factory, token,
+):
+    """Same status, same body, and the same lookup behind them."""
+    user = creator_factory(password=OLD_PASSWORD)
+    link = _reset_link(user)
+
+    def answer(value):
+        client = APIClient()
+        with CaptureQueriesContext(connection) as queries:
+            # Serialized here: the test client's encoder refuses a lone
+            # surrogate that a client can still send as an escape.
+            response = client.post(
+                DO_RESET_URL,
+                json.dumps({"token": value, "password": GOOD_PASSWORD}),
+                content_type="application/json",
+            )
+        lookups = [q for q in queries if "emails_passwordresettoken" in q["sql"]]
+        return response, len(lookups)
+
+    unknown, unknown_lookups = answer("6ec94de1-5a4a-4b1c-9f3d-0a4f7d1c2b3e")
+    malformed, malformed_lookups = answer(token)
+
+    assert malformed.status_code == unknown.status_code == 400
+    assert malformed.json() == unknown.json() == {
+        "message": "Invalid token.",
+        "code": "token_invalid",
+    }
+    assert malformed_lookups == unknown_lookups == 1
+    link.refresh_from_db()
+    assert link.used is False
+
+
+def test_every_spelling_of_a_live_token_still_works(creator_factory):
+    user = creator_factory(password=OLD_PASSWORD)
+    link = _reset_link(user)
+
+    response = _post({"token": link.token.hex.upper(), "password": GOOD_PASSWORD})
+
+    assert response.status_code == 200, response.content
 
 
 def test_an_oversized_otp_is_an_invalid_otp(creator_factory):

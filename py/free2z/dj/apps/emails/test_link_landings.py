@@ -15,6 +15,7 @@ already had and must not lose: the account-first lock ordering, the re-check of
 the locked row, the already-opted-out short circuit, replay behaviour, and the
 ``anon-link`` throttle.
 """
+import json
 import re
 from datetime import timedelta
 from unittest import mock
@@ -176,6 +177,44 @@ def test_confirm_with_an_unknown_token_is_404(api_client, pending_email, method)
     assert pending_email.confirmed_at is None
 
 
+# Query strings: a NUL, and a byte sequence that is not UTF-8.
+_MALFORMED_QUERY_TOKENS = ["a%00b", "%ed%a0%80"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("token", _MALFORMED_QUERY_TOKENS)
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_confirm_answers_a_malformed_token_like_an_unknown_one(
+    api_client, pending_email, method, token,
+):
+    unknown = getattr(api_client, method)(f"{CONFIRM_URL}?token=nope")
+    malformed = getattr(api_client, method)(f"{CONFIRM_URL}?token={token}")
+
+    assert malformed.status_code == unknown.status_code == 404
+    assert malformed.content == unknown.content
+    pending_email.refresh_from_db()
+    assert pending_email.confirmed_at is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("token", ["a\x00b", "\ud800"], ids=["nul", "surrogate"])
+def test_confirm_answers_a_malformed_body_token_like_an_unknown_one(
+    api_client, pending_email, token,
+):
+    def post(value):
+        # Serialized here: the test client's encoder refuses a lone surrogate
+        # that a client can still send as an escape.
+        return api_client.post(
+            CONFIRM_URL, json.dumps({"token": value}),
+            content_type="application/json",
+        )
+
+    unknown, malformed = post("nope"), post(token)
+
+    assert malformed.status_code == unknown.status_code == 404
+    assert malformed.content == unknown.content
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize("method", ["get", "post"])
 def test_confirm_with_an_expired_token_is_404(api_client, pending_email, method):
@@ -330,6 +369,24 @@ def test_opt_out_with_a_wrong_token_is_404(api_client, confirmed_email, method):
     assert response.status_code == 404, response.content
     assert Email.objects.filter(pk=confirmed_email.pk).exists()
     assert not OptOutEmail.objects.filter(email=confirmed_email.email).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("token", _MALFORMED_QUERY_TOKENS)
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_opt_out_answers_a_malformed_token_like_an_unknown_one(
+    api_client, confirmed_email, method, token,
+):
+    """Both URL shapes: the token as the path, and beside the address."""
+    for url in (
+        f"/api/emails/opt-out/{token}",
+        f"{_opt_out_url(confirmed_email.email)}?token={token}",
+    ):
+        response = getattr(api_client, method)(url)
+        assert response.status_code == 404, (url, response.content)
+
+    assert Email.objects.filter(pk=confirmed_email.pk).exists()
+    assert not OptOutEmail.objects.exists()
 
 
 @pytest.mark.django_db

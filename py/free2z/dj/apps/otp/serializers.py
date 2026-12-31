@@ -5,6 +5,29 @@ class VerifyOTPSerializer(serializers.Serializer):
     token = serializers.CharField(max_length=10)
 
 
+class DisableOTPRequestSerializer(serializers.Serializer):
+    """Proof for turning two-factor off: either field is enough."""
+
+    token = serializers.CharField(
+        max_length=10, required=False, write_only=True,
+        help_text="The current six-digit code from the authenticator.",
+    )
+    password = serializers.CharField(
+        required=False, write_only=True, trim_whitespace=False,
+        help_text="The account password, in place of a code.",
+    )
+
+
+class OTPMessageSerializer(serializers.Serializer):
+    message = serializers.CharField()
+
+
+class OTPErrorSerializer(serializers.Serializer):
+    """A refusal. The reason is in ``message`` or in ``detail``."""
+
+    message = serializers.CharField(required=False)
+    detail = serializers.CharField(required=False)
+
 
 class PasswordTokenLoginSerializer(serializers.Serializer):
     """Request body of ``POST /api/token/password/``."""

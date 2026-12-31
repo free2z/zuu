@@ -6938,14 +6938,49 @@ paths:
   /api/otp/disable/:
     delete:
       operationId: otp_disable_destroy
+      description: Turn two-factor authentication off. Send a current authenticator
+        code as `token`, or the account password as `password`.
       tags:
       - otp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisableOTPRequest'
       security:
       - cookieAuth: []
       - knoxApiToken: []
       responses:
-        '204':
-          description: No response body
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPMessage'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: Two-factor authentication is not on.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: No current code or correct password was sent.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: Too many attempts. `Retry-After` gives the wait in seconds.
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: Temporarily unavailable.
   /api/otp/enable/:
     post:
       operationId: otp_enable_create
@@ -14739,6 +14774,19 @@ components:
       description: |-
         * `ltr` - ltr
         * `rtl` - rtl
+    DisableOTPRequest:
+      type: object
+      description: 'Proof for turning two-factor off: either field is enough.'
+      properties:
+        token:
+          type: string
+          writeOnly: true
+          description: The current six-digit code from the authenticator.
+          maxLength: 10
+        password:
+          type: string
+          writeOnly: true
+          description: The account password, in place of a code.
     Earnings:
       type: object
       properties:
@@ -16598,6 +16646,21 @@ components:
           type: string
       required:
       - error
+    OTPError:
+      type: object
+      description: A refusal. The reason is in ``message`` or in ``detail``.
+      properties:
+        message:
+          type: string
+        detail:
+          type: string
+    OTPMessage:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+      - message
     OidcAuthorizeActionEnum:
       enum:
       - login
