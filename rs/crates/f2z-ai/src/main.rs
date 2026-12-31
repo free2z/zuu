@@ -179,6 +179,7 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
                                 config.auth.redis_url.as_ref().ok_or(
                                     "configure shared Redis admission for metered service",
                                 )?,
+                                config.auth.redis_tls_ca.as_deref(),
                                 config.auth.redis_timeout,
                             )?),
                             config.auth.redis_namespace.clone(),

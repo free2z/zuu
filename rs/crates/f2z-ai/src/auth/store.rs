@@ -28,6 +28,59 @@ use secrecy::{ExposeSecret as _, SecretString};
 /// How long the store is skipped after a failure.
 pub const BACKOFF: Duration = Duration::from_secs(1);
 
+/// A client for `url`: `redis://`, or `rediss://` for TLS, either with a
+/// password in the URL. Opens no connection.
+///
+/// With TLS the server's certificate must chain to a trusted CA and name the
+/// URL's host, which may be an IP address. `tls_ca` is the CA certificates to
+/// trust, as PEM text; they replace the default, Mozilla's roots. It is not used
+/// for a `redis://` URL, so it can be configured before the URL changes and stay
+/// if the URL changes back.
+///
+/// # Errors
+///
+/// What is wrong with the URL or the CA text, never quoting either.
+pub fn client(url: &SecretString, tls_ca: Option<&str>) -> Result<redis::Client, String> {
+    let client = redis::Client::open(url.expose_secret())
+        .map_err(|_| "the Redis URL is not a valid redis:// or rediss:// URL".to_owned())?;
+    let redis::ConnectionAddr::TcpTls { insecure, .. } = client.get_connection_info().addr() else {
+        return Ok(client);
+    };
+    if *insecure {
+        return Err("the Redis URL ends in `#insecure`, which is not supported".to_owned());
+    }
+    // `redis` takes the process's default provider and panics if the build
+    // leaves that ambiguous. Already installed is the same choice made earlier.
+    #[expect(
+        deprecated,
+        reason = "deprecated for having no post-quantum key exchange; ring is the one crypto \
+                  library this binary links, and `reqwest` uses it for the providers too"
+    )]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let root_cert = tls_ca.map(ca_certificates).transpose()?;
+    redis::Client::build_with_tls(
+        url.expose_secret(),
+        redis::TlsCertificates {
+            client_tls: None,
+            root_cert,
+        },
+    )
+    .map_err(|_| "the Redis TLS CA is not usable as a trust anchor".to_owned())
+}
+
+/// `pem`, if it holds at least one certificate and nothing unreadable. `redis`
+/// accepts text with no certificate in it and then trusts no server.
+fn ca_certificates(pem: &str) -> Result<Vec<u8>, String> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject as _};
+    let certificates = CertificateDer::pem_slice_iter(pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_default();
+    if certificates.is_empty() {
+        return Err("the Redis TLS CA is not readable PEM certificate text".to_owned());
+    }
+    Ok(pem.as_bytes().to_vec())
+}
+
 /// The store failed, timed out, or is backing off. Carries no detail: a
 /// Redis error message can quote a key, and a key carries a user id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,15 +270,19 @@ impl std::fmt::Debug for RedisStore {
 }
 
 impl RedisStore {
-    /// A store on `url` (`redis://…`). Connects lazily: a Redis that is down
-    /// at start-up refuses admission until it recovers, without blocking startup.
+    /// A store on `url`, trusting `tls_ca` (see [`client`]). Connects lazily: a
+    /// Redis that is down at start-up refuses admission until it recovers,
+    /// without blocking startup.
     ///
     /// # Errors
     ///
-    /// The URL is not a Redis URL.
-    pub fn new(url: &SecretString, timeout: Duration) -> Result<Self, String> {
-        let client = redis::Client::open(url.expose_secret())
-            .map_err(|_| "the Redis URL is not a valid redis:// URL".to_owned())?;
+    /// As [`client`].
+    pub fn new(
+        url: &SecretString,
+        tls_ca: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        let client = client(url, tls_ca)?;
         let config = ConnectionManagerConfig::new()
             .set_connection_timeout(Some(timeout))
             .set_response_timeout(Some(timeout))
@@ -270,7 +327,11 @@ impl RedisStore {
         match tokio::time::timeout(self.timeout, op).await {
             Ok(Ok(value)) => Ok(value),
             Ok(Err(error)) => {
-                tracing::warn!(kind = ?error.kind(), "redis call failed");
+                // An I/O error is the socket's or TLS's own, such as a refused
+                // certificate: it can name the server, and never a key. Any
+                // other kind can quote a reply, so only its kind is logged.
+                let io = error.is_io_error().then(|| error.to_string());
+                tracing::warn!(kind = ?error.kind(), io, "redis call failed");
                 Err(self.failed())
             }
             Err(_) => {
