@@ -41,7 +41,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from dj.apps.identity.auth_context import current_auth_context
+from dj.apps.identity.auth_context import RecentAuthenticationRequired, current_auth_context
+from dj.apps.ktauth.credentials import account_epoch_of
 from dj.apps.ktauth.epoch import account_epoch_for
 from dj.apps.ktauth.signing import AuthorityUnavailable
 from dj.free2z.throttling import (
@@ -620,6 +621,16 @@ class AuthorizeView(OAuthLibMixin, APIView):
                     "user interaction is required", state,
                 ),
             })
+        # Asked for before the screen, so the person signs in once and then
+        # reviews and allows. The POST makes the decision.
+        from .mcp import require_recent_sign_in_for
+        try:
+            require_recent_sign_in_for(request, evaluated.scopes)
+        except RecentAuthenticationRequired as exc:
+            return Response({
+                "action": "login", "reason": exc.detail["code"],
+                "login_ticket": _login_ticket(params),
+            })
         application = evaluated.application
         existing = requirement.existing
         cap_required = SCOPE_AI_INVOKE in evaluated.scopes
@@ -688,8 +699,10 @@ class AuthorizeView(OAuthLibMixin, APIView):
         responses={
             200: AuthorizeResponseSerializer,
             400: OAuthErrorSerializer,
-            401: OpenApiResponse(description="Not signed in, or a spend-cap raise "
-                                             "needs a recent authentication (RFC 9470)."),
+            401: OpenApiResponse(description="Not signed in, or a spend-cap raise or one of "
+                                             "`mcp:transfer`, `mcp:spend`, `mcp:renew` and "
+                                             "`mcp:delete` needs a recent authentication "
+                                             "(RFC 9470, `insufficient_user_authentication`)."),
             409: OpenApiResponse(description="The consenting account or app is no longer available."),
         },
     )
@@ -758,6 +771,11 @@ class AuthorizeView(OAuthLibMixin, APIView):
                 {"code": exc.code, "detail": str(exc)},
                 status=status.HTTP_409_CONFLICT,
             )
+        # Read under that lock. An ownership event that committed while this
+        # request waited ended the session it came with, so it is answered as
+        # that session's next request would be.
+        if account_epoch_of(user.pk) != user.kt_account_epoch:
+            raise exceptions.NotAuthenticated()
         factor = self._current_factor(user)
         context = _session_auth_context(request)
         gate = self._authentication_gate(request, evaluated, context, factor)
@@ -767,6 +785,10 @@ class AuthorizeView(OAuthLibMixin, APIView):
         granted = scope_list(data.get("scope") or evaluated.scopes)
         if not granted or not set(granted) <= set(evaluated.scopes):
             return _fatal("invalid_scope", "granted scopes must be a non-empty subset of the request")
+
+        # Raises the 401 step-up answer. Nothing has been written yet.
+        from .mcp import require_recent_sign_in_for
+        require_recent_sign_in_for(request, granted)
 
         requirement = consent.consent_requirement(
             user, evaluated.application, granted, evaluated.kind, evaluated.prompt,

@@ -20,6 +20,7 @@ from dj.apps.g12f.embedded_media import (
 from dj.apps.g12f.models.comment import PageComment
 
 from dj.apps.g12f.models import zPage, Creator, ZPageTranslation, ZPageVariant
+from dj.apps.g12f.usernames import username_unavailable
 from dj.apps.g12f.localization import (
     normalize_zpage_language, resolve_zpage_variant, variant_provenance,
 )
@@ -964,7 +965,7 @@ class zPageUpdateSerializer(
                 "Vanity cannot match another page's free2zaddr!"
             )
 
-        if Creator.objects.filter(username__iexact=value).exists():
+        if username_unavailable(value):
             raise serializers.ValidationError("Vanity can not be username")
 
         # TODO: general model validation?

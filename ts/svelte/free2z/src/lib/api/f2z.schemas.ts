@@ -742,7 +742,9 @@ export interface ConsentPrompt {
  * The consent step's answer.
  *
  * ``action`` decides what the page does: ``login`` (sign the user in, then
- * repeat the GET; ``reason`` says why), ``consent`` (show the screen and
+ * repeat the GET; ``reason`` says why, and is
+ * ``insufficient_user_authentication`` when a requested permission needs a
+ * recent sign-in), ``consent`` (show the screen and
  * POST the decision), ``approve`` (nothing to ask: POST ``allow: true``
  * right away), ``redirect`` (navigate to ``redirect_to``; the response,
  * success or error, is already encoded in it).
@@ -3897,6 +3899,15 @@ export interface OAuthError {
 }
 
 /**
+ * Two-factor authentication was turned on or off.
+ */
+export interface OTPChanged {
+  message: string;
+  /** The account was signed out everywhere except here, and its connected apps must ask for access again. False when nothing changed, such as abandoning a setup that was never confirmed. */
+  other_sessions_ended: boolean;
+}
+
+/**
  * * `source` - Source
  * * `human` - Human translation
  * * `ai` - AI translation
@@ -6332,6 +6343,11 @@ export interface UsernameAvailabilityResponse {
   /** @nullable */
   username: string | null;
   status: UsernameAvailabilityResponseStatusEnum;
+}
+
+export interface VerifyOTP {
+  /** @maxLength 10 */
+  token: string;
 }
 
 /**

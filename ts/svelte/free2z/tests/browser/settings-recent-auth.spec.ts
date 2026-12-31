@@ -170,6 +170,89 @@ test("removing the recovery email asks for a fresh sign-in, then succeeds", asyn
   await expect(page).toHaveURL(SETTINGS);
 });
 
+test("turning MFA on asks for a fresh sign-in, and both ways say what was signed out", async ({
+  page,
+}) => {
+  let recent = false;
+  let enabled = false;
+  const removals: unknown[] = [];
+  const ended = { message: "ok", other_sessions_ended: true };
+  await page.context().addCookies([
+    {
+      name: "sessionid",
+      value: "billing-fixture-session",
+      domain: "127.0.0.1",
+      path: "/",
+    },
+  ]);
+  await page.route("**/api/auth/login/", (route) => {
+    recent = true;
+    return route.fulfill({ json: { key: "session" } });
+  });
+  await page.route("**/api/auth/user/", (route) =>
+    route.fulfill({
+      json: { id: 8106, username: USER, full_name: "Fixture Owner" },
+    }),
+  );
+  await page.route("**/api/emails/password-is-set", (route) =>
+    route.fulfill({ json: { password_set: true } }),
+  );
+  await page.route("**/api/otp/status/", (route) =>
+    route.fulfill({ json: { enabled } }),
+  );
+  await page.route("**/api/otp/setup/", (route) =>
+    recent
+      ? route.fulfill({
+          status: 201,
+          json: {
+            otp_uri: "otpauth://totp/Free2Z:fixture?secret=FIXTURE",
+            secret: "FIXTURE",
+          },
+        })
+      : route.fulfill({ status: 401, json: CHALLENGE }),
+  );
+  await page.route("**/api/otp/enable/", (route) => {
+    enabled = true;
+    return route.fulfill({ json: ended });
+  });
+  await page.route("**/api/otp/disable/", (route) => {
+    removals.push(route.request().postDataJSON());
+    enabled = false;
+    return route.fulfill({ json: ended });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const recoveryReads = await installSettingsAccountFixture(page);
+  await openHydratedSettings(page, SETTINGS, recoveryReads, "Security");
+
+  await page.getByRole("button", { name: "Activate MFA" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Turning on MFA needs a recent sign-in");
+  await dialog.locator("#username").fill(USER);
+  await dialog.locator("#password").fill("correct-password");
+  await dialog.getByRole("button", { name: "Log in", exact: true }).click();
+
+  // The sign-in carries straight on to the setup.
+  await expect(dialog.locator("#mfaSecret")).toHaveValue("FIXTURE");
+  await expect(dialog.getByTestId("mfa-signs-out-elsewhere")).toContainText(
+    "signs you out on your other devices",
+  );
+  await dialog.locator("#mfaToken").fill("123456");
+  const signedOut = page.locator("[data-sonner-toast]").filter({
+    hasText: "You were signed out on your other devices.",
+  });
+  await expect(signedOut.filter({ hasText: "MFA enabled." })).toContainText(
+    "Connected apps must ask for access again.",
+  );
+
+  await page.getByRole("button", { name: "Manage Settings" }).click();
+  const disable = dialog.getByRole("button", { name: "Disable MFA" });
+  await expect(disable).toBeDisabled();
+  await dialog.locator("#mfaDisablePassword").fill("correct-password");
+  await disable.click();
+  await expect(signedOut.filter({ hasText: "MFA disabled." })).toBeVisible();
+  expect(removals).toEqual([{ password: "correct-password" }]);
+});
+
 for (const method of [
   "wallet",
   "google",

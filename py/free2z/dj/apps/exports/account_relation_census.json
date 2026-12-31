@@ -117,6 +117,9 @@
   "g12f.Transaction": [
     "creator"
   ],
+  "g12f.UsernameHold": [
+    "creator"
+  ],
   "g12f.zPage": [
     "creator"
   ],

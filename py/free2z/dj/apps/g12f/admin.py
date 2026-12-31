@@ -21,13 +21,20 @@ from dj.apps.g12f.models.comment import PageComment
 from dj.apps.g12f.models import (
     zPage, Creator, Transaction, Address, Subscription,
     Series, PageOrder, ZPageTranslation, ZPageVariant, AccountDeletionEvent,
+    UsernameHold,
 )
 from dj.apps.g12f.models.zpage import LEGACY_UNDETERMINED_LANGUAGE
-from dj.apps.g12f.usernames import is_forbidden_username
+from dj.apps.g12f.usernames import (
+    is_forbidden_username,
+    record_rename,
+    username_held,
+    username_taken,
+)
 from dj.apps.ktauth.epoch import (
     EVENT_ADMIN_CREDENTIAL_EDIT,
     bump_account_epoch,
 )
+from dj.apps.oidc.consent import revoke_all_grants
 from dj.apps.g12f.serializers.zpage import (
     DraftTranslationVariantLimitConflict,
     PublishedTranslationVariantLimitConflict,
@@ -120,11 +127,16 @@ class CreatorAdminForm(ModelForm):
             raise ValidationError(
                 "System reserved name, please choose another!"
             )
-        if Creator.objects.filter(
-            username__iexact=value
-        ).exclude(pk=self.instance.pk).exists():
+        if username_taken(value, account_id=self.instance.pk):
             raise ValidationError(
                 "A user with that username already exists!"
+            )
+        if not retaining_current_username and username_held(
+            value, account_id=self.instance.pk,
+        ):
+            raise ValidationError(
+                "That username is held for the account that gave it up. "
+                "Delete its row under Username holds to free it."
             )
         return value
 
@@ -260,11 +272,19 @@ class CreatorAdmin(admin.ModelAdmin):
     OWNERSHIP_FIELDS = frozenset({'password'})
 
     def save_model(self, request: HttpRequest, obj, form, change):
+        renaming = change and 'username' in form.changed_data
+        # The form's clean() holds this row locked, so this is the name the
+        # edit gives up.
+        old_username = Creator.objects.values_list(
+            'username', flat=True).get(pk=obj.pk) if renaming else None
         super().save_model(request, obj, form, change)
+        if renaming:
+            record_rename(obj.pk, old_username, obj.username, limited=False)
         # Only on an edit. Creating a Creator here has no predecessor to
         # invalidate, and its counter starts at the column default.
         if change and self.OWNERSHIP_FIELDS.intersection(form.changed_data):
             bump_account_epoch(obj.pk, event=EVENT_ADMIN_CREDENTIAL_EDIT)
+            revoke_all_grants(obj)
 
 
 class WideTagWidget(TagWidget):
@@ -597,4 +617,22 @@ class AccountDeletionEventAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(UsernameHold)
+class UsernameHoldAdmin(admin.ModelAdmin):
+    """Names kept for the account that renamed away from them.
+
+    Deleting a row frees its name at once.
+    """
+
+    list_display = ("username", "creator_id", "released_at", "held_until")
+    search_fields = ("username", "creator__username")
+    readonly_fields = ("creator", "username", "released_at", "held_until")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False

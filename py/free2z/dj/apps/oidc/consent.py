@@ -294,18 +294,22 @@ def _lock_application_for_consent(application) -> bool:
         return cursor.fetchone() is not None
 
 
-def _lock_user_for_consent(user) -> bool:
-    """Lock an active consenting account before locking its app.
+def lock_account_key(account_id) -> bool:
+    """FOR KEY SHARE on an account's row; whether it exists and is active.
 
-    Account deletion takes Creator FOR UPDATE before it locks owned apps.
-    Matching that order prevents a self-owned app consent from holding the
-    app while its deferred user FK waits for the Creator row at COMMIT.
+    The lock a foreign key to the account takes at COMMIT. Account deletion
+    and every password or two-factor change take the row FOR UPDATE before the
+    account's apps and tokens. Taking this one first, in the caller's
+    transaction, keeps that order.
     """
+    from django.contrib.auth import get_user_model
+
+    meta = get_user_model()._meta
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT is_active FROM {user._meta.db_table} "
-            f"WHERE {user._meta.pk.column} = %s FOR KEY SHARE",
-            [user.pk],
+            f"SELECT is_active FROM {meta.db_table} "
+            f"WHERE {meta.pk.column} = %s FOR KEY SHARE",
+            [account_id],
         )
         row = cursor.fetchone()
         return row is not None and row[0]
@@ -333,7 +337,7 @@ def lock_consenting_accounts(user, application):
     owner_id = F2ZApplication.objects.filter(pk=application.pk).values_list("user_id", flat=True).first()
     for account_id in sorted({user.pk, *([owner_id] if owner_id is not None else [])}):
         account = get_user_model()._base_manager.filter(pk=account_id).first()
-        if account is None or not _lock_user_for_consent(account):
+        if account is None or not lock_account_key(account_id):
             raise ConsentError(
                 "account_unavailable", "this account is no longer available",
             )
@@ -579,6 +583,33 @@ def revoke_authorization(user, application) -> AppAuthorization | None:
         application.client_id, authorization.generation,
     )
     return authorization
+
+
+def revoke_all_grants(user) -> int:
+    """Revoke every app the account has authorized; returns how many.
+
+    Also what no live grant accounts for: tokens of an app whose grant was
+    already revoked, a device flow in progress. Nothing survives. Call it
+    inside the caller's transaction.
+    """
+    from .models import AuthorizationCode, DeviceGrant, IDToken
+
+    grants = list(
+        AppAuthorization.objects.live().filter(user_id=user.pk)
+        .select_related("application")
+    )
+    for authorization in grants:
+        revoke_authorization(user, authorization.application)
+    AuthorizationCode.objects.filter(user_id=user.pk).delete()
+    for family in set(
+        RefreshToken.objects.filter(user_id=user.pk, revoked__isnull=True)
+        .values_list("token_family", flat=True)
+    ):
+        RefreshToken.revoke_family(family)
+    AccessToken.objects.filter(user_id=user.pk).delete()
+    IDToken.objects.filter(user_id=user.pk).delete()
+    DeviceGrant.objects.filter(user_id=user.pk).delete()
+    return len(grants)
 
 
 def bump_generation_for_reuse(refresh_token) -> None:

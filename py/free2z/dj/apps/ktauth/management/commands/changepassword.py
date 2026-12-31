@@ -36,6 +36,7 @@ from django.contrib.auth.management.commands.changepassword import (
 from django.db import transaction
 
 from dj.apps.ktauth.epoch import EVENT_PASSWORD_CHANGE, bump_account_epoch
+from dj.apps.oidc.consent import revoke_all_grants
 
 
 class Command(BaseCommand):
@@ -68,4 +69,5 @@ class Command(BaseCommand):
                     event=EVENT_PASSWORD_CHANGE,
                     using=options["database"],
                 )
+                revoke_all_grants(user_model._default_manager.get(pk=user_id))
         return result

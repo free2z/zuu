@@ -272,6 +272,17 @@ def validate_connection_record(connection):
         raise _invalid()
 
 
+def require_recent_sign_in_for(request, scopes):
+    """A sign-in from the last five minutes, when ``scopes`` need one.
+
+    The rule for granting ``MCP_RECENT_SIGN_IN_SCOPES``, shared by the consent
+    step of a new connection and by the approval of an account link, so both
+    refuse with the same ``insufficient_user_authentication`` answer.
+    """
+    if MCP_RECENT_SIGN_IN_SCOPES.intersection(scopes):
+        require_recent_auth(request, detail="Sign in again before granting these permissions.")
+
+
 def _require_link_proof(request, factor, scopes):
     """What the approving session must have proved before a grant is written.
 
@@ -284,8 +295,7 @@ def _require_link_proof(request, factor, scopes):
     """
     if not context_proves_factor(current_auth_context(request), factor):
         raise RecentAuthenticationRequired("Sign in again with your second factor before connecting this account.")
-    if MCP_RECENT_SIGN_IN_SCOPES.intersection(scopes):
-        require_recent_auth(request, detail="Sign in again before granting these permissions.")
+    require_recent_sign_in_for(request, scopes)
 
 
 def approve_link(opaque, request, *, allow, scopes=None):
@@ -384,17 +394,27 @@ def serialize_mcp_token_request(data):
     Looking up a credential here grants nothing. The OAuth validator still
     checks the code, PKCE, client, expiry and resource inside these locks.
     """
+    from .consent import lock_account_key
     from .models import AuthorizationCode, RefreshToken
-    connection_id = None
+    found = None
     if data.get("code"):
-        connection_id = AuthorizationCode.objects.filter(code=data["code"]).values_list("mcp_connection_id", flat=True).first()
+        found = AuthorizationCode.objects.filter(code=data["code"]).values_list("user_id", "mcp_connection_id").first()
     raw = data.get("refresh_token") or data.get("token")
     if raw:
         digest = hashlib.sha256(raw.encode()).hexdigest()
-        connection_id = RefreshToken.objects.filter(token_checksum=digest).values_list("access_token__mcp_connection_id", flat=True).first()
+        found = RefreshToken.objects.filter(token_checksum=digest).values_list("user_id", "access_token__mcp_connection_id").first()
+    if found is None:
+        yield
+        return
+    account_id, connection_id = found
     candidate = MCPConnection.objects.filter(pk=connection_id).first() if connection_id else None
     if candidate is None:
-        yield
+        # Account before token rows, the order in which a password or
+        # two-factor change revokes them (``consent.revoke_all_grants``). The
+        # new token row needs this same lock at COMMIT anyway.
+        with transaction.atomic():
+            lock_account_key(account_id)
+            yield
         return
     with transaction.atomic():
         get_user_model().objects.select_for_update(no_key=True).filter(pk=candidate.primary_user_id).first()

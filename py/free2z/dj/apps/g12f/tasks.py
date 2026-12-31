@@ -1178,11 +1178,14 @@ def detect_zpage_language(zpage_id: int):
 @app.periodic(cron="37 * * * *")
 @app.task(name="g12f.release_deleted_usernames", queue="default")
 def release_deleted_usernames_task(timestamp: int = 0):
-    """Free usernames held by accounts deleted over 30 days ago.
+    """Free usernames held by accounts deleted over 30 days ago, and the
+    earlier names whose reservation after a rename has ended.
 
     ``timestamp`` is the periodic signature. The body is idempotent and
     bounded (``limit`` rows per run).
     """
     from .account_deletion import release_deleted_usernames
+    from .usernames import release_expired_holds
 
+    release_expired_holds()
     return release_deleted_usernames()

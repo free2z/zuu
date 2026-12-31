@@ -98,11 +98,113 @@ def is_forbidden_username(value: str) -> bool:
     return name.startswith(".") or name.endswith(".") or name.lower() in FORBIDDEN_USERNAMES
 
 
+def _matching(queryset, username):
+    """Rows of ``queryset`` whose ``username`` is ``username`` in any case."""
+    from django.db.models import Q, Value
+    from django.db.models.functions import Lower
+
+    return queryset.alias(_username_lower=Lower("username")).filter(
+        Q(username__iexact=username) | Q(_username_lower=Lower(Value(username)))
+    )
+
+
+def username_taken(username, *, account_id=None) -> bool:
+    """Whether an account other than ``account_id`` has ``username`` now."""
+    from dj.apps.g12f.models import Creator
+
+    return _matching(Creator.objects.all(), username).exclude(pk=account_id).exists()
+
+
+def username_held(username, *, account_id=None) -> bool:
+    """Whether ``username`` is reserved for an account other than ``account_id``."""
+    from django.utils import timezone
+
+    from dj.apps.g12f.models import UsernameHold
+
+    return _matching(
+        UsernameHold.objects.filter(held_until__gt=timezone.now()), username,
+    ).exclude(creator_id=account_id).exists()
+
+
+def username_unavailable(username, *, account_id=None) -> bool:
+    """Whether ``account_id`` (or a new account) may not have ``username``.
+
+    A name an account renamed away from stays reserved for that account
+    (:class:`~dj.apps.g12f.models.UsernameHold`), so to everybody else it reads
+    exactly like a name in use. Every path that gives an account a name asks
+    here.
+
+    Accounts are read before holds. A rename moves its old name from one to the
+    other in one transaction, so a name already gone from the first read is
+    found by the second.
+    """
+    return username_taken(username, account_id=account_id) or username_held(
+        username, account_id=account_id,
+    )
+
+
+def release_expired_holds() -> int:
+    """Delete the rows of names that are no longer reserved."""
+    from django.utils import timezone
+
+    from dj.apps.g12f.models import UsernameHold
+
+    return UsernameHold.objects.filter(held_until__lte=timezone.now()).delete()[0]
+
+
+class RenameLimitReached(Exception):
+    """The account already holds as many earlier names as it may."""
+
+    def __init__(self, next_release):
+        self.next_release = next_release
+        super().__init__(
+            "You have changed your username too many times recently. Your "
+            "earlier names are still reserved for you. You can go back to one "
+            f"of them, or choose a new name after {next_release:%B %-d, %Y}."
+        )
+
+
+def record_rename(account_id, old, new, *, limited=True) -> None:
+    """Reserve ``old`` for the account that just changed its name to ``new``.
+
+    Call it in the transaction that writes the rename, with the account row
+    locked and ``old`` read from that row. A change of case alone releases
+    nothing. Going back to a held name ends its hold.
+
+    One account may hold :data:`settings.USERNAME_HOLD_MAX_PER_ACCOUNT` names;
+    past that the rename is refused (:class:`RenameLimitReached`) rather than
+    an earlier name given up, so a released name is always held. ``limited``
+    is false for staff.
+    """
+    from datetime import timedelta
+
+    from django.conf import settings
+    from django.utils import timezone
+
+    from dj.apps.g12f.models import UsernameHold
+
+    if old.lower() == new.lower():
+        return
+    now = timezone.now()
+    # The new name is in use now, whoever it was held for before.
+    _matching(UsernameHold.objects.all(), new).delete()
+    _matching(UsernameHold.objects.all(), old).delete()
+    if settings.USERNAME_HOLD_DAYS <= 0:
+        return
+    live = UsernameHold.objects.filter(
+        creator_id=account_id, held_until__gt=now,
+    ).order_by("held_until")
+    if limited and live.count() >= settings.USERNAME_HOLD_MAX_PER_ACCOUNT:
+        raise RenameLimitReached(live.first().held_until)
+    UsernameHold.objects.create(
+        creator_id=account_id, username=old, released_at=now,
+        held_until=now + timedelta(days=settings.USERNAME_HOLD_DAYS),
+    )
+
+
 def username_status(value):
     """Apply the Creator field's NFKC normalization and registration policy."""
     from django.core.exceptions import ValidationError as DjangoValidationError
-    from django.db.models import Q, Value
-    from django.db.models.functions import Lower
     from dj.apps.g12f.models import Creator
 
     if not isinstance(value, str) or len(value) > 150:
@@ -112,9 +214,7 @@ def username_status(value):
         Creator._meta.get_field("username").clean(username, None)
     except DjangoValidationError:
         return username, "invalid"
-    if Creator.objects.alias(_username_lower=Lower("username")).filter(
-        Q(username__iexact=username) | Q(_username_lower=Lower(Value(username)))
-    ).exists():
+    if username_unavailable(username):
         return username, "taken"
     if is_forbidden_username(username):
         return username, "invalid"

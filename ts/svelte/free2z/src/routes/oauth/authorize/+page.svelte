@@ -21,6 +21,7 @@
   import { page } from "$lib/kit-stores";
   import { tStore as t, getCurrentLocale } from "$lib/i18n";
   import { Button } from "$lib/components/ui/button";
+  import RedirectDestination from "$lib/components/oidc/RedirectDestination.svelte";
   import SelfRegisteredNotice from "$lib/components/oidc/SelfRegisteredNotice.svelte";
   import {
     oidcAuthorizeDecide,
@@ -165,6 +166,15 @@
   /** The ticket of the last `login` answer, carried across the sign-in. */
   let loginTicket = "";
 
+  /** The backend's code for "this needs a sign-in in the last five minutes". */
+  const NEEDS_RECENT_SIGN_IN = "insufficient_user_authentication";
+  /**
+   * The requested permissions need the fresh sign-in, not the app. It lapses
+   * after five minutes, so asking twice in one visit is normal here and not
+   * the loop that `reauthLoop` stops.
+   */
+  let permissionsNeedSignIn = false;
+
   /** The OAuth error body's own sentence, if the backend gave one. */
   function oauthErrorText(error: unknown): string {
     if (
@@ -186,8 +196,11 @@
         return;
       case "login":
         loginTicket = answer.login_ticket ?? "";
+        permissionsNeedSignIn = answer.reason === NEEDS_RECENT_SIGN_IN;
         if (answer.reason === "login_required") {
           goToLogin(loginTicket);
+        } else if (permissionsNeedSignIn) {
+          phase = "reauth";
         } else if (hasReauthMarker()) {
           // We already sent the user through a fresh sign-in and the
           // backend still cannot confirm one: stop, do not loop.
@@ -325,7 +338,16 @@
           error.data && typeof error.data === "object"
             ? (error.data as Record<string, unknown>).code
             : undefined;
-        if (code === "insufficient_user_authentication") {
+        if (
+          code === NEEDS_RECENT_SIGN_IN &&
+          !raiseNeedsSignIn &&
+          prompt?.scopes.some((scope) => scope.startsWith("mcp:"))
+        ) {
+          permissionsNeedSignIn = true;
+          phase = "reauth";
+          return;
+        }
+        if (code === NEEDS_RECENT_SIGN_IN) {
           // Loop guard: after the fresh sign-in this page already
           // sent the user through, a second refusal must not offer a third.
           phase = stepUpPhase($page.url.searchParams);
@@ -428,7 +450,12 @@
       $page.url.search,
       loginTicket,
     );
-    window.location.assign(loginDestination(next, "reauthenticate"));
+    window.location.assign(
+      loginDestination(
+        next,
+        permissionsNeedSignIn ? "confirm-link" : "reauthenticate",
+      ),
+    );
   }
 
   async function switchConsentAccount() {
@@ -527,10 +554,15 @@
       </h1>
       {#if phase === "reauth"}
         <p class="text-muted-foreground">
-          {$t(
-            "oauth.consent.reauth.body",
-            "The app you are connecting asks you to sign in again before it continues. You will be signed out of Free2Z and brought back here after you sign in.",
-          )}
+          {permissionsNeedSignIn
+            ? $t(
+                "oauth.consent.reauth.permissions",
+                "This app asks to spend or move your 2Z, or to delete content. Granting that needs a sign-in within the last five minutes. You will be signed out of Free2Z and brought back here after you sign in.",
+              )
+            : $t(
+                "oauth.consent.reauth.body",
+                "The app you are connecting asks you to sign in again before it continues. You will be signed out of Free2Z and brought back here after you sign in.",
+              )}
         </p>
         <Button
           onclick={reauthenticate}
@@ -670,6 +702,22 @@
           host={prompt.redirect_host}
           kind={prompt.redirect_kind}
         />
+      {:else if !app.first_party}
+        <div class="text-sm" data-testid="oauth-consent-destination">
+          {#if prompt.redirect_host}
+            <RedirectDestination
+              host={prompt.redirect_host}
+              kind={prompt.redirect_kind}
+            />
+          {:else if prompt.redirect_host === null}
+            <p>
+              {$t(
+                "oauth.consent.destinationUnknown",
+                "Free2Z cannot display the address this access is sent to. Continue only if you started this connection yourself.",
+              )}
+            </p>
+          {/if}
+        </div>
       {/if}
 
       <div class="space-y-2">

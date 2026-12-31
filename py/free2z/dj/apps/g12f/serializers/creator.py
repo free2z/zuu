@@ -27,9 +27,17 @@ from dj.apps.g12f.captcha import (
     verify_captcha_response,
 )
 from dj.apps.g12f.models import Creator, zPage, Subscription
-from dj.apps.g12f.usernames import is_forbidden_username, username_status
+from dj.apps.g12f.usernames import (
+    RenameLimitReached,
+    is_forbidden_username,
+    record_rename,
+    username_held,
+    username_status,
+    username_taken,
+)
 from dj.apps.emails.models import PasswordResetToken
 from dj.apps.ktauth.epoch import EVENT_PASSWORD_CHANGE, bump_account_epoch
+from dj.apps.oidc.consent import revoke_all_grants
 from dj.apps.uploads.models import GenericFile
 from dj.apps.uploads.serializers import FeaturedImageSerializer
 
@@ -164,6 +172,7 @@ class CreatorSetPasswordForm(SetPasswordForm):
             # reads them next. `Creator.save()` already excludes the column
             # from full saves, so the increment itself cannot be clobbered.
             bump_account_epoch(user.pk, event=EVENT_PASSWORD_CHANGE)
+            revoke_all_grants(user)
             # dj-rest-auth keeps using the returned instance to update the
             # session. Do not leave stale privileges or moderation state on
             # it. Keeping the refresh in the transaction also prevents a
@@ -494,9 +503,11 @@ class CreatorProfileUpdateSerializer(UserDetailsSerializer):
         ):
             raise serializers.ValidationError(
                 "System reserved name, please choose another!")
-        if Creator.objects.filter(
-            username__iexact=value
-        ).exclude(id=instance.id):
+        account_id = instance.pk if instance is not None else None
+        if username_taken(value, account_id=account_id) or (
+            not retaining_current_username
+            and username_held(value, account_id=account_id)
+        ):
             raise serializers.ValidationError(
                 "A user with that username already exists!")
         return value
@@ -614,10 +625,23 @@ class CreatorProfileUpdateSerializer(UserDetailsSerializer):
         # in update_fields. All other columns stay untouched in the database,
         # so a stale request cannot undo a concurrent security decision.
         with transaction.atomic():
+            old_username = None
+            if 'username' in validated_data:
+                # Read under the row lock: the name this write gives up, not
+                # the one authentication loaded.
+                old_username = Creator.objects.select_for_update().values_list(
+                    'username', flat=True,
+                ).get(pk=instance.pk)
             # The database trigger compares these exact persisted columns to
             # OLD and stamps only an actual public-content change. Keep this
             # write set explicit: stale auth/security fields never join it.
             instance.save(update_fields={*validated_data, 'updated_at'})
+            if old_username is not None:
+                try:
+                    record_rename(instance.pk, old_username, instance.username)
+                except RenameLimitReached as exc:
+                    raise serializers.ValidationError(
+                        {'username': [str(exc)]}) from exc
 
             if update_all:
                 # inherits the p2paddr from the creator

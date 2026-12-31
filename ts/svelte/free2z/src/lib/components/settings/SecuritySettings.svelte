@@ -31,6 +31,7 @@
   let mfaDialogOpen = false;
   let mfaDialogMode: "setup" | "manage" = "setup";
   let mfaToken = "";
+  let mfaPassword = "";
   let mfaSetupLoading = false;
   let mfaVerifyLoading = false;
   let mfaDisableLoading = false;
@@ -143,10 +144,10 @@
       otpToken = "";
       passwordIsSet = true;
       operationNotice.success(
-        $t(
+        `${$t(
           "settings.security.passwordUpdated",
           "Password updated successfully.",
-        ),
+        )} ${signedOutElsewhere()}`,
       );
     } catch (error) {
       // A timeout  carries its own sentence; anything else did not
@@ -161,6 +162,42 @@
     } finally {
       passwordActionLoading = false;
     }
+  }
+
+  function signedOutElsewhere() {
+    return `${$t(
+      "settings.security.signedOutElsewhere",
+      "You were signed out on your other devices.",
+    )} ${$t(
+      "settings.security.appsDisconnected",
+      "Connected apps must ask for access again.",
+    )}`;
+  }
+
+  /** What turning MFA on or off did besides that, when the server says so. */
+  async function mfaChangeNotice(response: Response, message: string) {
+    const data = await response.json().catch(() => null);
+    if (data?.other_sessions_ended !== true) return message;
+    return `${message} ${signedOutElsewhere()}`;
+  }
+
+  function reauthenticateMfaSetup() {
+    const originalUsername = $currentUser?.username;
+    requestLogin({
+      reauthentication: true,
+      notice: $t(
+        "settings.security.reauthenticateMfa",
+        "Turning on MFA needs a recent sign-in. Sign in again to continue.",
+      ),
+      onSuccess: (creator) => {
+        if (creator?.username === originalUsername) {
+          void setupMfa();
+          return;
+        }
+        const href = profilePath(creator?.username, "dashboard/settings");
+        if (href) window.location.assign(href);
+      },
+    });
   }
 
   function reauthenticatePassword() {
@@ -261,6 +298,12 @@
         return;
       }
       if (!response.ok) {
+        const failure = await readApiError(response);
+        const refusal = failure.data as { code?: string } | null;
+        if (refusal?.code === "insufficient_user_authentication") {
+          reauthenticateMfaSetup();
+          return;
+        }
         operationNotice.error(
           $t(
             "settings.security.errors.startMfaSetup",
@@ -323,8 +366,11 @@
       mfaStatus = { enabled: true };
       mfaDialogOpen = false;
       mfaToken = "";
-      operationNotice.success(
-        $t("settings.security.mfaEnabled", "MFA enabled."),
+      operationNotice.acknowledge(
+        await mfaChangeNotice(
+          response,
+          $t("settings.security.mfaEnabled", "MFA enabled."),
+        ),
       );
     } catch {
       operationNotice.error(
@@ -337,11 +383,14 @@
 
   async function handleMfaDisable() {
     const operationNotice = captureAccountToast();
-    if (mfaDisableLoading) return;
+    const token = mfaToken.trim();
+    if (mfaDisableLoading || !(token || mfaPassword)) return;
     mfaDisableLoading = true;
     try {
       const response = await apiFetch("/api/otp/disable/", {
         method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(token ? { token } : { password: mfaPassword }),
       });
       if (!response.ok) {
         const failure = await readApiError(response);
@@ -354,8 +403,12 @@
       mfaEnabled = false;
       mfaStatus = { enabled: false };
       mfaDialogOpen = false;
-      operationNotice.success(
-        $t("settings.security.mfaDisabled", "MFA disabled."),
+      mfaToken = mfaPassword = "";
+      operationNotice.acknowledge(
+        await mfaChangeNotice(
+          response,
+          $t("settings.security.mfaDisabled", "MFA disabled."),
+        ),
       );
     } catch {
       operationNotice.error(
@@ -392,7 +445,7 @@
   function handleMfaDialogChange(open: boolean) {
     mfaDialogOpen = open;
     if (!open) {
-      mfaToken = "";
+      mfaToken = mfaPassword = "";
       mfaQrDataUrl = "";
       mfaQrError = false;
       if (mfaEnabled) {
@@ -679,7 +732,46 @@
             "MFA is currently active for your account.",
           )}
         </div>
+        <p class="text-sm text-muted-foreground">
+          {$t(
+            "settings.security.disableMfaProof",
+            "To disable it, enter a current code or your password.",
+          )}
+        </p>
+        <div class="space-y-2">
+          <Label for="mfaDisableToken">
+            {$t("auth.verificationCode", "Verification Code")}
+          </Label>
+          <Input
+            id="mfaDisableToken"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength={10}
+            bind:value={mfaToken}
+            placeholder="123456"
+          />
+        </div>
+        <div class="space-y-2">
+          <Label for="mfaDisablePassword">
+            {$t("settings.security.currentPassword", "Current Password")}
+          </Label>
+          <Input
+            id="mfaDisablePassword"
+            type="password"
+            autocomplete="current-password"
+            bind:value={mfaPassword}
+          />
+        </div>
       {/if}
+      <p
+        class="text-sm text-muted-foreground"
+        data-testid="mfa-signs-out-elsewhere"
+      >
+        {$t(
+          "settings.security.mfaSignsOutElsewhere",
+          "Turning MFA on or off signs you out on your other devices, and connected apps must ask for access again. You stay signed in here. A livestream in progress ends.",
+        )}
+      </p>
       <Dialog.Footer class="pt-4">
         <Button variant="ghost" onclick={() => (mfaDialogOpen = false)}>
           {$t("common.close", "Close")}
@@ -700,7 +792,7 @@
           <Button
             variant="destructive"
             onclick={handleMfaDisable}
-            disabled={mfaDisableLoading}
+            disabled={mfaDisableLoading || !(mfaToken.trim() || mfaPassword)}
           >
             {#if mfaDisableLoading}
               <Loader2 class="size-4 animate-spin" />

@@ -229,7 +229,7 @@ def test_enable_totp_code_cannot_be_replayed(api_client, creator_factory,
 
 
 @pytest.mark.django_db
-def test_setup_rotation_resets_consumption_state(api_client, creator_factory):
+def test_setup_rotation_resets_consumption_state(api_client, creator_factory, recent_login):
     """Rotating a pending seed must clear any recorded consumption.
 
     A newly rotated enrolment must never be blocked by the OLD secret's
@@ -243,7 +243,7 @@ def test_setup_rotation_resets_consumption_state(api_client, creator_factory):
         is_active=False,
         last_used_at=stale_ts,
     )
-    api_client.force_authenticate(user=user)
+    recent_login(api_client, user)
 
     response = api_client.post("/api/otp/setup/", format="json")
 

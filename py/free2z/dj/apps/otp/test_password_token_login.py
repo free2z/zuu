@@ -455,6 +455,44 @@ def test_brake_refusal_does_not_spend_the_accounts_own_budget(creator_factory, s
     assert login(user).status_code == 200
 
 
+@pytest.mark.parametrize("limit,window,expected", [
+    (None, None, (100, 600)),
+    ("250", "120", (250, 120)),
+    # Unusable values keep the defaults rather than disabling the control.
+    ("0", "0", (100, 600)),
+    ("lots", "-1", (100, 600)),
+])
+def test_the_brake_reads_its_limits_from_the_environment(limit, window, expected):
+    import os
+    import subprocess
+    import sys
+
+    names = ("PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT", "PASSWORD_TOKEN_GLOBAL_WINDOW_SECONDS")
+    env = {k: v for k, v in os.environ.items() if k not in names}
+    env.update({k: v for k, v in zip(names, (limit, window)) if v is not None})
+    env["DJANGO_SETTINGS_MODULE"] = "pytest_settings"
+    result = subprocess.run(
+        [sys.executable, "-c", (
+            "from django.conf import settings as s;"
+            f"print(s.{names[0]}, s.{names[1]})"
+        )],
+        env=env, capture_output=True, text=True, timeout=120, check=True,
+    )
+    assert tuple(map(int, result.stdout.split()[-2:])) == expected
+
+
+@pytest.mark.django_db
+def test_the_brake_uses_the_configured_window(creator_factory, settings, mocker):
+    from dj.apps.otp import password_admission
+
+    settings.PASSWORD_TOKEN_GLOBAL_WINDOW_SECONDS = 42
+    claim = mocker.spy(password_admission, "_claim")
+    login(creator_factory(password=PASSWORD))
+    assert [call.args[1] for call in claim.call_args_list] == [
+        password_admission.USERNAME_WINDOW_SECONDS, 42,
+    ]
+
+
 @pytest.mark.django_db
 def test_admission_counter_outage_fails_closed(creator_factory, mocker):
     from dj.apps.otp import password_admission

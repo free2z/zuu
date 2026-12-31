@@ -938,6 +938,17 @@
     "ownership": "creator -> Creator; zpage.creator may be a different account",
     "treatment": "legacy_purchases.jsonl: creator-attributed action, amount and timestamp; memo, page and txid omitted; older transaction attribution may be incomplete or overwritten"
   },
+  "g12f.UsernameHold": {
+    "fields": {
+      "creator": "g12f.Creator",
+      "held_until": null,
+      "id": null,
+      "released_at": null,
+      "username": null
+    },
+    "ownership": "creator -> Creator",
+    "treatment": "omitted: username reservation lifecycle state"
+  },
   "g12f.ViewedTransaction": {
     "fields": {
       "address": null,

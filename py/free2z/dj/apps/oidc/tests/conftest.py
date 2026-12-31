@@ -212,6 +212,20 @@ class Flow:
         return response.json()
 
 
+def record_sign_in(client, user, *, auth_time=None):
+    """What a real sign-in records and ``force_login`` does not."""
+    from django.utils import timezone
+
+    from dj.apps.identity.models import AuthContext
+    from dj.apps.oidc.scopes import ACR_1FA
+
+    AuthContext.objects.record(
+        user, kind="session", key=client.session.session_key,
+        auth_time=auth_time or timezone.now(), amr=["pwd"], acr=ACR_1FA,
+        account_epoch=user.kt_account_epoch, credential_expires_at=None,
+    )
+
+
 @pytest.fixture
 def signed_in(api_client, user):
     api_client.force_login(user)
