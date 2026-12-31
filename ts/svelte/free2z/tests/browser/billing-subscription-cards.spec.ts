@@ -113,11 +113,14 @@ test("the amount and the maximum stay in their fields after a submit", async ({
   const quote = page.getByTestId("authoritative-card-quote");
   await expect(quote).toBeVisible();
   await expect(page.locator("#quantity")).toHaveValue("2");
-  // A second review may return the same session, which fills in nothing.
+  // Another amount hides that quote. The second review returns the same
+  // session, which fills in nothing.
+  await page.locator("#quantity").fill("3");
+  await expect(quote).toHaveCount(0);
   await page.waitForTimeout(1_600); // The action's cooldown.
   await page.getByRole("button", { name: "Review exact charge" }).click();
-  await expect(quote).toBeVisible();
-  await expect(page.locator("#quantity")).toHaveValue("2");
+  await expect(quote).toContainText("3 2Z");
+  await expect(page.locator("#quantity")).toHaveValue("3");
 
   await page.goto(BILLING_URL);
   await hydrated(page);
