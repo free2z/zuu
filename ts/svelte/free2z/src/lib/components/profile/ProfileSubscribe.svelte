@@ -275,7 +275,7 @@
       }
       void authStore.checkAuth({ force: true, silent: true });
     } catch (e: any) {
-      console.error(e);
+      console.error("Subscribe failed", e?.status);
       if (!operationNotice.isCurrent()) {
         // Financial cleanup still belongs to the original payer; UI belongs to
         // the current account, including an A → B → A transition.

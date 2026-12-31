@@ -290,7 +290,10 @@
       liveStreamStore.reset();
     }
     meeting = null;
-    if (leave) void Promise.resolve(leave()).catch(console.warn);
+    if (leave)
+      void Promise.resolve(leave()).catch(() =>
+        console.warn("Leaving the private room failed"),
+      );
   }
 
   async function refreshRecording() {
@@ -481,7 +484,7 @@
       }
     } catch (err: any) {
       if (!isCurrentJoin()) return;
-      console.error("Failed to join stream:", err);
+      console.error("Failed to join stream");
       error = $t(
         "privateCall.errors.joinFailed",
         "Failed to join the private call.",
@@ -502,8 +505,8 @@
         $t("privateCall.linkCopied", "Secret URL copied to the clipboard"),
       );
       setTimeout(() => (copied = false), 2000);
-    } catch (err) {
-      console.error("Failed to copy:", err);
+    } catch {
+      console.error("Failed to copy");
       operationNotice.error(
         $t("privateCall.errors.copyFailed", "Failed to copy the URL"),
       );

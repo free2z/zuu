@@ -35,7 +35,7 @@ export default function Unsubscribe(props: UnsubscribeProps) {
                 }
             })
             .catch(error => {
-                console.error(error);
+                console.error('Unsubscribe failed');
                 setSnack({
                     duration: undefined,
                     open: true,

@@ -36,8 +36,8 @@ export default function LogoutButton(props: Props) {
             setAuthStatus(false);
             setCreator(defaultCreator);
           })
-          .catch((err) => {
-            console.log(err);
+          .catch(() => {
+            console.error("Sign-out failed");
           });
         props.onClick && props.onClick();
       }}

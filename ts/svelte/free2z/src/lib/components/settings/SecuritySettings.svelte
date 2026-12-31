@@ -2,7 +2,7 @@
   import { profilePath } from "$lib/profile-path";
   import { requestLogin } from "$lib/stores/auth-modal";
   import { currentUser } from "$lib/stores/auth";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { toast, captureAccountToast } from "$lib/toast.js";
   import QRCode from "qrcode";
   import { apiFetch } from "$lib/api/config";
@@ -14,7 +14,14 @@
   import * as Card from "$lib/components/ui/card";
   import * as Dialog from "$lib/components/ui/dialog";
   import { ShieldCheck, Lock, Loader2, Copy } from "@lucide/svelte";
-  import { tStore as t } from "$lib/i18n";
+  import { locale, tStore as t } from "$lib/i18n";
+  import {
+    codeDigits,
+    describeMfaDisableFailure,
+    mfaDisableRequest,
+    mfaProofComplete,
+    type MfaProof,
+  } from "$lib/mfa-disable";
 
   export let initialMfaEnabled = false;
 
@@ -31,10 +38,17 @@
   let mfaDialogOpen = false;
   let mfaDialogMode: "setup" | "manage" = "setup";
   let mfaToken = "";
-  let mfaPassword = "";
   let mfaSetupLoading = false;
   let mfaVerifyLoading = false;
   let mfaDisableLoading = false;
+  /** How the open manage dialog proves the account: a code or the password. */
+  let mfaProof: MfaProof = "code";
+  let mfaPassword = "";
+  /** The last refusal, kept in the dialog until the next try. */
+  let mfaDisableError = "";
+  let mfaProofInput: HTMLElement | null = null;
+  /** The dialog waits this long at most for the status read that follows. */
+  const MFA_RESYNC_TIMEOUT_MS = 10_000;
   let mfaQrDataUrl = "";
   let mfaQrError = false;
 
@@ -260,11 +274,14 @@
     });
   }
 
-  async function fetchMfaStatus() {
+  async function fetchMfaStatus(timeoutMs?: number) {
     mfaLoading = true;
     mfaError = "";
     try {
-      const response = await apiFetch("/api/otp/status/", { method: "GET" });
+      const response = await apiFetch("/api/otp/status/", {
+        method: "GET",
+        timeoutMs,
+      });
       if (!response.ok) {
         mfaError = $t(
           "settings.security.errors.fetchMfaStatus",
@@ -300,6 +317,12 @@
 
   async function handleMfaAction() {
     const operationNotice = captureAccountToast();
+    if (mfaEnabled) {
+      mfaDialogMode = "manage";
+      mfaProof = "code";
+      mfaDialogOpen = true;
+      return;
+    }
     if (passwordIsSet === false) {
       operationNotice.error(
         $t(
@@ -307,11 +330,6 @@
           "Set a password before enabling MFA.",
         ),
       );
-      return;
-    }
-    if (mfaEnabled) {
-      mfaDialogMode = "manage";
-      mfaDialogOpen = true;
       return;
     }
     await setupMfa();
@@ -403,9 +421,7 @@
         return;
       }
       mfaEnabled = true;
-      mfaStatus = { enabled: true };
-      mfaDialogOpen = false;
-      mfaToken = "";
+      closeMfaDialog();
       operationNotice.acknowledge(
         await mfaChangeNotice(
           response,
@@ -421,42 +437,88 @@
     }
   }
 
+  /** Say why in the dialog and return to its field; in a toast if it closed. */
+  async function refuseMfaDisable(
+    message: string,
+    operationNotice: ReturnType<typeof captureAccountToast>,
+  ) {
+    if (!mfaDialogOpen) {
+      operationNotice.error(message);
+      return;
+    }
+    mfaDisableError = message;
+    await tick();
+    mfaProofInput?.focus();
+  }
+
   async function handleMfaDisable() {
     const operationNotice = captureAccountToast();
-    const token = mfaToken.trim();
-    if (mfaDisableLoading || !(token || mfaPassword)) return;
+    const proof = mfaProof;
+    const value = proof === "code" ? mfaToken : mfaPassword;
+    if (mfaDisableLoading || !mfaProofComplete(proof, value)) return;
     mfaDisableLoading = true;
+    mfaDisableError = "";
     try {
-      const response = await apiFetch("/api/otp/disable/", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(token ? { token } : { password: mfaPassword }),
-      });
+      const response = await apiFetch(
+        "/api/otp/disable/",
+        mfaDisableRequest(proof, value),
+      );
       if (!response.ok) {
         const failure = await readApiError(response);
-        operationNotice.error(
-          failure.message ||
-            $t("settings.security.errors.disableMfa", "Failed to disable MFA."),
+        const message = describeMfaDisableFailure(
+          {
+            status: response.status,
+            message: failure.message,
+            retryAfter: response.headers.get("retry-after"),
+          },
+          $t,
+          $locale,
         );
+        mfaToken = "";
+        mfaPassword = "";
+        // 400: there is no factor to remove, so this dialog was opened from
+        // stale status. Resync instead of asking for another code.
+        if (response.status === 400) {
+          await fetchMfaStatus(MFA_RESYNC_TIMEOUT_MS);
+          mfaDisableLoading = false;
+          if (!mfaEnabled) closeMfaDialog();
+        }
+        await refuseMfaDisable(message, operationNotice);
         return;
       }
       mfaEnabled = false;
       mfaStatus = { enabled: false };
-      mfaDialogOpen = false;
-      mfaToken = mfaPassword = "";
-      operationNotice.acknowledge(
-        await mfaChangeNotice(
-          response,
-          $t("settings.security.mfaDisabled", "MFA disabled."),
-        ),
+      mfaToken = "";
+      mfaPassword = "";
+      const notice = await mfaChangeNotice(
+        response,
+        $t("settings.security.mfaDisabled", "MFA disabled."),
       );
-    } catch {
-      operationNotice.error(
-        $t("settings.security.errors.disableMfa", "Failed to disable MFA."),
+      // Before closing: the button that takes the focus back is disabled while
+      // the status loads.
+      await fetchMfaStatus(MFA_RESYNC_TIMEOUT_MS);
+      mfaDisableLoading = false;
+      closeMfaDialog();
+      operationNotice.acknowledge(notice);
+    } catch (error) {
+      await refuseMfaDisable(
+        isApiTimeoutError(error)
+          ? (error as Error).message
+          : $t("settings.security.errors.disableMfa", "Failed to disable MFA."),
+        operationNotice,
       );
     } finally {
       mfaDisableLoading = false;
     }
+  }
+
+  async function switchMfaProof() {
+    mfaProof = mfaProof === "code" ? "password" : "code";
+    mfaToken = "";
+    mfaPassword = "";
+    mfaDisableError = "";
+    await tick();
+    mfaProofInput?.focus();
   }
 
   async function handleMfaCopySecret() {
@@ -475,17 +537,27 @@
   function handleMfaTokenInput(
     event: Event & { currentTarget: EventTarget & HTMLInputElement },
   ) {
-    const value = event.currentTarget.value.replace(/\s/g, "");
+    const value = codeDigits(event.currentTarget.value);
+    // The field shows what will be sent, also when nothing else changed.
+    event.currentTarget.value = value;
     mfaToken = value;
-    if (value.length === 6 && !mfaVerifyLoading) {
+    // Turning the factor on submits by itself; turning it off waits for the
+    // button.
+    if (mfaDialogMode === "setup" && value.length === 6 && !mfaVerifyLoading) {
       handleMfaVerify();
     }
+  }
+
+  function closeMfaDialog() {
+    handleMfaDialogChange(false);
   }
 
   function handleMfaDialogChange(open: boolean) {
     mfaDialogOpen = open;
     if (!open) {
-      mfaToken = mfaPassword = "";
+      mfaToken = "";
+      mfaPassword = "";
+      mfaDisableError = "";
       mfaQrDataUrl = "";
       mfaQrError = false;
       if (mfaEnabled) {
@@ -499,6 +571,31 @@
     fetchPasswordIsSet();
   });
 </script>
+
+{#snippet verificationCodeField(hintId?: string)}
+  <div class="w-full space-y-2">
+    <Label
+      for="mfaToken"
+      class="text-xs font-bold tracking-widest text-muted-foreground uppercase"
+    >
+      {$t("auth.verificationCode", "Verification Code")}
+    </Label>
+    <Input
+      id="mfaToken"
+      inputmode="numeric"
+      autocomplete="one-time-code"
+      bind:ref={mfaProofInput}
+      value={mfaToken}
+      oninput={handleMfaTokenInput}
+      placeholder={hintId ? undefined : "123456"}
+      aria-invalid={mfaDisableError ? "true" : undefined}
+      aria-describedby={[mfaDisableError && "mfaDisableError", hintId]
+        .filter(Boolean)
+        .join(" ") || undefined}
+      class="h-11 rounded-xl border-border/40 bg-muted/10 px-6 text-center font-bold tracking-[0.5em]"
+    />
+  </div>
+{/snippet}
 
 <div class="space-y-8">
   <div class="space-y-6">
@@ -549,7 +646,7 @@
           mfaSetupLoading ||
           mfaVerifyLoading ||
           mfaDisableLoading ||
-          passwordIsSet === false}
+          (passwordIsSet === false && !mfaEnabled)}
       >
         {#if mfaLoading || mfaSetupLoading}
           <Loader2 class="mr-2 size-4 animate-spin" />
@@ -583,7 +680,7 @@
         </Button>
       </div>
     {/if}
-    {#if passwordIsSet === false}
+    {#if passwordIsSet === false && !mfaEnabled}
       <div class="text-sm font-medium text-orange-600 dark:text-orange-400">
         {$t(
           "settings.security.setPasswordBeforeMfaLong",
@@ -694,7 +791,9 @@
   </div>
 
   <Dialog.Root bind:open={mfaDialogOpen} onOpenChange={handleMfaDialogChange}>
-    <Dialog.Content class="sm:max-w-[520px]">
+    <Dialog.Content
+      class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[520px]"
+    >
       <Dialog.Header>
         <Dialog.Title>
           {mfaDialogMode === "manage"
@@ -705,7 +804,7 @@
           {#if mfaDialogMode === "manage"}
             {$t(
               "settings.security.manageMfaDescription",
-              "Multi-Factor Authentication adds an extra step during login. You can disable it below.",
+              "Multi-Factor Authentication adds an extra step during login. To disable it, confirm that it's you.",
             )}
           {:else}
             {$t(
@@ -766,63 +865,87 @@
               </div>
             </div>
           {/if}
-          <div class="w-full space-y-2">
-            <Label
-              for="mfaToken"
-              class="text-xs font-bold tracking-widest text-muted-foreground uppercase"
-            >
-              {$t("auth.verificationCode", "Verification Code")}
-            </Label>
-            <Input
-              id="mfaToken"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              value={mfaToken}
-              oninput={handleMfaTokenInput}
-              placeholder="123456"
-              class="h-11 rounded-xl border-border/40 bg-muted/10 px-6 text-center font-bold tracking-[0.5em]"
-            />
-          </div>
+          {@render verificationCodeField()}
         </div>
       {:else}
-        <div
-          class="rounded-xl border border-border/30 bg-muted/10 p-4 text-sm text-muted-foreground"
+        <form
+          id="mfaDisableForm"
+          class="space-y-5"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void handleMfaDisable();
+          }}
         >
-          {$t(
-            "settings.security.mfaCurrentlyActive",
-            "MFA is currently active for your account.",
-          )}
-        </div>
-        <p class="text-sm text-muted-foreground">
-          {$t(
-            "settings.security.disableMfaProof",
-            "To disable it, enter a current code or your password.",
-          )}
-        </p>
-        <div class="space-y-2">
-          <Label for="mfaDisableToken">
-            {$t("auth.verificationCode", "Verification Code")}
-          </Label>
-          <Input
-            id="mfaDisableToken"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            maxlength={10}
-            bind:value={mfaToken}
-            placeholder="123456"
-          />
-        </div>
-        <div class="space-y-2">
-          <Label for="mfaDisablePassword">
-            {$t("settings.security.currentPassword", "Current Password")}
-          </Label>
-          <Input
-            id="mfaDisablePassword"
-            type="password"
-            autocomplete="current-password"
-            bind:value={mfaPassword}
-          />
-        </div>
+          <div
+            class="rounded-xl border border-border/30 bg-muted/10 p-4 text-sm text-muted-foreground"
+          >
+            {$t(
+              "settings.security.mfaCurrentlyActive",
+              "MFA is currently active for your account.",
+            )}
+          </div>
+          {#if mfaProof === "code"}
+            <div class="space-y-2">
+              {@render verificationCodeField("mfaTokenHint")}
+              <p id="mfaTokenHint" class="text-sm text-muted-foreground">
+                {$t(
+                  "settings.security.authenticatorCodeHint",
+                  "Enter the current 6-digit code from your authenticator app.",
+                )}
+              </p>
+            </div>
+          {:else}
+            <div class="w-full space-y-2">
+              <Label
+                for="mfaPassword"
+                class="text-xs font-bold tracking-widest text-muted-foreground uppercase"
+              >
+                {$t("settings.security.currentPassword", "Current Password")}
+              </Label>
+              <Input
+                id="mfaPassword"
+                type="password"
+                autocomplete="current-password"
+                bind:ref={mfaProofInput}
+                bind:value={mfaPassword}
+                placeholder="••••••••"
+                aria-invalid={mfaDisableError ? "true" : undefined}
+                aria-describedby={mfaDisableError
+                  ? "mfaDisableError"
+                  : undefined}
+                class="h-11 rounded-xl border-border/40 bg-muted/10 px-4"
+              />
+            </div>
+          {/if}
+          {#if mfaDisableError}
+            <p
+              id="mfaDisableError"
+              class="text-sm text-destructive"
+              role="alert"
+              data-testid="mfa-disable-error"
+            >
+              {mfaDisableError}
+            </p>
+          {/if}
+          {#if mfaProof === "password" || passwordIsSet !== false}
+            <Button
+              variant="link"
+              class="h-auto p-0"
+              disabled={mfaDisableLoading}
+              onclick={switchMfaProof}
+            >
+              {mfaProof === "code"
+                ? $t(
+                    "settings.security.usePasswordInstead",
+                    "Use your password instead",
+                  )
+                : $t(
+                    "settings.security.useCodeInstead",
+                    "Use an authenticator code instead",
+                  )}
+            </Button>
+          {/if}
+        </form>
       {/if}
       <p
         class="text-sm text-muted-foreground"
@@ -834,7 +957,7 @@
         )}
       </p>
       <Dialog.Footer class="pt-4">
-        <Button variant="ghost" onclick={() => (mfaDialogOpen = false)}>
+        <Button variant="ghost" onclick={closeMfaDialog}>
           {$t("common.close", "Close")}
         </Button>
         {#if mfaDialogMode === "setup"}
@@ -852,8 +975,13 @@
         {:else}
           <Button
             variant="destructive"
-            onclick={handleMfaDisable}
-            disabled={mfaDisableLoading || !(mfaToken.trim() || mfaPassword)}
+            type="submit"
+            form="mfaDisableForm"
+            disabled={mfaDisableLoading ||
+              !mfaProofComplete(
+                mfaProof,
+                mfaProof === "code" ? mfaToken : mfaPassword,
+              )}
           >
             {#if mfaDisableLoading}
               <Loader2 class="size-4 animate-spin" />

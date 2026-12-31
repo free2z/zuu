@@ -8,6 +8,7 @@ import re
 import secrets
 import threading
 import time
+import uuid
 from collections import namedtuple
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -41,6 +42,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.permissions import AllowAny, IsAuthenticated
 
+from dj.free2z.request_body import body_fields
 from dj.free2z.throttling import (
     ACCOUNT_RECOVERY_THROTTLES, LINK_LANDING_THROTTLES,
     PASSWORD_CHANGE_THROTTLES,
@@ -398,6 +400,20 @@ def _render_landing(request, template_name, context, status_code=200):
     )
 
 
+# Characters a PostgreSQL text column cannot hold. No token or address we store
+# contains one, or the U+FFFD that stands in for it.
+_UNSTORABLE_TEXT = re.compile('[\x00\ud800-\udfff]')
+
+
+def _lookup_text(value):
+    """``value`` in a form the database can compare.
+
+    A token from a request can be any string. One that no row could hold is
+    looked up like any other unknown token and gets that token's answer.
+    """
+    return _UNSTORABLE_TEXT.sub('\ufffd', value)
+
+
 def _posted_token(request):
     """The link token from the POST body, falling back to the query string.
 
@@ -408,14 +424,14 @@ def _posted_token(request):
     travel in that URL, and anything that already scripted the old query-string
     shape.
     """
-    data = request.data if hasattr(request.data, 'get') else {}
+    data = body_fields(request)
     token = data.get('token') or request.query_params.get('token')
-    return token if isinstance(token, str) and token else None
+    return _lookup_text(token) if isinstance(token, str) and token else None
 
 
 def _is_one_click_unsubscribe(request):
     """True for the fixed body an RFC 8058 client sends (and nothing else)."""
-    data = request.data if hasattr(request.data, 'get') else {}
+    data = body_fields(request)
     return data.get(ONE_CLICK_FIELD) == ONE_CLICK_VALUE
 
 
@@ -1595,7 +1611,7 @@ class ConfirmEmailView(APIView):
         },
     )
     def get(self, request, *args, **kwargs):
-        token = request.GET.get('token')
+        token = _lookup_text(request.GET.get('token', ''))
         if not token:
             return _render_landing(
                 request, CONFIRM_LANDING_TEMPLATE, {'state': 'missing'}, 400,
@@ -1648,7 +1664,9 @@ class ConfirmEmailView(APIView):
         ),
         responses={
             303: OpenApiResponse(description='Confirmed; redirect to /profile.'),
-            400: OpenApiResponse(description='No token supplied.'),
+            400: OpenApiResponse(
+                description='No token supplied, or the body is not an object.',
+            ),
             404: OpenApiResponse(
                 description='HTML page: the token is unknown or expired.',
             ),
@@ -1750,6 +1768,13 @@ class EmailStatusView(APIView):
         return Response(data)
 
 
+def _preference_value(request):
+    """The boolean ``value`` a preference switch sends; anything else is a 400."""
+    return serializers.BooleanField().run_validation(
+        body_fields(request).get('value', serializers.empty),
+    )
+
+
 class ToggleEmailPublicView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -1777,7 +1802,7 @@ class ToggleEmailPublicView(APIView):
 
             # Frontend calls this endpoint with the new value of is_public.
             # Narrow the write so a stale object cannot restore recovery data.
-            email_instance.is_public = request.data['value']
+            email_instance.is_public = _preference_value(request)
             email_instance.save(update_fields=['is_public', 'updated_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1808,7 +1833,7 @@ class ToggleEmailNotificationsView(APIView):
                 )
 
             # As above, update only the requested preference and timestamp.
-            email_instance.get_notifications = request.data['value']
+            email_instance.get_notifications = _preference_value(request)
             email_instance.save(update_fields=['get_notifications', 'updated_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1923,7 +1948,8 @@ class OptOutEmailView(APIView):
     )
     def get(self, request, link, *args, **kwargs):
         email, token, token_only, _spent = resolve_opt_out_link(
-            link, request.query_params.get('token'),
+            _lookup_text(link),
+            _lookup_text(request.query_params.get('token', '')),
         )
         if OptOutEmail.objects.filter(email=email).exists():
             return _render_landing(
@@ -2007,6 +2033,7 @@ class OptOutEmailView(APIView):
                     'page so a reload does not re-submit.'
                 ),
             ),
+            400: OpenApiResponse(description='The body is not an object.'),
             404: OpenApiResponse(
                 description='HTML page: no address matches this token.',
             ),
@@ -2017,7 +2044,7 @@ class OptOutEmailView(APIView):
         # and DRF turns that into the 400 it should be.
         one_click = _is_one_click_unsubscribe(request)
         email, token, _token_only, spent = resolve_opt_out_link(
-            link, _posted_token(request),
+            _lookup_text(link), _posted_token(request),
         )
 
         if OptOutEmail.objects.filter(email=email).exists():
@@ -2263,7 +2290,7 @@ class RequestResetPasswordView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = ACCOUNT_RECOVERY_THROTTLES
     def post(self, request):
-        email_address = request.data.get('email')
+        email_address = body_fields(request).get('email')
         if not email_address:
             return Response({"message": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2329,6 +2356,24 @@ def _reset_error(message, code, http_status, **extra):
         {'message': message, 'code': code, **extra},
         status=http_status,
     )
+
+
+# ``PasswordResetToken.token`` is a random ``uuid4``; the nil UUID is never one.
+_NEVER_ISSUED_RESET_TOKEN = uuid.UUID(int=0)
+
+
+def _reset_token_key(value):
+    """The UUID to look a presented reset token up by.
+
+    A value that is not a UUID becomes one that was never issued, so it runs
+    the same lookup as an unknown token and gets the same answer.
+    """
+    if isinstance(value, str):
+        try:
+            return uuid.UUID(value)
+        except ValueError:
+            pass
+    return _NEVER_ISSUED_RESET_TOKEN
 
 
 class ResetPasswordAPIView(APIView):
@@ -2411,9 +2456,11 @@ class ResetPasswordAPIView(APIView):
         ),
     )
     def post(self, request):
-        token = request.data.get('token')
-        new_password = request.data.get('password')
-        otp_token = request.data.get('otp_token')
+        # A body without named fields holds neither, and gets that answer.
+        data = request.data if hasattr(request.data, 'get') else {}
+        token = data.get('token')
+        new_password = data.get('password')
+        otp_token = data.get('otp_token')
 
         # Check if token and new password are provided
         if not token or not new_password:
@@ -2431,6 +2478,8 @@ class ResetPasswordAPIView(APIView):
                 'invalid_otp',
                 status.HTTP_400_BAD_REQUEST,
             )
+
+        token = _reset_token_key(token)
 
         # Lock and consume the reset token in the same transaction as the
         # password replacement. Lock the account before its token so requests

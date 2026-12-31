@@ -31,8 +31,8 @@ export default function KYCElectronicSignature(props: KYCTaxFormStepProps) {
             // console.log("!!!*****", data.tax_form_signature)
             setSignature(data.tax_form_signature);
         },
-        onError: (error) => {
-            console.error('Error fetching signature:', error);
+        onError: () => {
+            console.error('Error fetching signature');
             setSnackbar({
                 open: true,
                 severity: 'error',
@@ -58,7 +58,7 @@ export default function KYCElectronicSignature(props: KYCTaxFormStepProps) {
         },
         onError: async (error) => {
             await refreshAfterTaxConflict(error, dispatch);
-            console.error('Error submitting signature:', error);
+            console.error('Error submitting signature');
             setSnackbar({
                 open: true,
                 severity: 'error',

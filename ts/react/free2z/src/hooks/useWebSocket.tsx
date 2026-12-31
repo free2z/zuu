@@ -66,7 +66,6 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({ wsUrl, chi
             };
 
             wsRef.current.onmessage = (message) => {
-                console.log("ON MESSAGE", message);
                 const event: EventData = JSON.parse(message.data).content;
                 setLastEvent(event);
                 queryClient.invalidateQueries('creatorData');

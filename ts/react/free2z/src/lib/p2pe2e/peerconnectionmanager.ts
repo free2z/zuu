@@ -31,7 +31,7 @@ export class PeerConnectionManager {
 
         pc.onicecandidate = (event) => {
             if (event.candidate) {
-                console.log('Sending ICE candidate:', event.candidate);
+                console.log(`Sending ICE candidate to ${participantUUID}`);
                 this.man.wsManager.sendMessage({
                     type: 'ice_candidate',
                     target: participantUUID,
@@ -58,7 +58,7 @@ export class PeerConnectionManager {
 
     updatePeerConnection(participantUUID: string): void {
         const pc = this.getPeerConnection(participantUUID);
-        console.log(`Updating peer connection with participant ${participantUUID}:`, pc);
+        console.log(`Updating peer connection with participant ${participantUUID}`);
         if (!pc || pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') {
             console.warn(`Re-establishing peer connection with participant ${participantUUID}`);
             this.closeConnection(participantUUID);
@@ -174,7 +174,7 @@ export class PeerConnectionManager {
         }
 
         try {
-            console.log(`Adding ICE candidate for ${data.source}:`, data.candidate);
+            console.log(`Adding ICE candidate for ${data.source}`);
             await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
 
             // Once the description is set, drain the queue

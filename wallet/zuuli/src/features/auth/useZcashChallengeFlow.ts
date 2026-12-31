@@ -144,7 +144,7 @@ function friendlyError(
   e: unknown,
   verifyErrorMessage: string,
 ): MessageKey {
-  console.error(`Zcash challenge flow failed at "${stage}":`, e);
+  console.error(`Zcash challenge flow failed at "${stage}"`);
   switch (stage) {
     case "prepare":
     case "sign":

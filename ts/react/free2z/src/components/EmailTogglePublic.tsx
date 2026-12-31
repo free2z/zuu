@@ -22,11 +22,10 @@ export default function EmailTogglePublic(props: EmailTogglePublicProps) {
         }
         const postData = async () => {
             try {
-                const response = await axios.post('/api/emails/public', { value: checked });
-                console.log('Post successful:', response.data);
+                await axios.post('/api/emails/public', { value: checked });
                 setSnackbar({ open: true, message: 'Public Email Updated', severity: 'success', duration: 3000 });
-            } catch (error) {
-                console.error('Error posting data:', error);
+            } catch {
+                console.error('Error posting data');
                 setSnackbar({ open: true, message: 'Error updating public', severity: 'error', duration: null });
             }
         };
