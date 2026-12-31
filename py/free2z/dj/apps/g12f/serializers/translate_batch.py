@@ -114,6 +114,11 @@ class TranslationBatchErrorSerializer(serializers.Serializer):
         )
     )
     error = serializers.CharField(help_text="Human-readable message.")
+    settlement_policy = serializers.IntegerField(
+        required=False,
+        help_text="On `settlement_policy_changed`: the refund-terms version "
+                  "purchases are made under now.",
+    )
     items = TranslationItemFailureSerializer(
         many=True,
         required=False,

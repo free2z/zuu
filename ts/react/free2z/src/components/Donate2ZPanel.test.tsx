@@ -6,8 +6,13 @@ const state: Record<string, any> = {
   snackbar: {},
   loginModal: false,
 };
+const mockSet: Record<string, jest.Mock> = {
+  creator: jest.fn(),
+  snackbar: jest.fn(),
+  loginModal: jest.fn(),
+};
 jest.mock("../state/global", () => ({
-  useGlobalState: (name: string) => [state[name], jest.fn()],
+  useGlobalState: (name: string) => [state[name], mockSet[name]],
 }));
 jest.mock("./TuzisButton", () => ({
   __esModule: true,
@@ -45,12 +50,25 @@ function sentKey(call: number): string {
   return post.mock.calls[call][2].headers["Idempotency-Key"];
 }
 
-beforeEach(() => post.mockReset());
+const receipt = (balance: string, replayed = false) => ({
+  data: { balance, charged: "10.000", replayed },
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  post.mockReset();
+  (axios.get as jest.Mock).mockReset();
+  Object.values(mockSet).forEach((set) => set.mockReset());
+});
 
 it("sends the same key until a donation is answered, then a new one", async () => {
+  (axios.get as jest.Mock).mockResolvedValue({
+    data: { username: "fan", tuzis: "85.000" },
+  });
   post
     .mockRejectedValueOnce(new Error("Network Error"))
-    .mockResolvedValue({ data: "90.000" });
+    .mockResolvedValueOnce(receipt("90.000", true))
+    .mockResolvedValueOnce(receipt("75.000"));
   const view = panel();
 
   await press("Share 2Zs");
@@ -58,13 +76,56 @@ it("sends the same key until a donation is answered, then a new one", async () =
   view.unmount();
   panel();
   await press("Share 2Zs");
-  await press("Share 2Zs");
 
-  expect(post).toHaveBeenCalledTimes(3);
-  expect(post.mock.calls[0][0]).toBe("/api/tuzis/donate/star");
+  expect(post.mock.calls[0][0]).toBe("/api/tuzis/donate-idempotent/star");
   expect(sentKey(0)).toMatch(UUID_V4);
   expect(sentKey(1)).toBe(sentKey(0));
+  // The donor hears that nothing new was sent, and sees today's balance.
+  expect(mockSet.snackbar.mock.calls[1][0]).toMatchObject({
+    severity: "info",
+    message: "This was already sent. You were not charged again.",
+  });
+  expect(mockSet.creator).toHaveBeenLastCalledWith({
+    username: "fan",
+    tuzis: "85.000",
+  });
+
+  await press("Share 2Zs");
   expect(sentKey(2)).not.toBe(sentKey(0));
+  expect(mockSet.creator).toHaveBeenLastCalledWith({
+    username: "fan",
+    tuzis: "75.000",
+  });
+});
+
+it("keeps an unanswered donation's key across a reload", async () => {
+  const donation = { payer: "fan", recipient: "star", amount: 10, anon: false };
+  const load = () => {
+    let module!: typeof import("../donationIdempotency");
+    jest.isolateModules(() => {
+      module = require("../donationIdempotency");
+    });
+    return module;
+  };
+  const key = load().donationKey(donation);
+  const reloaded = load();
+  expect(reloaded.donationKey(donation)).toBe(key);
+  // The slot is the Svelte app's, so either bundle finds the other's key.
+  expect(
+    localStorage.getItem(
+      `f2z:donation-idempotency:${encodeURIComponent(
+        JSON.stringify({
+          actor: "fan",
+          creator: "star",
+          amount: "10",
+          anonymous: false,
+          intent: "donation",
+        })
+      )}`
+    )
+  ).toBe(key);
+  reloaded.resolveDonation(donation);
+  expect(load().donationKey(donation)).not.toBe(key);
 });
 
 it("gives a different donation its own key", async () => {
@@ -79,16 +140,26 @@ it("gives a different donation its own key", async () => {
   expect(new Set([sentKey(0), sentKey(1), sentKey(2)]).size).toBe(3);
 });
 
+it("takes whole amounts only, like the route it calls", () => {
+  panel();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "2.5" } });
+  expect(screen.getByText("Invalid amount")).toBeTruthy();
+  expect(
+    (screen.getByRole("button", { name: "Share 2Zs" }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+});
+
 it("sends one request while the first is still undecided", async () => {
   let answer: (value: unknown) => void = () => {};
   post.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-  panel("another-star");
+  panel();
 
   await press("Share 2Zs");
   await press("Share 2Zs");
   expect(post).toHaveBeenCalledTimes(1);
 
-  await act(async () => answer({ data: "90.000" }));
+  await act(async () => answer(receipt("90.000")));
   await press("Share 2Zs");
   expect(post).toHaveBeenCalledTimes(2);
   expect(sentKey(1)).not.toBe(sentKey(0));

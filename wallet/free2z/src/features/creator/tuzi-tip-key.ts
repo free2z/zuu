@@ -1,10 +1,11 @@
+import { isDonationIdempotencyKey } from "@/lib/api/donation";
+
 /**
  * The retry key of a 2Z tip: one key is one tip.
  *
  * The key is kept until the server has answered for it, so tapping again after
- * a lost answer sends the same request and the server replays it instead of
- * charging again. It lives outside the component because leaving the page must
- * not forget it.
+ * a lost answer, a restart of the app included, sends the same request and the
+ * server replays it instead of charging again.
  */
 export interface TuziTip {
   payer: string;
@@ -12,21 +13,44 @@ export interface TuziTip {
   amount: number;
 }
 
-const unresolved = new Map<string, string>();
+const STORAGE_PREFIX = "free2z.pending-tuzi-tip.v1:";
+// Covers a webview without storage: the key then lives as long as the page.
+const memory = new Map<string, string>();
 
-function identity({ payer, recipient, amount }: TuziTip): string {
-  return JSON.stringify([payer, recipient, amount]);
+function slot({ payer, recipient, amount }: TuziTip): string {
+  return `${STORAGE_PREFIX}${encodeURIComponent(
+    JSON.stringify([payer, recipient, amount]),
+  )}`;
 }
 
 /** The key for this exact tip: the unresolved one, or a new one. */
 export function tuziTipKey(tip: TuziTip): string {
-  const name = identity(tip);
-  const key = unresolved.get(name) ?? crypto.randomUUID();
-  unresolved.set(name, key);
+  const name = slot(tip);
+  let key: string | null | undefined;
+  try {
+    key = localStorage.getItem(name);
+  } catch {
+    // Storage is unavailable.
+  }
+  if (!key || !isDonationIdempotencyKey(key)) {
+    key = memory.get(name) ?? crypto.randomUUID();
+  }
+  memory.set(name, key);
+  try {
+    localStorage.setItem(name, key);
+  } catch {
+    // Storage is unavailable or full.
+  }
   return key;
 }
 
 /** The server answered for this tip, so the next one is a new one. */
 export function resolveTuziTip(tip: TuziTip): void {
-  unresolved.delete(identity(tip));
+  const name = slot(tip);
+  memory.delete(name);
+  try {
+    localStorage.removeItem(name);
+  } catch {
+    // Storage is unavailable.
+  }
 }

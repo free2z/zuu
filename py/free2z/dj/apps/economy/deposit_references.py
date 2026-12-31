@@ -6,10 +6,9 @@ random, belongs to one account for good and does not change when the username
 does. A memo that carries one buys 2Z only for the account both fields name;
 any other combination is kept for manual resolution, never credited elsewhere.
 
-Payment hosts and database checks from before references accept the field and
-read the username alone, so a memo with a reference is payable on all of them.
 References are handed out only while ``ZEC_DEPOSIT_REFERENCE_ENABLED`` is on.
-Reading one from a memo does not depend on that setting.
+Enable it once every reader of purchase memos supports them. Reading one from a
+memo does not depend on that setting.
 """
 import base64
 import json
@@ -39,16 +38,31 @@ def reference_for(account_id):
 
 
 def named_in(memo_plain):
-    """The deposit reference in an already accepted purchase memo, or ``None``.
+    """The deposit reference in a purchase memo, or ``None``.
 
     ``ref`` is also a historical field with other contents. Only this module's
     own format is a deposit reference; everything else stays ordinary data.
     """
-    value = json.loads(memo_plain).get('ref')
+    try:
+        payload = json.loads(memo_plain)
+    except (ValueError, RecursionError):
+        # The wallet reader also accepts an instruction with text around it.
+        found = re.search(r'"ref"\s*:\s*"(' + PATTERN.pattern + ')"', memo_plain)
+        return found.group(1) if found else None
+    value = payload.get('ref') if isinstance(payload, dict) else None
     return value if isinstance(value, str) and PATTERN.fullmatch(value) else None
 
 
-def accounts(reference):
-    """Subquery of the account id that ``reference`` belongs to, if any."""
+def recipients(*, memo_plain, username):
+    """The account a purchase memo names, as a queryset of one or none.
+
+    That is the username's account, if a reference in the memo agrees.
+    """
+    from dj.apps.g12f.models import Creator
     from .models import ZecDepositReference
-    return ZecDepositReference.objects.filter(reference=reference).values('account_id')
+    named = Creator.objects.filter(username=username)
+    reference = named_in(memo_plain)
+    if reference is None:
+        return named
+    return named.filter(pk__in=ZecDepositReference.objects.filter(
+        reference=reference).values('account_id'))

@@ -45,7 +45,6 @@ def purchase_target(note):
     otherwise it has no target and the note waits for manual resolution.
     """
     from dj.apps.g12f.paymentd_memo import parse_memo
-    from dj.apps.g12f.models import Creator
     from .captured_notes import effective_note
     note = effective_note(note)
     if note.memo_hex is None:
@@ -57,10 +56,8 @@ def purchase_target(note):
         return None
     from django.db.models import Q
     from . import deposit_references
-    named = Creator.objects.filter(username=instruction.username)
-    reference = deposit_references.named_in(instruction.memo_plain)
-    if reference is not None:
-        named = named.filter(pk__in=deposit_references.accounts(reference))
+    named = deposit_references.recipients(
+        memo_plain=instruction.memo_plain, username=instruction.username)
     binding = note.dispositions.filter(Q(event_key=f'payment-notice:{note.pk}') | Q(kind='pending_confirmation'), actor_id__isnull=False).order_by('created_at','pk').first()
     if binding is not None:
         named = named.filter(pk=binding.actor_id)

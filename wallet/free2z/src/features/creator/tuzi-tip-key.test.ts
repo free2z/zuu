@@ -1,0 +1,35 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const tip = { payer: "fan", recipient: "alice", amount: 100 };
+
+async function restart() {
+  vi.resetModules();
+  return import("./tuzi-tip-key");
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
+
+it("keeps an unanswered tip's key across a restart of the app", async () => {
+  const key = (await restart()).tuziTipKey(tip);
+  const later = await restart();
+  expect(later.tuziTipKey(tip)).toBe(key);
+  expect(later.tuziTipKey({ ...tip, amount: 101 })).not.toBe(key);
+  expect(later.tuziTipKey({ ...tip, payer: "other" })).not.toBe(key);
+  later.resolveTuziTip(tip);
+  expect((await restart()).tuziTipKey(tip)).not.toBe(key);
+});
+
+it("still keeps the key while the page lives when storage is unavailable", async () => {
+  for (const method of ["getItem", "setItem", "removeItem"] as const) {
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+      throw new Error("blocked");
+    });
+  }
+  const { resolveTuziTip, tuziTipKey } = await restart();
+  const key = tuziTipKey(tip);
+  expect(tuziTipKey(tip)).toBe(key);
+  resolveTuziTip(tip);
+  expect(tuziTipKey(tip)).not.toBe(key);
+});

@@ -7,8 +7,9 @@ from django.db import connections
 from rest_framework.test import APIClient
 
 from dj.apps.economy import deposit_references
+from dj.apps.economy.funding import funding_note_recipient
 from dj.apps.economy.live_zec import purchase_target
-from dj.apps.economy.models import FundingReservation, ZecDepositReference
+from dj.apps.economy.models import FundingReservation, ZecDepositReference, ZecNoteDisposition
 from dj.apps.economy.tests.test_integration import reset_isolated_policy  # noqa: F401
 from dj.apps.economy.tests.test_live_zec import buyer, notes, price, process, receive  # noqa: F401
 from dj.apps.g12f.paymentd_memo import parse_memo
@@ -106,11 +107,22 @@ def test_other_contents_of_the_field_stay_ordinary_memo_data(buyer, value):  # n
     assert process(note).receipt.creator_id == buyer.pk
 
 
-def test_a_bound_note_keeps_its_first_account(buyer):  # noqa: F811
-    price()
+def test_a_note_already_bound_to_an_account_is_not_retargeted(buyer, creator_factory):  # noqa: F811
     note = receive(buyer, memo=memo(buyer.username, deposit_references.reference_for(buyer.pk)))
-    assert notes.prepare_payment_notice(note_id=note.pk, confirmations=0).actor_id == buyer.pk
-    assert process(note).receipt.creator_id == buyer.pk
+    ZecNoteDisposition.objects.create(note=note, event_key=f'payment-notice:{note.pk}', kind='observed',
+        actor_id=creator_factory(tuzis=0).pk, evidence={'payment_notice_eligible': True})
+    assert purchase_target(note) is None
+
+
+@pytest.mark.parametrize('wrap', ['{}', 'Payment: {} thanks'])
+def test_the_wallet_reader_applies_the_same_rule(buyer, creator_factory, wrap):  # noqa: F811
+    def recipient(reference):
+        text = wrap.replace('{}', memo(buyer.username, reference))
+        return funding_note_recipient(memo_plain=text, username=buyer.username)
+
+    assert recipient(deposit_references.reference_for(buyer.pk)) == buyer
+    assert recipient('historical') == buyer
+    assert recipient(deposit_references.reference_for(creator_factory(tuzis=0).pk)) is None
 
 
 def test_the_longest_memo_with_a_reference_is_accepted_by_the_shared_parser():

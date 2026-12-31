@@ -1487,9 +1487,9 @@ class IdempotentDonate2Z(APIView):
         description=(
             "Atomically transfer 2Z and record a replayable response. The "
             "idempotency key is bound to recipient, amount, and anonymity. "
-            "This explicit route supports backend-first rollout: clients "
-            "must not fall back to the legacy donation POST after an "
-            "ambiguous response. "
+            "After an ambiguous response send the same request with the same "
+            "key. /api/tuzis/donate/{username} answers for the same key; never "
+            "retry on either route without it. "
             "`intent: ppv` (the former pay-per-view unlock) is retired: a "
             "new request is refused with 400 `ppv_unlock_retired` and moves "
             "nothing, because PPV admission is a balance reserve and PPV is "

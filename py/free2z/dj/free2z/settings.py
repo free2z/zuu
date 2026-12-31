@@ -1541,9 +1541,9 @@ KT_AUTHORITY_SECRET_NAME = os.environ.get("KT_AUTHORITY_SECRET_NAME", "")
 
 # ---- ZEC deposit references (dj.apps.economy.deposit_references) -----------
 #Whether POST /api/economy/zec-deposit-reference/ hands an account its deposit
-#reference (default off). Turn it on after the payment host and the database
-#check read `ref` from purchase memos. Memos that carry one are read either
-#way, so turning it off again strands nothing.
+#reference (default off). Enable once every reader of purchase memos supports
+#references. Memos that carry one are read either way, so turning it off again
+#strands nothing.
 ZEC_DEPOSIT_REFERENCE_ENABLED = _strict_boolean_env(
     "ZEC_DEPOSIT_REFERENCE_ENABLED", default=False,
 )

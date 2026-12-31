@@ -40,7 +40,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
         }
 
         const tuzis = Number(tuzisInput);
-        if (isNaN(tuzis) || tuzis < 1 || tuzis > Number(current.tuzis)) {
+        if (!Number.isInteger(tuzis) || tuzis < 1 || tuzis > Number(current.tuzis)) {
             setError(true);
         } else {
             setError(false);
@@ -57,7 +57,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
         }
         setSending(true)
         axios.post(
-            `/api/tuzis/donate/${creator.username}`, {
+            `/api/tuzis/donate-idempotent/${creator.username}`, {
             amount: num2z,
             anon: anon,
         }, {
@@ -65,17 +65,29 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
         }).then((res) => {
             // console.log("DONATE SUCCESS", res)
             resolveDonation(donation)
+            const replayed = res.data.replayed === true
             setSnackbar({
                 ...snackbar,
-                severity: "success",
-                message: getRando(SUCCESS_MESSAGES),
+                severity: replayed ? "info" : "success",
+                message: replayed
+                    ? "This was already sent. You were not charged again."
+                    : getRando(SUCCESS_MESSAGES),
                 open: true,
                 duration: undefined,
             })
-            setCurrent({
-                ...current,
-                tuzis: res.data,
-            })
+            if (!replayed) {
+                setCurrent({
+                    ...current,
+                    tuzis: res.data.balance,
+                })
+                return
+            }
+            // A replayed receipt holds the balance of the original donation.
+            return axios.get("/api/auth/user/").then((fresh) => {
+                if (fresh.data?.username === donation.payer) {
+                    setCurrent(fresh.data)
+                }
+            }, () => {})
         }).catch((res) => {
             // console.log("DONATE ERROR", res)
             // The key is kept: the answer may be lost for a donation that
