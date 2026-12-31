@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatDate, formatDateTime, toTimestamp } from "$lib/utils/date";
-  import type { ActionData, PageData } from "./$types";
+  import type { ActionData, PageData, SubmitFunction } from "./$types";
   import { onMount } from "svelte";
   import { get } from "svelte/store";
   import { browser } from "$app/env";
@@ -128,6 +128,12 @@
   }
 
   let quantity = 1000;
+  // `enhance` resets a form after success, which empties the amount that the
+  // answer is about. Keep what was entered.
+  const keepAmount: SubmitFunction =
+    () =>
+    ({ update }) =>
+      update({ reset: false });
   let zcashAmount2z = 2500;
   let checkoutError = "";
   let redirectingToStripe = false;
@@ -429,6 +435,22 @@
   let billingTab: string = "subscriptions";
   let initializedBillingTab = false;
   let subscriptionMaxDrafts = new Map<string, string>();
+  // After a change the field shows the saved maximum again, unless another one
+  // was typed meanwhile.
+  const showSavedMaximum: SubmitFunction = ({ formData }) => {
+    const username = String(formData.get("starUsername"));
+    const sent = subscriptionMaxDrafts.get(username);
+    return async ({ result, update }) => {
+      await update({ reset: false });
+      if (
+        result.type === "success" &&
+        subscriptionMaxDrafts.get(username) === sent
+      ) {
+        subscriptionMaxDrafts.delete(username);
+        subscriptionMaxDrafts = subscriptionMaxDrafts;
+      }
+    };
+  };
   // Live, spread-adjusted 2Z-per-ZEC rate from /api/pricing/ (issue ).
   // Seeded from SSR only (reading localStorage here would diverge from the
   // server render and cause a hydration mismatch); the cached price and live
@@ -1272,7 +1294,7 @@
                 method="POST"
                 action={checkoutAction}
                 class="space-y-6"
-                use:enhance
+                use:enhance={keepAmount}
               >
                 <input
                   type="hidden"
@@ -1329,7 +1351,8 @@
                         {$t("dashboard.billing.credit", "2Z Credit")}
                       </span>
                       <span class="font-mono">
-                        {quantity.toLocaleString($locale)} 2Z
+                        <!-- An emptied number field binds null. -->
+                        {(quantity ?? 0).toLocaleString($locale)} 2Z
                       </span>
                     </div>
                     <div class="flex justify-between text-sm">
@@ -2254,7 +2277,7 @@
                             method="POST"
                             action="?/updateSubscription"
                             class="flex items-end gap-2"
-                            use:enhance
+                            use:enhance={showSavedMaximum}
                           >
                             <input
                               type="hidden"
@@ -2308,7 +2331,11 @@
                           </form>
                         {/if}
 
-                        <form method="POST" action="?/unsubscribe" use:enhance>
+                        <form
+                          method="POST"
+                          action="?/unsubscribe"
+                          use:enhance={showSavedMaximum}
+                        >
                           <input
                             type="hidden"
                             name="starUsername"
