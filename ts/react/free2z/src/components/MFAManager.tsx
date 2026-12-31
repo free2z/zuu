@@ -22,10 +22,12 @@ const MFAManager: React.FC = () => {
     const queryClient = useQueryClient();
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
 
-    const signedOutElsewhere = (change: string) => setSnackbar({
+    const announce = (change: string, response: { data?: { other_sessions_ended?: boolean } }) => setSnackbar({
         open: true,
         severity: 'success',
-        message: `${change} You were signed out on your other devices, and connected apps must ask for access again.`,
+        message: response.data?.other_sessions_ended === true
+            ? `${change} You were signed out on your other devices, and connected apps must ask for access again.`
+            : change,
         duration: 12000,
     });
 
@@ -51,11 +53,11 @@ const MFAManager: React.FC = () => {
 
     // Verify MFA setup
     const { mutate: verifyMFA, isLoading: isVerifying, error: verifyError } = useMutation(() => axios.post('/api/otp/enable/', { token }), {
-        onSuccess: () => {
+        onSuccess: (response) => {
             setOpen(false);
             setToken('');
             queryClient.setQueryData('mfaStatus', { enabled: true });
-            signedOutElsewhere('MFA enabled.');
+            announce('MFA enabled.', response);
         }
     });
 
@@ -64,10 +66,10 @@ const MFAManager: React.FC = () => {
         // Six digits are a current code; anything else is the password.
         data: /^\d{6}$/.test(proof.trim()) ? { token: proof.trim() } : { password: proof },
     }), {
-        onSuccess: () => {
+        onSuccess: (response) => {
             setProof('');
             queryClient.setQueryData('mfaStatus', { enabled: false });
-            signedOutElsewhere('MFA disabled.');
+            announce('MFA disabled.', response);
         }
     });
 

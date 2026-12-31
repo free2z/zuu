@@ -24,7 +24,7 @@ from rest_framework.test import APIClient
 from dj.apps.oidc.models import AuthorizationCode
 from dj.apps.otp.models import OTPSecret
 
-from .conftest import WEB_REDIRECT, Flow
+from .conftest import WEB_REDIRECT, Flow, query_of
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -196,6 +196,37 @@ def test_a_decision_that_waited_for_an_account_change_connects_nothing(
     assert refused.status_code == 403, refused.content
     assert not AuthorizationCode.objects.filter(user=user).exists()
     assert not AppAuthorization.objects.filter(user=user).exists()
+
+
+@pytest.mark.parametrize("scope", ["openid profile offline_access", "mcp:read offline_access"])
+def test_a_code_carries_the_epoch_its_session_was_validated_under(
+    user, web_app, monkeypatch, scope,
+):
+    """An event that lands after the decision's own check still ends the code."""
+    from django.contrib.auth import get_user_model
+
+    from dj.apps.oidc import consent
+    from dj.apps.oidc.scopes import mcp_resource
+
+    web_app.allowed_scopes = "openid profile offline_access mcp:read"
+    web_app.save()
+    resource = {"resource": mcp_resource()} if "mcp:" in scope else {}
+    flow = Flow(_client(user), user, web_app, redirect_uri=WEB_REDIRECT, scope=scope)
+    evaluated = flow.evaluate(**resource).json()
+    original_record = consent.record_consent
+
+    def record_after_an_event(*args, **kwargs):
+        get_user_model().objects.filter(pk=user.pk).update(
+            kt_account_epoch=user.kt_account_epoch + 1)
+        return original_record(*args, **kwargs)
+
+    monkeypatch.setattr(consent, "record_consent", record_after_an_event)
+    code = query_of(flow.decide(evaluated).json()["redirect_to"])["code"]
+
+    assert AuthorizationCode.objects.get(user=user).account_epoch == user.kt_account_epoch
+    refused = flow.exchange(code, extra=resource)
+    assert refused.status_code == 400, refused.content
+    assert refused.json()["error"] == "invalid_grant"
 
 
 @pytest.mark.django_db(transaction=True)

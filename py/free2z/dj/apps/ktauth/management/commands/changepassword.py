@@ -51,8 +51,10 @@ class Command(BaseCommand):
         user_model = get_user_model()
         with transaction.atomic(using=options["database"]):
             result = super().handle(*args, **options)
-            user_id = (
+            # Locked as every other password change locks it, before its tokens.
+            user = (
                 user_model._default_manager.using(options["database"])
+                .select_for_update()
                 .filter(
                     **{
                         user_model.USERNAME_FIELD: (
@@ -60,14 +62,13 @@ class Command(BaseCommand):
                         )
                     }
                 )
-                .values_list("pk", flat=True)
                 .first()
             )
-            if user_id is not None:
+            if user is not None:
                 bump_account_epoch(
-                    user_id,
+                    user.pk,
                     event=EVENT_PASSWORD_CHANGE,
                     using=options["database"],
                 )
-                revoke_all_grants(user_model._default_manager.get(pk=user_id))
+                revoke_all_grants(user)
         return result

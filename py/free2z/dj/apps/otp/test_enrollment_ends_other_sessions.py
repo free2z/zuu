@@ -302,3 +302,26 @@ def test_staff_turning_it_off_signs_the_account_out(member, admin_client, action
     assert not signed_in(browser)
     identity.refresh_from_db()
     assert identity_can_authenticate(identity, Creator.objects.get(pk=member.pk))
+
+
+def test_staff_removing_a_factor_that_was_just_confirmed_signs_the_account_out(
+    member, admin_client, monkeypatch,
+):
+    """The person confirms the setup after staff opened the page."""
+    from dj.apps.otp import admin
+
+    factor = OTPSecret.objects.create(
+        user=member, secret=pyotp.random_base32(), is_active=False)
+    browser = APIClient()
+    sign_in(browser, member)
+    original = admin._lock_account
+
+    def lock_after_it_is_confirmed(user_id):
+        OTPSecret.objects.filter(pk=factor.pk).update(is_active=True)
+        return original(user_id)
+
+    monkeypatch.setattr(admin, "_lock_account", lock_after_it_is_confirmed)
+    done = admin_client.post(
+        reverse("admin:otp_otpsecret_delete", args=[factor.pk]), {"post": "yes"})
+    assert done.status_code == 302, done.content
+    assert not signed_in(browser)
