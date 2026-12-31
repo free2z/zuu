@@ -25,6 +25,7 @@ import {
   localizedError,
   type MessageDescriptor,
 } from "$lib/i18n-message";
+import { totalParticipantCount } from "$lib/live-discovery.js";
 import { PUBLIC_STREAM_TYPES, STREAM_TYPES } from "$lib/streamTypes.js";
 import {
   PpvAdmissionStorageError,
@@ -317,10 +318,7 @@ export const liveStatusResponseSchema = z.union([
 
     return {
       is_live: streams.length > 0,
-      participant_count: streams.reduce(
-        (total, stream) => total + (stream.participant_count ?? 0),
-        0,
-      ),
+      participant_count: totalParticipantCount(streams),
       streams,
     };
   }),

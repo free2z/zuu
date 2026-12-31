@@ -371,15 +371,8 @@ def test_live_status_exposes_public_provider_session_for_ppv_key_scope(
         is_public=True, live_now=True, provider_session_id=session_id,
     )
     mocker.patch(
-        "dj.apps.dyte.views.DyteClient.get_cached_participants_count",
-        return_value=2,
+        "dj.apps.dyte.views.DyteClient.get_participants_count", return_value=2,
     )
-    cache.set(_count_snapshot_key("ppv-session-room"), {
-        "version": 1, "count": 2,
-        "observed_at": timezone.now().isoformat(),
-        "room_id": "ppv-session-room",
-        "provider_session_id": str(session_id),
-    }, PARTICIPANT_COUNT_TTL)
 
     result = api_client.get(f"/api/dyte/{host.username}/live-status")
 

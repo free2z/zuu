@@ -227,6 +227,33 @@ def _write_count_if_current(meeting_id, generation, count, snapshot=None):
         )
 
 
+def _fresh_snapshot(snapshot, meeting_id, provider_session_id):
+    """The cached value if it is a fresh count for this room and session.
+
+    Anything else is None, an unknown count: never a zero.
+    """
+    if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
+        return None
+    if snapshot.get("room_id") != meeting_id:
+        return None
+    expected = str(provider_session_id) if provider_session_id else None
+    if snapshot.get("provider_session_id") != expected:
+        return None
+    try:
+        observed_at = timezone.datetime.fromisoformat(snapshot.get("observed_at", ""))
+        if timezone.is_naive(observed_at):
+            return None
+        age = (timezone.now() - observed_at).total_seconds()
+        if age < 0 or age > PARTICIPANT_COUNT_SNAPSHOT_TTL:
+            return None
+    except (TypeError, ValueError):
+        return None
+    count = snapshot.get("count")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        return None
+    return snapshot
+
+
 def _timeout():
     """The (connect, read) tuple every outbound provider call must carry.
 
@@ -732,7 +759,26 @@ class DyteClient(object):
 
     def get_cached_participants_count(self, meeting_id, provider_session_id=None) -> int:
         """Return a short-cached count, retaining the last result on failure."""
-        recent_key, stale_key = _count_cache_keys(meeting_id)
+        try:
+            return self.observe_participants(meeting_id, provider_session_id)['count']
+        except Exception:
+            try:
+                stale = cache.get(_count_cache_keys(meeting_id)[1])
+            except Exception:
+                logger.warning("stale participant count cache read failed", exc_info=True)
+                stale = None
+            if stale is not None:
+                return stale
+            raise
+
+    def observe_participants(self, meeting_id, provider_session_id=None):
+        """Return the room's current snapshot, probing the provider at most once.
+
+        A recent cached snapshot is reused. Otherwise the provider is asked and
+        its answer is returned whether or not the cache could store it. A
+        provider failure raises: that count is unknown, not zero.
+        """
+        recent_key, _ = _count_cache_keys(meeting_id)
         expected_session = str(provider_session_id) if provider_session_id else None
         try:
             cached = cache.get(recent_key)
@@ -741,7 +787,7 @@ class DyteClient(object):
             cached = None
         snapshot = self.get_cached_participant_snapshot(meeting_id, provider_session_id)
         if cached is not None and snapshot is not None and snapshot['count'] == cached:
-            return cached
+            return snapshot
         if cached is not None:
             # Legacy integers and a prior provider session are not authoritative
             # for this read; force a fresh observation.
@@ -758,35 +804,25 @@ class DyteClient(object):
                 cached = None
             snapshot = self.get_cached_participant_snapshot(meeting_id, provider_session_id)
             if cached is not None and snapshot is not None and snapshot['count'] == cached:
-                return cached
+                return snapshot
             try:
                 generation = _count_generation(meeting_id)
             except Exception:
                 logger.warning("participant count generation unavailable", exc_info=True)
                 generation = None
+            count = self.get_participants_count(meeting_id)
+            snapshot = {
+                "version": 1,
+                "count": count,
+                "observed_at": timezone.now().isoformat(),
+                "room_id": meeting_id,
+                "provider_session_id": expected_session,
+            }
             try:
-                count = self.get_participants_count(meeting_id)
-            except Exception:
-                try:
-                    stale = cache.get(stale_key)
-                except Exception:
-                    logger.warning("stale participant count cache read failed", exc_info=True)
-                    stale = None
-                if stale is not None:
-                    return stale
-                raise
-            try:
-                snapshot = {
-                    "version": 1,
-                    "count": count,
-                    "observed_at": timezone.now().isoformat(),
-                    "room_id": meeting_id,
-                    "provider_session_id": expected_session,
-                }
                 _write_count_if_current(meeting_id, generation, count, snapshot)
             except Exception:
                 logger.warning("participant count cache write failed", exc_info=True)
-            return count
+            return snapshot
 
     def get_cached_participant_snapshot(self, meeting_id, provider_session_id=None):
         """Return a fresh authoritative snapshot without making a provider call."""
@@ -795,26 +831,28 @@ class DyteClient(object):
         except Exception:
             logger.warning("participant snapshot cache read failed", exc_info=True)
             return None
-        if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
-            return None
-        if snapshot.get("room_id") != meeting_id:
-            return None
-        expected = str(provider_session_id) if provider_session_id else None
-        if snapshot.get("provider_session_id") != expected:
-            return None
-        try:
-            observed_at = timezone.datetime.fromisoformat(snapshot.get("observed_at", ""))
-            if timezone.is_naive(observed_at):
-                return None
-            age = (timezone.now() - observed_at).total_seconds()
-            if age < 0 or age > PARTICIPANT_COUNT_SNAPSHOT_TTL:
-                return None
-        except (TypeError, ValueError):
-            return None
-        count = snapshot.get("count")
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-            return None
-        return snapshot
+        return _fresh_snapshot(snapshot, meeting_id, provider_session_id)
+
+    def get_cached_participant_snapshots(self, rooms):
+        """Fresh snapshots for many rooms, in one cache round trip.
+
+        ``rooms`` yields ``(meeting_id, provider_session_id)`` pairs. Every
+        room is a key of the result; None is an unknown count. A slow or
+        failing cache costs one wait for the whole batch and leaves every
+        count unknown. It is never followed by a read per room.
+        """
+        sessions = dict(rooms)
+        keys = {room: _count_snapshot_key(room) for room in sessions}
+        cached = {}
+        if keys:
+            try:
+                cached = cache.get_many(list(keys.values())) or {}
+            except Exception:
+                logger.warning("participant snapshot batch read failed", exc_info=True)
+        return {
+            room: _fresh_snapshot(cached.get(keys[room]), room, session)
+            for room, session in sessions.items()
+        }
 
     def create_meeting(self, title):
         return self._meeting(
