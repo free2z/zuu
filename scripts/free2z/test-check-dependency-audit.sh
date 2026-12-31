@@ -429,9 +429,16 @@ if grep -q 'docusaurus.config.ts' "$real_baseline"; then
   exit 1
 fi
 config_cites="$(grep -c 'docs/about-free2z/docusaurus.config.js sets blog: false on line 44' "$real_baseline")"
-project_cites="$(grep -c '"project": "docs/about-free2z"' "$real_baseline")"
-if [ "$config_cites" -ne 6 ] || [ "$project_cites" -ne 6 ]; then
-  echo "expected 6 docs config citations and 6 docs project fields, got $config_cites and $project_cites" >&2
+domutils_projects="$(python3 - "$real_baseline" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8"))["findings"]
+print(",".join(str(row.get("project")) for row in rows if row["package"] == "domutils"))
+PY
+)"
+docs_project=docs/about-free2z
+expected_projects="$docs_project,$docs_project,$docs_project,$docs_project,$docs_project,$docs_project"
+if [ "$config_cites" -ne 6 ] || [ "$domutils_projects" != "$expected_projects" ]; then
+  echo "expected 6 docs config citations and 6 docs-scoped domutils entries, got $config_cites and '$domutils_projects'" >&2
   exit 1
 fi
 expect_exit 0 real-baseline-empty python3 "$checker" --ecosystem npm --input "$npm_removed" --baseline "$real_baseline" --project docs/about-free2z --scanner-exit 0
