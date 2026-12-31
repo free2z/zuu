@@ -2,7 +2,7 @@
 
 Issue. Before this, all three outbound-mail paths passed
 ``request.get_host()` into the mailer, and production's ``ALLOWED_HOSTS``
-includes ``.googleusercontent.com`` — a wildcard over a domain that exists to
+included ``.googleusercontent.com`` — a wildcard over a domain that exists to
 serve third-party content — while the GCE ingress has a host-agnostic
 ``defaultBackend``, so any matching ``Host`` reaches Django.
 
@@ -34,9 +34,8 @@ from dj.apps.emails.checks import check_email_link_origin
 from dj.apps.emails.link_origin import get_email_link_origin
 from dj.apps.emails.models import Email, PasswordResetToken
 
-#A host an attacker can really obtain: production ALLOWED_HOSTS wildcards
-#``.googleusercontent.com``, so Django accepts this and ``get_host()``
-#returns it verbatim.
+#Allowed by the settings below, so Django accepts it and ``get_host()``
+#returns it verbatim. Production no longer allows it.
 HOSTILE_HOST = "attacker-controlled.googleusercontent.com"
 
 CANONICAL = "https://free2z.cash"

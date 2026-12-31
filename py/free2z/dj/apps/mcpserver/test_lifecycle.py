@@ -198,7 +198,7 @@ def test_public_conversation_alias_redirects_to_paginated_operation(
         patch.setattr(
             dispatch,
             "_native",
-            lambda *a, **kw: pytest.fail("unbounded native alias reached"),
+            lambda *a, **kw: pytest.fail("native alias reached"),
         )
         blocked = call(
             raw, user.username, "ai_conversations_public_retrieve", read=True

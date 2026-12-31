@@ -23,7 +23,6 @@ ALLOWED_HOSTS = [
     '.free2give.xyz',
     'localhost',
     '127.0.0.1',
-    '.googleusercontent.com',
 ]
 
 # Used only when a non-browser client omits Origin. Kubernetes supplies the
@@ -313,4 +312,17 @@ DBBACKUP_CONNECTORS = {
 }
 
 USE_X_FORWARDED_HOST = True
+
+# JSON only: DRF's HTML renderer is a development tool, and a deployed
+# API answers programs. Views that serve a page (the schema UIs, checkout
+# returns) name their own renderer. The negotiation class keeps a client that
+# accepts only `text/html` working on the views that answer it with an HTML
+# page or a redirect of their own.
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,  # noqa: F405
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+    'DEFAULT_CONTENT_NEGOTIATION_CLASS': (
+        'dj.free2z.negotiation.FallbackContentNegotiation'
+    ),
+}
 SENDGRID_SANDBOX_MODE_IN_DEBUG = False

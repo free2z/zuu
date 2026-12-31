@@ -144,8 +144,8 @@ def gap(operation):
         )
     if operation == "ai_conversations_public_retrieve":
         return (
-            "This native alias serializes the entire public conversation catalog without pagination.",
-            "Use ai_public_conversations_list with its page parameter for bounded public conversation discovery.",
+            "This native alias lists the same public conversations as ai_public_conversations_list.",
+            "Use ai_public_conversations_list with its page parameter for public conversation discovery.",
         )
     if operation in {"auth_user_update", "auth_user_partial_update"}:
         return (

@@ -390,7 +390,7 @@
     "revenueShare": "Vérification des créateurs",
     "checkingSession": "Vérification de votre session…",
     "signedOut": {
-      "emailChanged": "Votre adresse e-mail a été modifiée ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous pour continuer.",
+      "emailChanged": "Vous avez demandé à modifier votre adresse e-mail ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous, puis vérifiez l’adresse enregistrée dans les paramètres.",
       "emailRemoved": "Votre adresse e-mail a été supprimée ; par sécurité, vous avez été déconnecté sur tous vos appareils. Reconnectez-vous pour continuer.",
       "sessionExpired": "Votre session est terminée. Reconnectez-vous pour continuer.",
       "reauthenticate": "L'app que vous connectez vous demande de confirmer qu'il s'agit bien de vous. Reconnectez-vous pour continuer.",
@@ -2699,6 +2699,7 @@
       "updating": "Mise à jour…",
       "signOutEverywhereWarning": "Par sécurité, modifier ou supprimer votre adresse e-mail confirmée vous déconnecte sur tous vos appareils, y compris celui-ci.",
       "reauthenticate": "Reconnectez-vous pour modifier votre adresse de récupération. Saisissez à nouveau l’adresse après la connexion.",
+      "reauthenticateRemoval": "Reconnectez-vous pour supprimer votre adresse de récupération.",
       "deleteAccount": "Supprimer le compte",
       "deleteAccountDescription": "Supprimer définitivement ce compte et vous déconnecter partout.",
       "deleteAccountLink": "Supprimer le compte…",

@@ -5,7 +5,9 @@ the caller's own confirmation-attempt budget, and only then anything about the
 requested address. Whether another account already holds that address, and
 whether it is on the opt-out list, are facts about somebody else's mailbox; the
 caller has proven control of nothing yet, so neither may change the status
-code, the body, the budget consumed, or what ``recovery-status`` reports back.
+code, the body or the budget consumed. ``recovery-status`` describes the
+caller's own account; for an opted-out address it reports what it reports for
+any other unconfirmed one.
 
 An address another account added but never confirmed does not reserve it once
 its confirmation window has closed: nobody proved control of the mailbox, and
@@ -150,13 +152,123 @@ def test_an_address_another_account_confirmed_is_never_moved_or_mailed(
     assert response.status_code == 201, response.content
     assert Email.objects.filter(pk=held.pk).values().get() == held_before
     send.assert_not_called()
-    # The request still replaces the caller's previous recovery address, as a
-    # change always does: the old principal must not survive a change request
-    # because of who holds the new address.
+    # The requested address could not replace the caller's confirmed one, so
+    # that one stays; the rest of a change still happens.
     requester.refresh_from_db()
-    assert not Email.objects.filter(pk=previous.pk).exists()
-    assert not PasswordResetToken.objects.filter(pk=reset.pk).exists()
+    kept = Email.objects.get(pk=previous.pk)
+    assert kept.email == "previous@example.com"
+    assert kept.confirmed_at == previous.confirmed_at
+    assert not PasswordResetToken.objects.filter(pk=reset.pk, used=False).exists()
     assert requester.kt_account_epoch == epoch_before + 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("held_by_other", ["confirmed", "pending"])
+def test_a_confirmed_address_is_kept_when_the_new_one_is_held_elsewhere(
+    held_by_other, creator_factory, recent_login, mocker,
+):
+    """The recovery path survives; the response is the one any change gets."""
+    mocker.patch("dj.apps.emails.views.send_confirmation_email", return_value=True)
+    holder = creator_factory()
+    held_row = _bind(holder, "held@example.com", confirmed=held_by_other == "confirmed")
+    first, second = creator_factory(), creator_factory()
+    own = _bind(first, "first@example.com", confirmed=True)
+    _bind(second, "second@example.com", confirmed=True)
+    epochs = first.kt_account_epoch, second.kt_account_epoch
+
+    held = _client(first, recent_login).post(ADD, {"email": "held@example.com"}, format="json")
+    free = _client(second, recent_login).post(ADD, {"email": "free@example.com"}, format="json")
+
+    assert _shape(held) == _shape(free), (held.content, free.content)
+    assert held.status_code == 201, held.content
+    # Both accounts are signed out everywhere, as any confirmed change does.
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert (first.kt_account_epoch, second.kt_account_epoch) == (
+        epochs[0] + 1, epochs[1] + 1,
+    )
+    own.refresh_from_db()
+    assert own.email == "first@example.com"
+    assert own.confirmed_at is not None
+    fresh = APIClient()
+    fresh.force_authenticate(user=first)
+    status_body = fresh.get(RECOVERY).json()
+    assert status_body["email_confirmed"] is True
+    assert status_body["can_recover"] is True
+    held_row.refresh_from_db()
+    assert held_row.user_id == holder.pk
+
+
+@pytest.mark.django_db
+def test_over_budget_nothing_changes_whoever_holds_the_requested_address(
+    creator_factory, recent_login, mocker,
+):
+    send = mocker.patch("dj.apps.emails.views.send_confirmation_email")
+    _bind(creator_factory(), "held@example.com", confirmed=False)
+    answers = []
+    for name in ("held", "free"):
+        user = creator_factory()
+        own = _bind(user, f"{name}-owner@example.com", confirmed=True)
+        while claim_confirmation_account_attempt(user.pk) != USER_LIMITED:
+            pass
+        epoch = user.kt_account_epoch
+
+        response = _client(user, recent_login).post(
+            ADD, {"email": f"{name}@example.com"}, format="json",
+        )
+
+        answers.append(_shape(response))
+        user.refresh_from_db()
+        own.refresh_from_db()
+        assert user.kt_account_epoch == epoch
+        assert own.email == f"{name}-owner@example.com"
+        assert own.confirmed_at is not None
+
+    assert answers[0] == answers[1]
+    assert answers[0][0] == 429
+    send.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_a_concurrent_binding_elsewhere_also_keeps_the_confirmed_address(
+    creator_factory, recent_login, mocker,
+):
+    """The address is bound between the check and the write."""
+    send = mocker.patch("dj.apps.emails.views.send_confirmation_email")
+    mocker.patch(
+        "dj.apps.emails.views._release_stale_binding_elsewhere", return_value=True,
+    )
+    _bind(creator_factory(), "held@example.com", confirmed=False)
+    requester = creator_factory()
+    own = _bind(requester, "own@example.com", confirmed=True)
+
+    response = _client(requester, recent_login).post(
+        ADD, {"email": "held@example.com"}, format="json",
+    )
+
+    assert response.status_code == 201, response.content
+    own.refresh_from_db()
+    assert own.email == "own@example.com"
+    assert own.confirmed_at is not None
+    send.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_an_unconfirmed_address_is_still_removed_when_the_new_one_is_held(
+    creator_factory, recent_login, mocker,
+):
+    """Its outstanding link must not outlive the request to replace it."""
+    mocker.patch("dj.apps.emails.views.send_confirmation_email")
+    _bind(creator_factory(), "held@example.com", confirmed=False)
+    requester = creator_factory()
+    pending = _bind(requester, "typo@example.com", confirmed=False)
+
+    response = _client(requester, recent_login).post(
+        ADD, {"email": "held@example.com"}, format="json",
+    )
+
+    assert response.status_code == 201, response.content
+    assert not Email.objects.filter(pk=pending.pk).exists()
 
 
 @pytest.mark.django_db

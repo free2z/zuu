@@ -515,7 +515,10 @@ test("the new copy exists in all four catalogs", () => {
     en.settings.account.signOutEverywhereWarning,
     /all your devices/,
   );
-  assert.match(en.auth.signedOut.emailChanged, /email address was changed/);
+  assert.match(
+    en.auth.signedOut.emailChanged,
+    /asked to change your email address/,
+  );
   // The interpolation the notice depends on to name the owner.
   for (const locale of ["en", "es", "fr", "pt-BR"]) {
     const catalog = JSON.parse(read(`src/lib/locales/${locale}.json`));

@@ -820,6 +820,26 @@
       "get": {
         "operationId": "ai_conversations_public_retrieve",
         "description": "This is to get your own conversations and fork others.",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "A page number within the paginated result set.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "Number of results to return per page.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "tags": [
           "ai"
         ],
@@ -836,7 +856,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Conversation"
+                  "$ref": "#/components/schemas/PaginatedConversationList"
                 }
               }
             },
@@ -6730,7 +6750,13 @@
         ],
         "responses": {
           "204": {
-            "description": "No response body"
+            "description": "The address was removed."
+          },
+          "401": {
+            "description": "Signed out, or `insufficient_user_authentication`: no sign-in within the last 5 minutes. Sign in again and retry."
+          },
+          "404": {
+            "description": "No address on this account."
           }
         }
       }

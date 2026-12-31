@@ -446,11 +446,10 @@ def test_banned_hls_is_not_pushed_into_the_shared_cache(client, creator_factory)
 def test_get_type_stops_naming_them(api_client, banned):
     """`/api/get-type/` is the root-URL router.
 
-    It only leaks a route TYPE, but answering "creator" for a banned username
-    sends the browser to a profile that then 404s. The resolver underneath
-    stays identity-first and PUBLICATION-visibility-blind on purpose  so an owner can still preview their own draft at its root URL --
-    the creator-state check is layered on after resolution, which nobody
-    previewing their own page can trip.
+    Answering "creator" for a banned username sends the browser to a profile
+    that then 404s. The resolver underneath stays identity-first and
+    visibility-blind on purpose; what the caller may see is checked after
+    resolution.
     """
     creator, page = banned
     assert api_client.get(
@@ -461,9 +460,7 @@ def test_get_type_stops_naming_them(api_client, banned):
 
     assert api_client.get(
         f"/api/get-type/{creator.username}").status_code == 404
-    #...and the zPage half, which stays publication-visibility-blind for the
-    # owner-preview case but must not keep confirming a banned creator's page
-    # exists while the detail route 404s.
+    #...and the zPage half must agree with the detail route, which 404s.
     assert api_client.get(
         f"/api/get-type/{page.free2zaddr}").status_code == 404
     assert api_client.get(

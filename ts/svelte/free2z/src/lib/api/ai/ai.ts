@@ -28,6 +28,7 @@ import type {
   AIServiceError,
   AiConversationsListParams,
   AiConversationsPromptresponsesListParams,
+  AiConversationsPublicRetrieveParams,
   AiModelsListParams,
   AiPersonalitiesListParams,
   AiPublicConversationsListParams,
@@ -1125,13 +1126,14 @@ export const createAiConversationsForkCreate = <TError = unknown,
  * This is to get your own conversations and fork others.
  */
 export const aiConversationsPublicRetrieve = (
-
+    params?: AiConversationsPublicRetrieveParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<Conversation>(
-      {url: `/api/ai/conversations/public/`, method: 'GET', signal
+      return customInstance<PaginatedConversationList>(
+      {url: `/api/ai/conversations/public/`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -1139,23 +1141,23 @@ export const aiConversationsPublicRetrieve = (
 
 
 
-export const getAiConversationsPublicRetrieveQueryKey = () => {
+export const getAiConversationsPublicRetrieveQueryKey = (params?: AiConversationsPublicRetrieveParams,) => {
     return [
-    `/api/ai/conversations/public/`
+    `/api/ai/conversations/public/`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getAiConversationsPublicRetrieveQueryOptions = <TData = Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>, TError = unknown>( options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getAiConversationsPublicRetrieveQueryOptions = <TData = Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>, TError = unknown>(params?: AiConversationsPublicRetrieveParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getAiConversationsPublicRetrieveQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getAiConversationsPublicRetrieveQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>> = ({ signal }) => aiConversationsPublicRetrieve(requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>> = ({ signal }) => aiConversationsPublicRetrieve(params, requestOptions, signal);
 
 
 
@@ -1170,11 +1172,11 @@ export type AiConversationsPublicRetrieveQueryError = unknown
 
 /** This is to get your own conversations and fork others. */
 export function createAiConversationsPublicRetrieve<TData = Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>, TError = unknown>(
-  options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ params?: AiConversationsPublicRetrieveParams, options?: { query?:Partial<CreateQueryOptions<Awaited<ReturnType<typeof aiConversationsPublicRetrieve>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ): CreateQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getAiConversationsPublicRetrieveQueryOptions(options)
+  const queryOptions = getAiConversationsPublicRetrieveQueryOptions(params,options)
 
   const query = createQuery(queryOptions, queryClient) as CreateQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

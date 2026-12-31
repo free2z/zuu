@@ -353,7 +353,7 @@ export const createEmailsConfirmCreate = <TError = void,
 
 export const getEmailsDeleteDestroyMutationKey = () => ['emailsDeleteDestroy'] as const;
 
-export const getEmailsDeleteDestroyMutationOptions = <TError = unknown,
+export const getEmailsDeleteDestroyMutationOptions = <TError = void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof emailsDeleteDestroy>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
 ): CreateMutationOptions<Awaited<ReturnType<typeof emailsDeleteDestroy>>, TError,void, TContext> => {
 
@@ -382,10 +382,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type EmailsDeleteDestroyMutationResult = NonNullable<Awaited<ReturnType<typeof emailsDeleteDestroy>>>
 
-    export type EmailsDeleteDestroyMutationError = unknown
+    export type EmailsDeleteDestroyMutationError = void
 
 
-    export const createEmailsDeleteDestroy = <TError = unknown,
+    export const createEmailsDeleteDestroy = <TError = void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof emailsDeleteDestroy>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof emailsDeleteDestroy>>,

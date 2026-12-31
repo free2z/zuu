@@ -426,16 +426,48 @@ def test_get_type_still_resolves_a_legacy_mixed_case_vanity(
 
 
 @pytest.mark.django_db
-def test_get_type_routes_an_unpublished_page_to_the_zpage_view(
+def test_get_type_names_an_unpublished_page_only_to_its_owner(
     api_client, creator_factory,
 ):
-    """Type routing is visibility-blind on purpose: the owner previews drafts
-    at the page's root URL, and the zPage view does the authorization."""
-    page = _page(creator_factory(), vanity="draft-type-page", title="Draft")
+    """Everybody else gets the answer an unknown identifier gets.
+
+    The owner previews drafts at the page's root URL, so their own session
+    still routes to the zPage view -- the same rule the detail route applies.
+    """
+    owner = creator_factory()
+    page = _page(owner, vanity="draft-type-page", title="Draft")
     page.is_published = False
     page.save(update_fields=["is_published"])
+    unknown = api_client.get("/api/get-type/no-such-page-anywhere")
+    assert unknown.status_code == 404
 
-    response = api_client.get("/api/get-type/draft-type-page")
+    for client in (api_client, _owner_client(creator_factory())):
+        for identifier in (page.vanity, page.free2zaddr):
+            hidden = client.get(f"/api/get-type/{identifier}")
+            assert hidden.status_code == unknown.status_code, identifier
+            assert hidden.content == unknown.content, identifier
+            assert client.get(f"/api/zpage/{identifier}/").status_code == 404
+
+    for identifier in (page.vanity, page.free2zaddr):
+        mine = _owner_client(owner).get(f"/api/get-type/{identifier}")
+        assert mine.status_code == 200, mine.content
+        assert mine.json() == "zpage"
+
+    page.is_published = True
+    page.save(update_fields=["is_published"])
+    assert api_client.get(f"/api/get-type/{page.vanity}").json() == "zpage"
+
+
+@pytest.mark.django_db
+def test_get_type_still_routes_a_published_subscriber_only_page(
+    api_client, creator_factory,
+):
+    """The page is public knowledge; its article view shows the paywall."""
+    page = _page(creator_factory(), vanity="members-type-page", title="Members")
+    page.is_subscriber_only = True
+    page.save(update_fields=["is_subscriber_only"])
+
+    response = api_client.get("/api/get-type/members-type-page")
 
     assert response.status_code == 200, response.content
     assert response.json() == "zpage"
