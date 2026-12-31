@@ -7,6 +7,7 @@ let server;
 let safeUrl;
 let embedSanitize;
 let tweetEmbed;
+let cspPolicy;
 
 before(async () => {
   server = await createServer({
@@ -19,6 +20,7 @@ before(async () => {
     "/src/lib/utils/embed-sanitize.ts",
   );
   tweetEmbed = await server.ssrLoadModule("/src/lib/utils/tweet-embed.ts");
+  cspPolicy = await server.ssrLoadModule("/src/lib/csp-policy.js");
 });
 
 after(async () => {
@@ -169,7 +171,6 @@ test("every surviving Iframely iframe is force-sandboxed", () => {
 
   assert.match(out, /<iframe\b[^>]*\bsandbox="/);
   assert.match(out, /sandbox="[^"]*allow-scripts/);
-  assert.doesNotMatch(out, /allow-same-origin/);
   // The wrapper's layout styles must survive or every embed loses its aspect
   // ratio; the overlay risk they carry is contained by `contain: paint` on
   //.iframely-embed-shell, not by stripping them.
@@ -177,14 +178,140 @@ test("every surviving Iframely iframe is force-sandboxed", () => {
 });
 
 test("a sandbox in the provider response cannot widen ours", () => {
-  const out = sanitize(
-    '<iframe src="https://cdn.iframe.ly/abc" sandbox="allow-scripts allow-same-origin allow-top-navigation allow-downloads"></iframe>',
-  );
+  const { EMBED_SANDBOX_TOKENS } = embedSanitize;
+  for (const [src, sandbox] of [
+    ["https://cdn.iframe.ly/abc", `${EMBED_SANDBOX_TOKENS} allow-same-origin`],
+    ["https://cdn.iframely.net/abc", EMBED_SANDBOX_TOKENS],
+  ]) {
+    const out = sanitize(
+      `<iframe src="${src}" sandbox="allow-scripts allow-same-origin allow-top-navigation allow-downloads"></iframe>`,
+    );
 
-  assert.equal((out.match(/sandbox=/g) || []).length, 1);
-  assert.doesNotMatch(out, /allow-top-navigation/);
-  assert.doesNotMatch(out, /allow-downloads/);
-  assert.match(out, /sandbox="[^"]*allow-popups-to-escape-sandbox/);
+    assert.equal((out.match(/sandbox=/g) || []).length, 1);
+    assert.equal(/sandbox="([^"]*)"/.exec(out)?.[1], sandbox);
+  }
+});
+
+// `true`: the player does not run in an opaque origin.
+const NEEDS_OWN_ORIGIN = {
+  "https://www.youtube.com": true,
+  "https://www.youtube-nocookie.com": true,
+  "https://player.vimeo.com": true,
+  "https://w.soundcloud.com": true,
+  "https://open.spotify.com": true,
+  "https://platform.twitter.com": true,
+  "https://player.twitch.tv": true,
+  "https://player.kick.com": true,
+  "https://iframe.ly": true,
+  "https://cdn.iframe.ly": true,
+  "https://iframely.net": true,
+  "https://cdn.iframely.net": false,
+};
+
+test("every listed player origin has a sandbox decision", () => {
+  assert.deepEqual(
+    Object.keys(NEEDS_OWN_ORIGIN),
+    [...cspPolicy.EMBED_FRAME_ORIGINS],
+    "a new player origin needs a decision here and in embed-sanitize.ts",
+  );
+  const { EMBED_SANDBOX_TOKENS, embedSandbox } = embedSanitize;
+  assert.doesNotMatch(EMBED_SANDBOX_TOKENS, /allow-same-origin/);
+
+  for (const [origin, granted] of Object.entries(NEEDS_OWN_ORIGIN)) {
+    const src = `${origin}/player?id=1`;
+    const extra = granted ? " allow-same-origin" : "";
+    assert.equal(
+      embedSandbox(src, PAGE_ORIGIN),
+      EMBED_SANDBOX_TOKENS + extra,
+      origin,
+    );
+    assert.equal(
+      embedSandbox(src, PAGE_ORIGIN, "allow-scripts"),
+      `allow-scripts${extra}`,
+      origin,
+    );
+    assert.equal(
+      /sandbox="([^"]*)"/.exec(sanitize(`<iframe src="${src}"></iframe>`))?.[1],
+      EMBED_SANDBOX_TOKENS + extra,
+      origin,
+    );
+  }
+});
+
+test("a frame on the site or outside the player list never gets its own origin", () => {
+  for (const src of [
+    "https://free2z.cash/",
+    "https://free2z.cash/uploadz/public/creator/page.html",
+    "https://www.free2z.cash/",
+    "https://stage.free2z.cash/",
+    "/settings",
+    "//free2z.cash/settings",
+    "",
+    "about:blank",
+    "about:srcdoc",
+    "data:text/html,player",
+    "blob:https://free2z.cash/1234",
+    "blob:https://www.youtube.com/1234",
+    "https://media.example/player",
+    "https://www.youtube.com.media.example/embed/abc",
+    "https://www.youtube.com@media.example/embed/abc",
+    "https://youtube.com/embed/abc",
+    "https://www.youtube.com:8443/embed/abc",
+    "http://www.youtube.com/embed/abc",
+    "https://www.google.com/recaptcha/",
+    "https://js.stripe.com/",
+  ]) {
+    assert.doesNotMatch(
+      embedSanitize.embedSandbox(src, PAGE_ORIGIN),
+      /allow-same-origin/,
+      src,
+    );
+    assert.doesNotMatch(
+      sanitize(`<iframe src="${src}"></iframe>`),
+      /<iframe/,
+      src,
+    );
+  }
+
+  // The page's own origin is refused even if it is also a listed player.
+  for (const origin of cspPolicy.EMBED_FRAME_ORIGINS) {
+    assert.doesNotMatch(
+      embedSanitize.embedSandbox(`${origin}/player`, origin),
+      /allow-same-origin/,
+      origin,
+    );
+  }
+});
+
+test("the document frame list leaves out the site itself", () => {
+  for (const source of cspPolicy.FRAME_SRC) {
+    const { origin, hostname } = new URL(source);
+    assert.equal(source, origin);
+    assert.doesNotMatch(hostname, /(^|\.)(free2z|free2give)\./);
+  }
+});
+
+test("ExternalEmbed takes both of its own frame sandboxes from embedSandbox", async () => {
+  const source = await readFile(
+    new URL("../src/lib/components/ExternalEmbed.svelte", import.meta.url),
+    "utf8",
+  );
+  const frames = source.match(/<iframe\b[\s\S]*?<\/iframe>/g) ?? [];
+
+  assert.equal(frames.length, 2);
+  for (const [frame, src] of [
+    [frames[0], "tweetEmbedUrl"],
+    [frames[1], "embedUrl"],
+  ]) {
+    assert.match(frame, new RegExp(`src=\\{${src}\\}`));
+    assert.match(
+      frame,
+      new RegExp(
+        `sandbox=\\{embedSandbox\\(\\s*${src}\\b[^,]*,\\s*\\$page\\.url\\.origin,`,
+      ),
+    );
+    assert.doesNotMatch(frame, /allow-same-origin|srcdoc/);
+  }
 });
 
 test("an iframe pointing back at our own origin is dropped, not sandboxed", () => {
@@ -280,11 +407,10 @@ test("a realistic provider payload still renders as an embed", () => {
   assert.match(out, /allowfullscreen/);
   assert.match(out, /position: absolute/);
   assert.match(out, /sandbox="allow-scripts/);
-  assert.doesNotMatch(out, /allow-same-origin/);
   assert.doesNotMatch(out, /clipboard-write/);
 });
 
-test("only listed player origins survive, all with opaque origins", () => {
+test("only listed player origins survive", () => {
   for (const src of [
     "https://media.example/player",
     "https://www.google.com/recaptcha/",
@@ -302,7 +428,6 @@ test("only listed player origins survive, all with opaque origins", () => {
   ]) {
     const html = sanitize(`<iframe src="${src}"></iframe>`);
     assert.match(html, /sandbox="allow-scripts/);
-    assert.doesNotMatch(html, /allow-same-origin/);
     assert.match(html, /referrerpolicy="strict-origin-when-cross-origin"/);
   }
 });
