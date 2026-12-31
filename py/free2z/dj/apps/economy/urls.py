@@ -12,5 +12,6 @@ urlpatterns = [
     path('usage-purchase-quote/', views.UsageQuoteView.as_view(), name='economy-usage-purchase-quote'),
     path('usage-purchases/', views.UsagePurchasesView.as_view(), name='economy-usage-purchases'),
     path('credit-activity/', views.CreditActivityView.as_view(), name='economy-credit-activity'),
+    path('zec-deposit-reference/', views.ZecDepositReferenceView.as_view(), name='economy-zec-deposit-reference'),
     path('funding-resolutions/', views.FundingResolutionsView.as_view(), name='economy-funding-resolutions'),
 ]

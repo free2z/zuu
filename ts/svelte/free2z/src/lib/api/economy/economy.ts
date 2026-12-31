@@ -7,11 +7,14 @@
  */
 import { apiPathSegment } from "$lib/api/path-segment.js";
 
-import { createQuery } from "@tanstack/svelte-query";
+import { createMutation, createQuery } from "@tanstack/svelte-query";
 import type {
+  CreateMutationOptions,
+  CreateMutationResult,
   CreateQueryOptions,
   CreateQueryResult,
   DataTag,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
@@ -26,6 +29,7 @@ import type {
   Earnings,
   EconomyCreditActivityParams,
   EconomyEarningsParams,
+  EconomyError,
   EconomyFundingResolutionsParams,
   EconomyPaymentsListParams,
   EconomyUsagePurchaseQuoteParams,
@@ -34,6 +38,8 @@ import type {
   PaymentCreate,
   PaymentList,
   UsagePurchase,
+  ZecDepositReference,
+  ZecDepositReferenceRequest,
 } from "../f2z.schemas.ts";
 
 import { customInstance } from ".././mutator.ts";
@@ -325,4 +331,98 @@ export const economyUsagePurchase = (
     },
     options,
   );
+};
+
+/**
+ * The account's own permanent deposit reference. Send it as `ref` beside `act` and `id` in a ZEC purchase memo: the purchase is then credited only to the account that both `id` and `ref` name. The first call creates it and it never changes. 503 `deposit_reference_unavailable` until the service hands references out; a memo with `act` and `id` alone stays valid.
+ */
+export const economyZecDepositReference = (
+  zecDepositReferenceRequest: ZecDepositReferenceRequest,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ZecDepositReference>(
+    {
+      url: `/api/economy/zec-deposit-reference/`,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: zecDepositReferenceRequest,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getEconomyZecDepositReferenceMutationKey = () =>
+  ["economyZecDepositReference"] as const;
+
+export const getEconomyZecDepositReferenceMutationOptions = <
+  TError = EconomyError,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof economyZecDepositReference>>,
+    TError,
+    EconomyZecDepositReferenceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customInstance>;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof economyZecDepositReference>>,
+  TError,
+  EconomyZecDepositReferenceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getEconomyZecDepositReferenceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof economyZecDepositReference>>,
+    EconomyZecDepositReferenceMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return economyZecDepositReference(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type EconomyZecDepositReferenceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof economyZecDepositReference>>
+>;
+export type EconomyZecDepositReferenceMutationBody = ZecDepositReferenceRequest;
+export type EconomyZecDepositReferenceMutationError = EconomyError;
+export type EconomyZecDepositReferenceMutationVariables = {
+  data: ZecDepositReferenceRequest;
+};
+
+/** The account's own permanent deposit reference. Send it as `ref` beside `act` and `id` in a ZEC purchase memo: the purchase is then credited only to the account that both `id` and `ref` name. The first call creates it and it never changes. 503 `deposit_reference_unavailable` until the service hands references out; a memo with `act` and `id` alone stays valid. */
+export const createEconomyZecDepositReference = <
+  TError = EconomyError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof economyZecDepositReference>>,
+      TError,
+      EconomyZecDepositReferenceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customInstance>;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof economyZecDepositReference>>,
+  TError,
+  EconomyZecDepositReferenceMutationVariables,
+  TContext
+> => {
+  return createMutation(getEconomyZecDepositReferenceMutationOptions(options));
 };

@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { tuzi } from "@/lib/api/free2z";
+import { ApiError } from "@/lib/api/http";
 import {
   formatTuzis,
   formatZecDisplay,
@@ -47,6 +48,7 @@ import {
   useZecTipSession,
 } from "./zec-tip-session";
 import { creatorTipCopy } from "./tip-copy";
+import { resolveTuziTip, tuziTipKey } from "./tuzi-tip-key";
 
 // ─── Tip ──────────────────────────────────────────────────────────────────────
 const TIP_PRESETS = [50, 100, 250, 500];
@@ -82,7 +84,8 @@ export function TipButton({
   const user = useSession((s) => s.user);
   const sessionLoading = useSession((s) => s.loading);
   const balance = useSession((s) => s.tuzis);
-  const adjustTuzis = useSession((s) => s.adjustTuzis);
+  const setTuzis = useSession((s) => s.setTuzis);
+  const refreshSession = useSession((s) => s.refresh);
   const restoredTip =
     restored?.kind === intentKind && restored.subject === creator.username
       ? restored
@@ -168,18 +171,45 @@ export function TipButton({
   }
 
   async function send() {
-    if (!useSession.getState().user || gate === "sign-in") {
+    const payer = useSession.getState().user?.username;
+    if (!payer || gate === "sign-in") {
       signInToTip();
       return;
     }
     if (!canSend || parsedAmount === null) return;
+    const tip = { payer, recipient: creator.username, amount: parsedAmount };
     setBusy(true);
     try {
-      await tuzi.donate(creator.username, parsedAmount);
-      adjustTuzis(-parsedAmount);
-      toast.success(`Sent ${formatTuzis(parsedAmount)} to ${name}`);
+      const result = await tuzi.donateIdempotent(
+        tip.recipient,
+        tip.amount,
+        tuziTipKey(tip),
+      );
+      resolveTuziTip(tip);
+      if (result.replayed) {
+        // The receipt holds the balance of the original tip, not today's.
+        void refreshSession();
+        toast.success(
+          `Already sent ${formatTuzis(tip.amount)} to ${name}. You were not charged again.`,
+        );
+      } else {
+        if (useSession.getState().user?.username === payer) {
+          setTuzis(result.balance);
+        }
+        toast.success(`Sent ${formatTuzis(tip.amount)} to ${name}`);
+      }
       setOpen(false);
-    } catch {
+    } catch (error) {
+      // The key is kept: the answer may be lost for a tip that happened, and a
+      // refusal leaves the key free to use again. Only a key the server ties
+      // to another request is of no more use.
+      if (
+        error instanceof ApiError &&
+        (error.body as { code?: unknown } | null)?.code ===
+          "idempotency_mismatch"
+      ) {
+        resolveTuziTip(tip);
+      }
       toast.error("Could not send your tip. Please try again.");
     } finally {
       setBusy(false);

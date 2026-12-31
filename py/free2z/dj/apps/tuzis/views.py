@@ -53,8 +53,8 @@ _UUID4_IDEMPOTENCY_KEY_SCHEMA = {
 
 #True of every UUIDv4 route, and of nothing else. Kept separate from the
 #subscribe text below on purpose: the cross-route bridge is a property of
-#the two SUBSCRIBE routes, and publishing it on the donation operation --
-#which claims under its own `donate-idempotent` scope and reads neither
+#the two SUBSCRIBE routes, and publishing it on the donation operations --
+#which claim under their own `donate-idempotent` scope and read neither
 #subscribe receipt -- would tell a third-party client that a key spent on a
 #donation is spent on a subscribe. It is not, and acting on that is a second
 #debit. A guarantee is only worth what the narrowest operation it is
@@ -76,6 +76,41 @@ CONFIRMED_IDEMPOTENCY_KEY_PARAMETER = OpenApiParameter(
         _CANONICAL_UUID_KEY_RULE
         + "The key is scoped to this operation: a key spent here is spent "
         "here, and no other endpoint replays it."
+    ),
+)
+# The two donation routes write one receipt, so the key's published scope is
+# the donation and not the operation.
+DONATE_IDEMPOTENT_KEY_PARAMETER = OpenApiParameter(
+    name="Idempotency-Key",
+    type=_UUID4_IDEMPOTENCY_KEY_SCHEMA,
+    location=OpenApiParameter.HEADER,
+    required=True,
+    description=(
+        _CANONICAL_UUID_KEY_RULE
+        + "The key is scoped to donations. This route and "
+        "/api/tuzis/donate/{username} record one shared receipt, so one key "
+        "is one donation whichever of them it is sent to; no other endpoint "
+        "replays it."
+    ),
+)
+# The same key on the original donation route, where the header is optional
+# because clients that predate it are still installed.
+DONATION_IDEMPOTENCY_KEY_PARAMETER = OpenApiParameter(
+    name="Idempotency-Key",
+    type=_UUID4_IDEMPOTENCY_KEY_SCHEMA,
+    location=OpenApiParameter.HEADER,
+    required=False,
+    description=(
+        _CANONICAL_UUID_KEY_RULE
+        + "Send one key per donation and reuse it for every retry of that "
+        "donation: a completed key answers with the donor's current balance "
+        "and moves nothing. A present header that is not a UUIDv4, a blank "
+        "one included, is 400 `invalid_idempotency_key`; a key already used "
+        "for a different recipient, amount or anonymity is 409 "
+        "`idempotency_mismatch`; a key whose first request is still running "
+        "is 409 `request_in_progress`. The receipt is shared with "
+        "/api/tuzis/donate-idempotent/{username}. Without the header every "
+        "POST is a separate donation."
     ),
 )
 
@@ -125,6 +160,9 @@ LEGACY_SUBSCRIBE_SCOPE = 'subscribe'
 # key is one confirmed purchase). CreatorSubscribeView has to look under it --
 # see _confirmed_subscribe_receipt.
 CONFIRMED_SUBSCRIBE_SCOPE = 'subscribe-confirmed'
+# Claim scope of BOTH donation routes. One scope and one fingerprint, so a key
+# is one donation whichever route a client (or its next release) sends it to.
+DONATION_SCOPE = 'donate-idempotent'
 # New claims for both subscribe POST routes. The historical route-specific
 # rows remain as compatibility receipts; this row is the single gate that is
 # inserted and committed before either route starts moving 2Z.
@@ -1330,10 +1368,14 @@ class Donate2Z(APIView):
     Donate 2Z to the creator in the url
     """
 
+    # A keyed donation commits its claim before the money transaction (see
+    # IdempotentDonate2Z). A keyless one owns the transaction below.
+    atomic_request = False
     permission_classes = [
         IsAuthenticated,
     ]
     @extend_schema(
+        parameters=[DONATION_IDEMPOTENCY_KEY_PARAMETER],
         responses={
             200: OpenApiResponse(
                 response={"type": "string", "format": "decimal"},
@@ -1342,17 +1384,27 @@ class Donate2Z(APIView):
             400: CreditErrorSerializer,
             402: InsufficientFundsErrorSerializer,
             404: CreditErrorSerializer,
+            409: CreditErrorSerializer,
         }
     )
     def post(self, request, *args, **kwargs):
-        # Preserve the original scalar success response and optional-header
-        # behavior on this URL. New clients that need exactly-once replay use
-        # /donate-idempotent/ instead; the legacy endpoint still shares the
-        # machine-readable insufficient-funds contract.
-        star: Creator = get_object_or_404(
-            Creator, username=kwargs.get('username'), is_active=True
-        )
+        # The original scalar success response stays on this URL. A request
+        # with an Idempotency-Key is the /donate-idempotent/ donation, receipt
+        # included; one without is an independent donation, because two equal
+        # donations in a row are a normal thing to send and nothing here can
+        # tell them from a retry.
         fan: Creator = request.user
+        key = _idempotency_key(request)
+        if key is None:
+            if request.headers.get(IDEMPOTENCY_KEY_HEADER) is not None:
+                return _credit_error(
+                    "invalid_idempotency_key",
+                    "Idempotency-Key must be a UUIDv4.",
+                    status.HTTP_400_BAD_REQUEST,
+                )
+            star: Creator = get_object_or_404(
+                Creator, username=kwargs.get('username'), is_active=True
+            )
         try:
             amount = ledger.to_tuzis(request.data.get('amount'))
         except (ValueError, TypeError):
@@ -1360,7 +1412,7 @@ class Donate2Z(APIView):
                 {'error': 'Request must contain amount > 1 and < balance'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if star.username == fan.username:
+        if key is None and star.username == fan.username:
             return Response(
                 {'error': "Don't donate to yourself, lol"},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -1371,7 +1423,15 @@ class Donate2Z(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        anonymous = request.data.get('anon', False)
+        anonymous = bool(request.data.get('anon', False))
+        if key is not None:
+            response = _with_live_balance(IdempotentDonate2Z.donate(
+                fan, key, kwargs.get("username"), amount, anonymous,
+                "donation",
+            ), fan)
+            if response.status_code != status.HTTP_200_OK:
+                return response
+            return Response(response.data["balance"])
         try:
             with transaction.atomic():
                 ledger.transfer(fan, star, amount, action="donation")
@@ -1406,7 +1466,7 @@ class Donate2Z(APIView):
 
 
 class IdempotentDonate2Z(APIView):
-    """Explicit retry-safe donation contract; legacy Donate2Z stays intact."""
+    """Explicit retry-safe donation contract, shared by keyed Donate2Z calls."""
 
     # The claim must commit before the money transaction begins so a duplicate
     # sees `request_in_progress` instead of blocking on an uncommitted unique
@@ -1415,7 +1475,7 @@ class IdempotentDonate2Z(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
-        parameters=[CONFIRMED_IDEMPOTENCY_KEY_PARAMETER],
+        parameters=[DONATE_IDEMPOTENT_KEY_PARAMETER],
         request=IdempotentDonationRequestSerializer,
         responses={
             200: IdempotentDonationResultSerializer,
@@ -1463,14 +1523,25 @@ class IdempotentDonate2Z(APIView):
             ledger.TUZI_EXPONENT)
         anonymous = serializer.validated_data["anon"]
         intent = serializer.validated_data["intent"]
-        target_username = kwargs.get("username")
+        stable_recipient = kwargs.get("recipient_id") if getattr(request, "mcp_actor", None) else None
+        return self.donate(
+            fan, key, kwargs.get("username"), amount, anonymous, intent,
+            stable_recipient=stable_recipient,
+        )
+
+    @staticmethod
+    def donate(fan, key, target_username, amount, anonymous, intent,
+               stable_recipient=None):
+        """Move one keyed donation, or answer with what its key already did.
+
+        ``amount`` is already validated and quantized to ``TUZI_EXPONENT``.
+        """
         unresolved_fingerprint = idempotency.fingerprint({
             "recipient_username": target_username,
             "amount": str(amount),
             "anonymous": anonymous,
             "action": intent,
         })
-        stable_recipient = kwargs.get("recipient_id") if getattr(request, "mcp_actor", None) else None
         star = (Creator.objects.filter(pk=stable_recipient).first() if stable_recipient
                 else Creator.objects.filter(username=target_username).first())
         if star is None:
@@ -1481,7 +1552,7 @@ class IdempotentDonate2Z(APIView):
                     status.HTTP_404_NOT_FOUND,
                 )
             replay = _replay_when_target_moved(
-                "donate-idempotent", fan, key, unresolved_fingerprint)
+                DONATION_SCOPE, fan, key, unresolved_fingerprint)
             if replay is not None:
                 return replay
             return _credit_error(
@@ -1504,7 +1575,7 @@ class IdempotentDonate2Z(APIView):
             "action": intent,
         })
         claim, duplicate_response = _claim(
-            "donate-idempotent",
+            DONATION_SCOPE,
             fan,
             key,
             request_hash,

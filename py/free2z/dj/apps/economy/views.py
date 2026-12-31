@@ -21,7 +21,7 @@ from dj.apps.g12f.validators import validate_zcash_address
 from dj.apps.ktauth.authentication import AccountEpochTokenAuthentication
 from dj.apps.ledger.models import Config
 from dj.free2z.throttling import POLLING_THROTTLES
-from . import activity, contracts, serializers as wire, services
+from . import activity, contracts, deposit_references, serializers as wire, services
 from .models import CompensationAgreement, CompensationSchedule, CreatorPayable, EconomicPolicy, FundingReservation, LegacyClaim, PayableJournal, PaymentRequest
 
 
@@ -356,6 +356,29 @@ class FundingResolutionsView(SelfView):
         rows = FundingReservation.objects.filter(recipient=request.user, purchaser=request.user, state='resolution').order_by('-created_at', '-pk')[:50]
         return Response({'actor_id': request.user.pk, 'zec_funding_capacity': services.funding_capacity_preview(request.user.pk), 'results': [{'status': 'pending_resolution', 'credited': False, 'resolution_id': f'funding:{row.pk}',
             'reason': 'funding_requires_review', 'created_at': row.created_at} for row in rows]})
+
+
+class ZecDepositReferenceView(SelfView):
+    """The signed-in account's permanent reference for ZEC purchase memos.
+
+    POST because the first call records it; every later call answers the same
+    value. Off by default (``ZEC_DEPOSIT_REFERENCE_ENABLED``)."""
+
+    @extend_schema(request=wire.ZecDepositReferenceRequestSerializer,
+        responses={200: wire.ZecDepositReferenceSerializer, 400: wire.EconomyErrorSerializer, 409: wire.EconomyErrorSerializer, 503: wire.EconomyErrorSerializer},
+        operation_id='economy_zec_deposit_reference', tags=['economy'],
+        description="The account's own permanent deposit reference. Send it as `ref` beside `act` and `id` in a ZEC purchase memo: "
+            'the purchase is then credited only to the account that both `id` and `ref` name. The first call creates it and it never changes. '
+            '503 `deposit_reference_unavailable` until the service hands references out; a memo with `act` and `id` alone stays valid.')
+    def post(self, request):
+        serializer = wire.ZecDepositReferenceRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error('invalid_request', 'Provide the original positive integer account ID.', 400)
+        if serializer.validated_data['expected_actor_id'] != request.user.pk:
+            return error('actor_changed', 'The signed-in account changed. Keep the original account view.')
+        if not deposit_references.issuing_enabled():
+            return error('deposit_reference_unavailable', 'Deposit references are not in use yet. Use the purchase memo with your username.', 503)
+        return Response({'actor_id': request.user.pk, 'reference': deposit_references.reference_for(request.user.pk)})
 
 
 class CreditActivityView(SelfView):

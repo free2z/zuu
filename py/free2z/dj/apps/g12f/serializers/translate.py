@@ -20,7 +20,7 @@ class TranslationErrorSerializer(serializers.Serializer):
             "Stable machine-readable reason. Branch on this, never on the "
             "prose: `idempotency_key_required`, `idempotency_mismatch`, "
             "`request_in_progress`, `price_changed`, "
-            "`source_changed`, "
+            "`source_changed`, `settlement_policy_changed`, "
             "`variant_published`, `published_variant_limit`, "
             "`draft_variant_limit`, `not_translatable`, `same_language`, "
             "`empty_article`, `unknown_source_language`, "
@@ -34,6 +34,11 @@ class TranslationErrorSerializer(serializers.Serializer):
         required=False,
         help_text="On `price_changed`: the current price in 2Z. Re-quote and "
                   "re-confirm with the creator before retrying.",
+    )
+    settlement_policy = serializers.IntegerField(
+        required=False,
+        help_text="On `settlement_policy_changed`: the refund-terms version "
+                  "purchases are made under now.",
     )
     retry_after = serializers.IntegerField(
         required=False,
@@ -51,6 +56,16 @@ class ExistingVariantSerializer(serializers.Serializer):
 
     is_published = serializers.BooleanField()
     origin = serializers.CharField(allow_null=True)
+
+
+QUOTED_SETTLEMENT_POLICY_HELP = (
+    "Version of the refund terms a purchase made now is recorded under. "
+    "Version 1: a failed translation is refunded in full, with one exception "
+    "-- repeatedly changing or publishing the article or its translation while "
+    "a job already paid for is generating is settled at metered cost, never "
+    "more than the price. Show the terms and send this back as "
+    "`settlement_policy`."
+)
 
 
 class TranslationQuoteSerializer(serializers.Serializer):
@@ -100,6 +115,9 @@ class TranslationQuoteSerializer(serializers.Serializer):
         help_text="Provider calls this translation will take. Code blocks are "
                   "never sent, so a code-heavy article costs less."
     )
+    settlement_policy = serializers.IntegerField(
+        help_text=QUOTED_SETTLEMENT_POLICY_HELP,
+    )
     existing_variant = ExistingVariantSerializer(
         allow_null=True,
         help_text="The variant already in this language, or null. A PUBLISHED "
@@ -139,16 +157,12 @@ class TranslationPurchaseSerializer(serializers.Serializer):
         min_value=0,
         required=False,
         help_text=(
-            "Which refund terms the buyer was SHOWN, as a version number "
-            "(current: `1`). Send `1` only from a screen that states the one "
-            "case in which a failed translation is not refunded in full: "
-            "repeatedly changing or publishing the article while a translation "
-            "you have already paid for is generating.\n\n"
-            "**Omit it and every failure is refunded in full, always.** That is "
-            "the legacy contract and it is the safe default on purpose -- a "
-            "creator can only be charged against terms they actually saw, and "
-            "the server cannot know what an already-open page is displaying. "
-            "It never changes the price, only what happens if the job fails."
+            "The refund terms the buyer was SHOWN: the quote's "
+            "`settlement_policy`. Optional, and a check rather than a choice: "
+            "every purchase is recorded under the server's current version, "
+            "and one that names a different version is refused with 409 "
+            "`settlement_policy_changed` before anything is charged. It never "
+            "changes the price."
         ),
     )
 
@@ -243,10 +257,10 @@ class TranslationJobSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
         help_text=(
-            "The refund terms this purchase recorded, echoed back from what the "
-            "client declared. `null` means legacy terms: every failure is "
-            "refunded in full. A client that sent a version and reads `null` "
-            "here did not get the terms it thought it did."
+            "The refund terms the server recorded for this purchase, and the "
+            "ones a failure is settled under. `null` appears only on a "
+            "purchase made before the server recorded them: every failure is "
+            "refunded in full."
         ),
     )
     fault = serializers.ChoiceField(

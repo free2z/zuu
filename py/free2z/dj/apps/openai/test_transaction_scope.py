@@ -660,6 +660,10 @@ def test_every_view_opted_out_of_request_atomicity_is_inventoried():
         # unique row instead of returning request_in_progress.
         "dj.apps.tuzis.views.ConfirmedSubscribeView",
         "dj.apps.tuzis.views.IdempotentDonate2Z",
+        # The original donation route records a keyed donation through the same
+        # code. Without a key its transfer and both events are one explicit
+        # atomic block, and everything before that only reads.
+        "dj.apps.tuzis.views.Donate2Z",
         # The paid encrypted chat request (dj.apps.e2ee) is the same shape:
         # it reuses the donation claim/transfer helpers and must commit its
         # claim before its own money transaction for the same reason.
@@ -718,6 +722,8 @@ def test_every_view_opted_out_of_request_atomicity_is_inventoried():
             "api/tuzis/subscribe-confirmed/<str:username>") in opted_out
     assert ("dj.apps.tuzis.views.IdempotentDonate2Z",
             "api/tuzis/donate-idempotent/<str:username>") in opted_out
+    assert ("dj.apps.tuzis.views.Donate2Z",
+            "api/tuzis/donate/<str:username>") in opted_out
     assert ("dj.apps.zauth.views.ZcashChallengeView",
             "api/auth/zcash/challenge/") in opted_out
     assert ("dj.apps.zauth.views.ZcashLoginView",

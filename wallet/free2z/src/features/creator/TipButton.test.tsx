@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   decodeIntentRequest,
   fromHex,
@@ -11,6 +11,9 @@ import {
 } from "@free2z/wallet-shared";
 import { TestI18nProvider } from "@/i18n/test-provider";
 import type { CreatorDetail } from "@/lib/api/types";
+import { ApiError } from "@/lib/api/http";
+import { tuzi } from "@/lib/api/free2z";
+import { useSession } from "@/store/session";
 import { TipButton } from "./TipButton";
 import { acknowledgeZecTip } from "./zec-tip-session";
 const mocks = vi.hoisted(() => ({ exchange: vi.fn(), open: vi.fn() }));
@@ -166,11 +169,71 @@ it("withholds the 2Z tip panel when Android digital purchases are unavailable", 
   });
   await act(async () => render());
   await click("Tip");
-  expect(document.querySelector("[data-purchase-unavailable]")?.textContent).toContain(
-    "Digital purchases are unavailable in this Android app.",
-  );
+  expect(
+    document.querySelector("[data-purchase-unavailable]")?.textContent,
+  ).toContain("Digital purchases are unavailable in this Android app.");
   expect(document.body.textContent).not.toContain("Amount (2Z)");
   await click("ZECZcash wallet");
   expect(document.body.textContent).toContain("Continue with ZEC");
   Reflect.deleteProperty(window, "__FREE2Z_ANDROID_PURCHASES_UNAVAILABLE__");
+});
+
+describe("2Z tips", () => {
+  const donate = vi.spyOn(tuzi, "donateIdempotent");
+  const refresh = vi.fn(async () => {});
+  const sentKey = (call: number) => donate.mock.calls[call][2];
+  const send = () => click("Send 100 2Z");
+
+  beforeEach(() => {
+    donate.mockReset();
+    refresh.mockClear();
+    useSession.setState({
+      user: { username: "fan", tuzis: 1000 } as never,
+      tuzis: 1000,
+      loading: false,
+      refresh,
+    });
+  });
+  afterEach(() => useSession.setState({ user: null, tuzis: 0 }));
+
+  async function open() {
+    await act(async () => render());
+    await click("Tip");
+  }
+
+  it("keeps one key until the tip is answered, across a remount", async () => {
+    donate
+      .mockRejectedValueOnce(new TypeError("Load failed"))
+      .mockResolvedValueOnce({ balance: 900, charged: 100, replayed: true })
+      .mockResolvedValueOnce({ balance: 800, charged: 100, replayed: false });
+    await open();
+    await send();
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await open();
+    await send();
+
+    expect(donate.mock.calls[0].slice(0, 2)).toEqual(["alice", 100]);
+    expect(sentKey(1)).toBe(sentKey(0));
+    // A replayed receipt carries an older balance, so the account is re-read.
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(useSession.getState().tuzis).toBe(1000);
+
+    await click("Tip");
+    await send();
+    expect(sentKey(2)).not.toBe(sentKey(0));
+    expect(useSession.getState().tuzis).toBe(800);
+  });
+
+  it("starts over with a key the server ties to another request", async () => {
+    donate
+      .mockRejectedValueOnce(
+        new ApiError(409, "used", { code: "idempotency_mismatch" }),
+      )
+      .mockResolvedValueOnce({ balance: 900, charged: 100, replayed: false });
+    await open();
+    await send();
+    await send();
+    expect(sentKey(1)).not.toBe(sentKey(0));
+  });
 });

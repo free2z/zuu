@@ -1338,6 +1338,16 @@
       "next_step": "Add a separately reviewed delegated-finance policy and strong account authentication proof; use the account browser flow meanwhile."
     },
     {
+      "operation_id": "economy_zec_deposit_reference",
+      "method": "POST",
+      "path": "/api/economy/zec-deposit-reference/",
+      "summary": "The account's own permanent deposit reference. Send it as `ref` beside `act` and `id` in a ZEC purchase memo: the purchase is then credited only to the account that both `id` and `ref` name. The first call creates it and it never changes. 503 `deposit_reference_unavailable` until the service hands references out; a memo with `act` and `id` alone stays valid.",
+      "supported": false,
+      "keywords": "",
+      "reason": "Native financial self-service rejects bearer delegation, including agreements, payouts and signatures.",
+      "next_step": "Add a separately reviewed delegated-finance policy and strong account authentication proof; use the account browser flow meanwhile."
+    },
+    {
       "operation_id": "emails_add_create",
       "method": "POST",
       "path": "/api/emails/add",

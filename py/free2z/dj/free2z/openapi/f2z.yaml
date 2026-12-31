@@ -4119,6 +4119,56 @@ paths:
               schema:
                 $ref: '#/components/schemas/EconomyError'
           description: ''
+  /api/economy/zec-deposit-reference/:
+    post:
+      operationId: economy_zec_deposit_reference
+      description: 'The account''s own permanent deposit reference. Send it as `ref`
+        beside `act` and `id` in a ZEC purchase memo: the purchase is then credited
+        only to the account that both `id` and `ref` name. The first call creates
+        it and it never changes. 503 `deposit_reference_unavailable` until the service
+        hands references out; a memo with `act` and `id` alone stays valid.'
+      tags:
+      - economy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ZecDepositReferenceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ZecDepositReferenceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ZecDepositReferenceRequest'
+        required: true
+      security:
+      - knoxApiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZecDepositReference'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EconomyError'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EconomyError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EconomyError'
+          description: ''
   /api/emails/add:
     post:
       operationId: emails_add_create
@@ -8416,12 +8466,13 @@ paths:
           format: uuid
           minLength: 36
           maxLength: 36
-        description: 'UUIDv4 retry key. Reuse it only for the exact same confirmed
+        description: UUIDv4 retry key. Reuse it only for the exact same confirmed
           2Z request. The value is parsed as a UUID and stored in its canonical lowercase
           hyphenated form, so the braced, `urn:uuid:` and unhyphenated 32-character
           spellings of one UUID are the SAME key, not three. The key is scoped to
-          this operation: a key spent here is spent here, and no other endpoint replays
-          it.'
+          donations. This route and /api/tuzis/donate/{username} record one shared
+          receipt, so one key is one donation whichever of them it is sent to; no
+          other endpoint replays it.
         required: true
       - in: path
         name: username
@@ -8481,6 +8532,24 @@ paths:
       operationId: tuzis_donate_create
       description: Donate 2Z to the creator in the url
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+          format: uuid
+          minLength: 36
+          maxLength: 36
+        description: 'UUIDv4 retry key. Reuse it only for the exact same confirmed
+          2Z request. The value is parsed as a UUID and stored in its canonical lowercase
+          hyphenated form, so the braced, `urn:uuid:` and unhyphenated 32-character
+          spellings of one UUID are the SAME key, not three. Send one key per donation
+          and reuse it for every retry of that donation: a completed key answers with
+          the donor''s current balance and moves nothing. A present header that is
+          not a UUIDv4, a blank one included, is 400 `invalid_idempotency_key`; a
+          key already used for a different recipient, amount or anonymity is 409 `idempotency_mismatch`;
+          a key whose first request is still running is 409 `request_in_progress`.
+          The receipt is shared with /api/tuzis/donate-idempotent/{username}. Without
+          the header every POST is a separate donation.'
       - in: path
         name: username
         schema:
@@ -8512,6 +8581,12 @@ paths:
                 $ref: '#/components/schemas/InsufficientFundsError'
           description: ''
         '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditError'
+          description: ''
+        '409':
           content:
             application/json:
               schema:
@@ -9520,7 +9595,7 @@ paths:
       description: |-
         Buy AI translations of this zPage into several languages at once. **All or nothing**: either every item is bought and enqueued (202, one job per language) or nothing is charged.
 
-        Each item is checked exactly as `POST .../variants/{language}/translate/` checks one: `expected_price` must equal the server's price, nothing published is overwritten, no job for that exact language may already be running, and the result must fit the published- and draft-translation ceilings -- counting the drafts that already-running jobs will create -- and the translation must be able to finish inside the time limit (`translation_too_long`). Any failure answers 409 `items_refused` listing EVERY failing language with its own `code`. A changed article answers 409 `source_changed`.
+        Each item is checked exactly as `POST .../variants/{language}/translate/` checks one: `expected_price` must equal the server's price, nothing published is overwritten, no job for that exact language may already be running, and the result must fit the published- and draft-translation ceilings -- counting the drafts that already-running jobs will create -- and the translation must be able to finish inside the time limit (`translation_too_long`). Any failure answers 409 `items_refused` listing EVERY failing language with its own `code`. A changed article answers 409 `source_changed`, and a `settlement_policy` other than the quote's answers 409 `settlement_policy_changed`.
 
         Then the batch as a whole: the account's concurrent-translation cap (409 `translation_in_progress`, with `in_flight` and `max_in_flight`), the platform queue (503 `translation_backlog`) and the balance -- 402 if the TOTAL is unaffordable, naming the total. Recent-failure cooldowns answer 429 as on the single-language purchase.
 
@@ -9721,6 +9796,8 @@ paths:
         Buy an AI translation of this zPage into `language`. Debits `expected_price` 2Z, enqueues the work and answers **202** with a job id -- a long article takes minutes, so this is never synchronous. Poll `GET .../translate/`.
 
         `expected_price` must equal the server's own recomputed price or the purchase is refused with 409 `price_changed` and nothing is charged. New clients must also send the quote's `source_digest`; if the article body changed, the purchase is refused with 409 `source_changed` and nothing is charged. Legacy callers that omit the digest are checked against the body read at request start. `Idempotency-Key` is required: a double-click charges once.
+
+        The purchase is recorded under the server's current refund terms, the quote's `settlement_policy`, and a failure is settled under that record. A purchase that names a different version is refused with 409 `settlement_policy_changed` and nothing is charged.
 
         The result is always a **DRAFT** variant with `origin: "ai"` -- machine translations are never auto-published, and editing one flips it to `human`. If the translation fails for any reason -- the provider, unusable output, a safety check, a job that never runs, our own output cap -- the full amount is credited back and nothing is written. The ONE exception: if the article is edited or re-labelled, or its translation is edited or published, from under a job that has already been paid for, repeatedly inside one window, the provider work that was already done and billed to us is settled at metered cost (`status: "settled"`) instead of refunded. Never more than the quoted price, and never more than the provider actually did.
 
@@ -20162,11 +20239,11 @@ components:
           type: string
           description: '`items_refused` (see `items` -- the batch is all-or-nothing,
             so NOTHING was bought), `source_changed` (the article moved; every item
-            is listed), `translation_in_progress` (the account cap: `in_flight` of
-            `max_in_flight` are running), `translation_backlog`, `translation_failure_cooldown`,
-            `translation_failing`, `translation_unavailable`, `idempotency_key_required`,
-            `idempotency_mismatch`, `request_in_progress`, `invalid_request`, `invalid_language`,
-            `duplicate_language`, `too_many_languages`.'
+            is listed), `settlement_policy_changed`, `translation_in_progress` (the
+            account cap: `in_flight` of `max_in_flight` are running), `translation_backlog`,
+            `translation_failure_cooldown`, `translation_failing`, `translation_unavailable`,
+            `idempotency_key_required`, `idempotency_mismatch`, `request_in_progress`,
+            `invalid_request`, `invalid_language`, `duplicate_language`, `too_many_languages`.'
         error:
           type: string
           description: Human-readable message.
@@ -20252,9 +20329,10 @@ components:
         settlement_policy:
           type: integer
           minimum: 0
-          description: 'Which refund terms the buyer was shown, applied to every job
-            in the batch. Same meaning as on the single-language purchase: omit it
-            and every failure is refunded in full.'
+          description: 'The refund terms the buyer was shown, for every job in the
+            batch. Same meaning as on the single-language purchase: a version other
+            than the quote''s is refused with 409 `settlement_policy_changed` and
+            nothing is charged.'
       required:
       - items
       - source_digest
@@ -20294,6 +20372,13 @@ components:
         max_items:
           type: integer
           description: Most languages one quote or purchase may name.
+        settlement_policy:
+          type: integer
+          description: 'Version of the refund terms a purchase made now is recorded
+            under. Version 1: a failed translation is refunded in full, with one exception
+            -- repeatedly changing or publishing the article or its translation while
+            a job already paid for is generating is settled at metered cost, never
+            more than the price. Show the terms and send this back as `settlement_policy`.'
       required:
       - affordable
       - ai_model
@@ -20302,6 +20387,7 @@ components:
       - in_flight
       - items
       - max_items
+      - settlement_policy
       - source_digest
       - source_language
       - total
@@ -20372,11 +20458,11 @@ components:
           type: string
           description: 'Stable machine-readable reason. Branch on this, never on the
             prose: `idempotency_key_required`, `idempotency_mismatch`, `request_in_progress`,
-            `price_changed`, `source_changed`, `variant_published`, `published_variant_limit`,
-            `draft_variant_limit`, `not_translatable`, `same_language`, `empty_article`,
-            `unknown_source_language`, `translation_unavailable`, `translation_in_progress`,
-            `translation_backlog`, `translation_failure_cooldown`, `translation_failing`,
-            `translation_too_long`.'
+            `price_changed`, `source_changed`, `settlement_policy_changed`, `variant_published`,
+            `published_variant_limit`, `draft_variant_limit`, `not_translatable`,
+            `same_language`, `empty_article`, `unknown_source_language`, `translation_unavailable`,
+            `translation_in_progress`, `translation_backlog`, `translation_failure_cooldown`,
+            `translation_failing`, `translation_too_long`.'
         error:
           type: string
           description: Human-readable message.
@@ -20384,6 +20470,10 @@ components:
           type: integer
           description: 'On `price_changed`: the current price in 2Z. Re-quote and
             re-confirm with the creator before retrying.'
+        settlement_policy:
+          type: integer
+          description: 'On `settlement_policy_changed`: the refund-terms version purchases
+            are made under now.'
         retry_after:
           type: integer
           description: 'On the 429s (`translation_failure_cooldown`, `translation_failing`):
@@ -20471,10 +20561,9 @@ components:
         settlement_policy:
           type: integer
           nullable: true
-          description: 'The refund terms this purchase recorded, echoed back from
-            what the client declared. `null` means legacy terms: every failure is
-            refunded in full. A client that sent a version and reads `null` here did
-            not get the terms it thought it did.'
+          description: 'The refund terms the server recorded for this purchase, and
+            the ones a failure is settled under. `null` appears only on a purchase
+            made before the server recorded them: every failure is refunded in full.'
         fault:
           allOf:
           - $ref: '#/components/schemas/FaultEnum'
@@ -20749,10 +20838,11 @@ components:
         settlement_policy:
           type: integer
           minimum: 0
-          description: |-
-            Which refund terms the buyer was SHOWN, as a version number (current: `1`). Send `1` only from a screen that states the one case in which a failed translation is not refunded in full: repeatedly changing or publishing the article while a translation you have already paid for is generating.
-
-            **Omit it and every failure is refunded in full, always.** That is the legacy contract and it is the safe default on purpose -- a creator can only be charged against terms they actually saw, and the server cannot know what an already-open page is displaying. It never changes the price, only what happens if the job fails.
+          description: 'The refund terms the buyer was SHOWN: the quote''s `settlement_policy`.
+            Optional, and a check rather than a choice: every purchase is recorded
+            under the server''s current version, and one that names a different version
+            is refused with 409 `settlement_policy_changed` before anything is charged.
+            It never changes the price.'
       required:
       - expected_price
     TranslationQuote:
@@ -20803,6 +20893,13 @@ components:
           type: integer
           description: Provider calls this translation will take. Code blocks are
             never sent, so a code-heavy article costs less.
+        settlement_policy:
+          type: integer
+          description: 'Version of the refund terms a purchase made now is recorded
+            under. Version 1: a failed translation is refunded in full, with one exception
+            -- repeatedly changing or publishing the article or its translation while
+            a job already paid for is generating is settled at metered cost, never
+            more than the price. Show the terms and send this back as `settlement_policy`.'
         existing_variant:
           allOf:
           - $ref: '#/components/schemas/ExistingVariant'
@@ -20820,6 +20917,7 @@ components:
       - input_tokens
       - language
       - price
+      - settlement_policy
       - source_digest
       - source_language
     TranslationWarning:
@@ -21448,6 +21546,25 @@ components:
         * `mainnet` - mainnet
         * `testnet` - testnet
         * `regtest` - regtest
+    ZecDepositReference:
+      type: object
+      properties:
+        actor_id:
+          type: integer
+        reference:
+          type: string
+          description: '`dep_` and 32 lowercase base32 characters. Send it as `ref`
+            in the purchase memo.'
+      required:
+      - actor_id
+      - reference
+    ZecDepositReferenceRequest:
+      type: object
+      properties:
+        expected_actor_id:
+          type: integer
+      required:
+      - expected_actor_id
     ZecPromotion:
       type: object
       properties:
