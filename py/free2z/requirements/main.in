@@ -1,7 +1,7 @@
 anthropic==1.17.0
 apng==0.3.4
 # Remove the compromised emSign trust anchor (GHSA-6q48-6c7w-9gw2).
-certifi==2026.10.23
+certifi==2026.11.20
 # PyAV: video poster-frame extraction for VideoObject structured data.
 # The manylinux wheel STATICALLY BUNDLES FFmpeg's shared libraries, so this is
 # a pure requirements addition -- `docker/py3base/Dockerfile` installs no apt
