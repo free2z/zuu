@@ -396,6 +396,41 @@ def test_saving_a_page_survives_a_delete_of_the_upload_it_chose(
     assert _preview(page) == second.pk
 
 
+@pytest.mark.parametrize("existing", [True, False])
+def test_an_upload_cannot_be_deleted_until_the_save_that_chose_it_commits(
+    creator_factory, previous_release, monkeypatch, existing,
+):
+    creator = creator_factory()
+    image = _image(creator)
+    if existing:
+        page = _page(creator, "No pictures.")
+        page.content = _body(image)
+    else:
+        page = zPage(
+            creator=creator, free2zaddr=str(uuid.uuid4()), title="A page",
+            content=_body(image))
+    hold = preview_image.hold_body_image_id
+    refused = []
+
+    def delete_once_held(*args):
+        held = hold(*args)
+        with previous_release.cursor() as cursor:
+            cursor.execute("SET lock_timeout = '20ms'")
+        with pytest.raises(OperationalError, match="lock timeout"):
+            _old_delete(previous_release, image)
+        refused.append(True)
+        return held
+
+    monkeypatch.setattr(preview_image, "hold_body_image_id", delete_once_held)
+
+    page.save()
+
+    assert refused == [True]
+    assert _preview(page) == image.pk
+    _old_delete(previous_release, image)
+    assert _preview(page) is None
+
+
 def test_saving_a_page_does_not_deadlock_with_a_delete_of_its_preview(
     creator_factory, previous_release,
 ):

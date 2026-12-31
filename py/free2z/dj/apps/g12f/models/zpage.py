@@ -594,9 +594,10 @@ class zPage(models.Model):
                     "title", "content", "searchable_content_updated_at",
                     "mention_notifications_processed_at", "body_image_id",
                 ).first()
-                # Only a changed preview is checked against the uploads table.
-                # An unchanged one needs no lock, and taking it could deadlock:
-                # deleting that upload locks it first and this row second.
+                # Lock the upload only when the preview changes. Deleting the
+                # current one locks the upload first and this row second, so
+                # locking it here on every save would deadlock with that. The
+                # delete waits for this row instead and then clears the column.
                 if writes_body and (
                     not persisted
                     or persisted["body_image_id"] != self.body_image_id
