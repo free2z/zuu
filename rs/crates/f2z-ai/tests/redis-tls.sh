@@ -17,15 +17,20 @@
 # address does. Needs docker and OpenSSL 3. Everything is generated per run.
 set -euo pipefail
 
-NAME=f2z-ai-redis-tls
+# Another port is another server, so two checkouts can each run one.
 PORT=${F2Z_AI_TEST_REDIS_TLS_PORT:-6390}
+NAME=f2z-ai-redis-tls-$PORT
 # The image .github/workflows/rs.yml pins for the plain service.
 IMAGE=redis@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
 
+quietly() { # run a command, showing what it wrote to stderr only if it fails
+  "$@" 2> "$dir/stderr.log" || { cat "$dir/stderr.log" >&2; exit 1; }
+}
+
 ca() { # ca NAME: a self-signed CA, DIR/NAME.pem and DIR/NAME.key
-  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=f2z-ai test $1" \
+  quietly openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=f2z-ai test $1" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" \
-    -keyout "$dir/$1.key" -out "$dir/$1.pem" 2>/dev/null
+    -keyout "$dir/$1.key" -out "$dir/$1.pem"
 }
 
 start() {
@@ -34,11 +39,11 @@ start() {
   dir=$(cd "$dir" && pwd)
   ca ca
   ca other-ca
-  openssl req -newkey rsa:2048 -nodes -subj "/CN=f2z-ai test redis" \
-    -keyout "$dir/server.key" -out "$dir/server.csr" 2>/dev/null
+  quietly openssl req -newkey rsa:2048 -nodes -subj "/CN=f2z-ai test redis" \
+    -keyout "$dir/server.key" -out "$dir/server.csr"
   printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > "$dir/server.ext"
-  openssl x509 -req -in "$dir/server.csr" -days 2 -extfile "$dir/server.ext" \
-    -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial -out "$dir/server.pem" 2>/dev/null
+  quietly openssl x509 -req -in "$dir/server.csr" -days 2 -extfile "$dir/server.ext" \
+    -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial -out "$dir/server.pem"
   # The container's own user reads these, and it is not the user who made them.
   chmod 755 "$dir"
   chmod 644 "$dir/server.key" "$dir/server.pem" "$dir/ca.pem"
@@ -59,6 +64,7 @@ start() {
     sleep 1
   done
   docker logs "$NAME" >&2
+  docker rm --force "$NAME" > /dev/null
   echo "the TLS Redis did not answer within 30 seconds" >&2
   exit 1
 }

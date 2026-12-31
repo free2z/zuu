@@ -43,11 +43,19 @@ pub const BACKOFF: Duration = Duration::from_secs(1);
 pub fn client(url: &SecretString, tls_ca: Option<&str>) -> Result<redis::Client, String> {
     let client = redis::Client::open(url.expose_secret())
         .map_err(|_| "the Redis URL is not a valid redis:// or rediss:// URL".to_owned())?;
-    let redis::ConnectionAddr::TcpTls { insecure, .. } = client.get_connection_info().addr() else {
+    let redis::ConnectionAddr::TcpTls { host, insecure, .. } = client.get_connection_info().addr()
+    else {
         return Ok(client);
     };
     if *insecure {
         return Err("the Redis URL ends in `#insecure`, which is not supported".to_owned());
+    }
+    if tls_ca.is_none() && is_private(host) {
+        return Err(
+            "the Redis URL is rediss:// to a private address, which no public CA signs for: set \
+             `redis_tls_ca` or `redis_tls_ca_file`"
+                .to_owned(),
+        );
     }
     // `redis` takes the process's default provider and panics if the build
     // leaves that ambiguous. Already installed is the same choice made earlier.
@@ -68,15 +76,30 @@ pub fn client(url: &SecretString, tls_ca: Option<&str>) -> Result<redis::Client,
     .map_err(|_| "the Redis TLS CA is not usable as a trust anchor".to_owned())
 }
 
-/// `pem`, if it holds at least one certificate and nothing unreadable. `redis`
-/// accepts text with no certificate in it and then trusts no server.
+fn is_private(host: &str) -> bool {
+    match host.parse() {
+        Ok(std::net::IpAddr::V4(v4)) => v4.is_private(),
+        Ok(std::net::IpAddr::V6(v6)) => v6.is_unique_local(),
+        Err(_) => false,
+    }
+}
+
+/// `pem`, if it holds at least one certificate and every one it holds can be
+/// read. `redis` accepts text with no certificate in it and then trusts no
+/// server, and it skips one whose `BEGIN` line is not a line of its own.
 fn ca_certificates(pem: &str) -> Result<Vec<u8>, String> {
     use rustls::pki_types::{CertificateDer, pem::PemObject as _};
-    let certificates = CertificateDer::pem_slice_iter(pem.as_bytes())
+    let begun = pem.matches("-----BEGIN CERTIFICATE-----").count();
+    let read = CertificateDer::pem_slice_iter(pem.as_bytes())
         .collect::<Result<Vec<_>, _>>()
-        .unwrap_or_default();
-    if certificates.is_empty() {
-        return Err("the Redis TLS CA is not readable PEM certificate text".to_owned());
+        .unwrap_or_default()
+        .len();
+    if read == 0 || read != begun {
+        return Err(
+            "the Redis TLS CA is not readable PEM certificate text; each certificate starts on \
+             a line of its own"
+                .to_owned(),
+        );
     }
     Ok(pem.as_bytes().to_vec())
 }

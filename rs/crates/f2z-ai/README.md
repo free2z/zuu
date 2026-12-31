@@ -524,13 +524,24 @@ With `rediss://` the server's certificate must chain to a trusted CA and must
 name the URL's host, which may be an IP address. Nothing turns either check off;
 a URL ending in `#insecure` is a startup error. A managed Redis usually signs
 with a CA of its own, which no public root list holds, so give that CA in
-`redis_tls_ca` or `redis_tls_ca_file`. It may hold several certificates, and it
-replaces the default roots. CA text that is empty or unreadable is a startup
-error for a `rediss://` URL. A `redis://` URL ignores the setting, so it can be in
-place before the URL changes and stay if the URL changes back.
+`redis_tls_ca` or `redis_tls_ca_file`. It may hold several certificates, each
+starting on a line of its own, and it replaces the default roots.
+
+For a `rediss://` URL these are startup errors: a CA that is empty or that holds a
+certificate that cannot be read, and no CA at all for a private address. A
+`redis://` URL ignores what the CA says, although a file named by
+`redis_tls_ca_file` still has to exist.
+
+**Changing a running gateway to TLS.** A version without these settings refuses
+to start with them, or with a `rediss://` URL. So first run a version that has
+them everywhere, then set the CA, then change the URL. To undo it, go in the
+reverse order. A certificate that is refused does not show in `/readyz`, so make
+one call after the URL changes.
 
 A refused server is logged as `redis call failed` with the reason in `io`, and
-counts as Redis being down.
+counts as Redis being down. If the server refuses the password
+(`kind=AuthenticationFailed`), restart the gateway once the password is right: the
+client keeps that answer and does not ask again.
 
 To try it against a real server (docker and OpenSSL 3), from `rs/`:
 

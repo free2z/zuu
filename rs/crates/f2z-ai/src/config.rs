@@ -1624,9 +1624,12 @@ mod tests {
         let toml = file(&format!("redis_tls_ca = {CA:?}\n"));
         let inline = load(Some(toml.path()), &[url]).unwrap();
         assert_eq!(inline.auth.redis_tls_ca.as_deref(), Some(CA));
-        // Several certificates, and a server a public CA signed.
         load(None, &[url, ("F2Z_AI_REDIS_TLS_CA", &CA.repeat(2))]).unwrap();
-        assert_eq!(load(None, &[url]).unwrap().auth.redis_tls_ca, None);
+        // A server a public CA can sign for needs no CA of its own.
+        for public in ["rediss://:pw@redis.example.com/1", "rediss://8.8.8.8/1"] {
+            let config = load(None, &[("F2Z_AI_REDIS_URL", public)]).unwrap();
+            assert_eq!(config.auth.redis_tls_ca, None);
+        }
 
         let both = [
             url,
@@ -1645,6 +1648,12 @@ mod tests {
             (TLS_URL, broken.as_str(), "not readable PEM"),
             // One good certificate does not excuse an unreadable one.
             (TLS_URL, &format!("{CA}{broken}"), "not readable PEM"),
+            // Two that were joined without a line break between them.
+            (
+                TLS_URL,
+                &format!("{};{CA}", CA.trim_end()),
+                "not readable PEM",
+            ),
             (
                 "rediss://:redis-canary@10.0.0.5:6378/1#insecure",
                 CA,
@@ -1656,6 +1665,12 @@ mod tests {
             let error = Config::load(None, env(&vars)).unwrap_err().to_string();
             assert!(error.contains(wanted), "{url} {ca:?}: {error}");
             assert!(!error.contains("redis-canary"), "{error}");
+        }
+        for url in [TLS_URL, "rediss://:pw@[fd00::5]:6378/1"] {
+            let error = Config::load(None, env(&[("F2Z_AI_REDIS_URL", url)]))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("`redis_tls_ca`"), "{url}: {error}");
         }
     }
 

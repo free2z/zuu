@@ -187,6 +187,9 @@ async fn the_password_in_the_url_is_required_and_decoded() {
     ] {
         assert_eq!(read(&url, Some(&ca)).await, Err(StoreError));
     }
+    // What the README tells an operator to look for.
+    let refused = |line: &String| line.contains("kind=AuthenticationFailed");
+    assert!(Log::installed().lines().iter().any(refused));
 }
 
 #[tokio::test]
