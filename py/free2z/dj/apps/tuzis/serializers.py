@@ -102,7 +102,46 @@ class SubscriptionMaxPriceSerializer(serializers.Serializer):
     )
 
 
-class IdempotentDonationRequestSerializer(serializers.Serializer):
+class AnonymityField(serializers.BooleanField):
+    """Whether a donation hides the donor's name.
+
+    A boolean, or the words ``true`` and ``false`` in any case for clients that
+    send a form. Anything else is refused rather than guessed at: the answer is
+    part of what a retry key is bound to.
+    """
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            return data
+        if isinstance(data, str) and data.lower() in ("true", "false"):
+            return data.lower() == "true"
+        self.fail("invalid", input=data)
+
+
+class DonationAnonymitySerializer(serializers.Serializer):
+    """The one field the two donation routes parse in common."""
+
+    anon = AnonymityField(
+        required=False,
+        default=False,
+        help_text="Hide the donor's name from the recipient. A boolean, or "
+                  "`true`/`false` as text; a field left out, or blank in a "
+                  "form, is false. Anything else is 400.",
+    )
+
+
+class DonationRequestSerializer(DonationAnonymitySerializer):
+    """A donation of 2Z to the creator in the path."""
+
+    amount = serializers.DecimalField(
+        max_digits=17, decimal_places=3, min_value=1,
+        help_text="2Z to transfer, at least 1, rounded to three decimals.",
+    )
+
+
+class IdempotentDonationRequestSerializer(DonationAnonymitySerializer):
+    """A donation of whole 2Z, sent under an `Idempotency-Key`."""
+
     intent = serializers.ChoiceField(
         choices=("donation", "ppv"),
         required=False,
@@ -129,7 +168,6 @@ class IdempotentDonationRequestSerializer(serializers.Serializer):
         max_value=2_147_483_647,
         help_text="Whole 2Z amount to transfer (maximum 2147483647).",
     )
-    anon = serializers.BooleanField(required=False, default=False)
 
 
 class IdempotentDonationResultSerializer(serializers.Serializer):

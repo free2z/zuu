@@ -14,6 +14,8 @@ from rest_framework import serializers
 from f2z import languages
 
 from dj.apps.g12f.serializers.translate import (
+    QUOTED_SETTLEMENT_POLICY_HELP,
+    REFUND_TERMS_HELP,
     ExistingVariantSerializer,
     TranslationJobSerializer,
     TranslationWarningSerializer,
@@ -68,9 +70,11 @@ class TranslationBatchPurchaseSerializer(serializers.Serializer):
         min_value=0,
         required=False,
         help_text=(
-            "Which refund terms the buyer was shown, applied to every job in "
-            "the batch. Same meaning as on the single-language purchase: omit "
-            "it and every failure is refunded in full."
+            "The refund terms the buyer was shown, for every job in the "
+            "batch. Same meaning as on the single-language purchase: a "
+            "version other than the quote's is refused with 409 "
+            "`settlement_policy_changed` and nothing is charged, and leaving "
+            "it out does not change the terms."
         ),
     )
 
@@ -102,7 +106,7 @@ class TranslationBatchErrorSerializer(serializers.Serializer):
         help_text=(
             "`items_refused` (see `items` -- the batch is all-or-nothing, so "
             "NOTHING was bought), `source_changed` (the article moved; every "
-            "item is listed), `translation_in_progress` (the account cap: "
+            "item is listed), `settlement_policy_changed`, `translation_in_progress` (the account cap: "
             "`in_flight` of `max_in_flight` are running), "
             "`translation_backlog`, `translation_failure_cooldown`, "
             "`translation_failing`, `translation_unavailable`, "
@@ -112,6 +116,11 @@ class TranslationBatchErrorSerializer(serializers.Serializer):
         )
     )
     error = serializers.CharField(help_text="Human-readable message.")
+    settlement_policy = serializers.IntegerField(
+        required=False,
+        help_text="On `settlement_policy_changed`: the refund-terms version "
+                  "purchases are made under now.",
+    )
     items = TranslationItemFailureSerializer(
         many=True,
         required=False,
@@ -191,6 +200,10 @@ class TranslationBatchQuoteSerializer(serializers.Serializer):
     max_items = serializers.IntegerField(
         help_text="Most languages one quote or purchase may name."
     )
+    settlement_policy = serializers.IntegerField(
+        help_text=QUOTED_SETTLEMENT_POLICY_HELP,
+    )
+    refund_terms = serializers.CharField(help_text=REFUND_TERMS_HELP)
 
 
 class TranslationDraftReviewSerializer(serializers.Serializer):

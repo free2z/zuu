@@ -29,6 +29,7 @@ import type {
   ConfirmedSubscriptionRequest,
   ConfirmedSubscriptionResult,
   CreditError,
+  DonationRequest,
   IdempotentDonationRequest,
   IdempotentDonationResult,
   InsufficientFundsError,
@@ -54,7 +55,7 @@ type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
 /**
- * Atomically transfer 2Z and record a replayable response. The idempotency key is bound to recipient, amount, and anonymity. This explicit route supports backend-first rollout: clients must not fall back to the legacy donation POST after an ambiguous response. `intent: ppv` (the former pay-per-view unlock) is retired: a new request is refused with 400 `ppv_unlock_retired` and moves nothing, because PPV admission is a balance reserve and PPV is billed per minute watched; a key that completed a `ppv` unlock before the retirement still replays its receipt. Completed results replay for 365 days.
+ * Atomically transfer 2Z and record a replayable response. The idempotency key is bound to recipient, amount, and anonymity. After an ambiguous response send the same request with the same key. /api/tuzis/donate/{username} answers for the same key; never retry on either route without it. `intent: ppv` (the former pay-per-view unlock) is retired: a new request is refused with 400 `ppv_unlock_retired` and moves nothing, because PPV admission is a balance reserve and PPV is billed per minute watched; a key that completed a `ppv` unlock before the retirement still replays its receipt. Completed results replay for 365 days.
  */
 export const tuzisDonateIdempotentCreate = (
     username: string,
@@ -108,7 +109,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type TuzisDonateIdempotentCreateMutationError = CreditError | InsufficientFundsError
     export type TuzisDonateIdempotentCreateMutationVariables = {username: string;data: IdempotentDonationRequest}
 
-    /** Atomically transfer 2Z and record a replayable response. The idempotency key is bound to recipient, amount, and anonymity. This explicit route supports backend-first rollout: clients must not fall back to the legacy donation POST after an ambiguous response. `intent: ppv` (the former pay-per-view unlock) is retired: a new request is refused with 400 `ppv_unlock_retired` and moves nothing, because PPV admission is a balance reserve and PPV is billed per minute watched; a key that completed a `ppv` unlock before the retirement still replays its receipt. Completed results replay for 365 days. */
+    /** Atomically transfer 2Z and record a replayable response. The idempotency key is bound to recipient, amount, and anonymity. After an ambiguous response send the same request with the same key. /api/tuzis/donate/{username} answers for the same key; never retry on either route without it. `intent: ppv` (the former pay-per-view unlock) is retired: a new request is refused with 400 `ppv_unlock_retired` and moves nothing, because PPV admission is a balance reserve and PPV is billed per minute watched; a key that completed a `ppv` unlock before the retirement still replays its receipt. Completed results replay for 365 days. */
 export const createTuzisDonateIdempotentCreate = <TError = CreditError | InsufficientFundsError,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof tuzisDonateIdempotentCreate>>, TError,TuzisDonateIdempotentCreateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
@@ -124,12 +125,15 @@ export const createTuzisDonateIdempotentCreate = <TError = CreditError | Insuffi
  */
 export const tuzisDonateCreate = (
     username: string,
+    donationRequest: DonationRequest,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<string>(
-      {url: `/api/tuzis/donate/${apiPathSegment(username)}`, method: 'POST', signal
+      {url: `/api/tuzis/donate/${apiPathSegment(username)}`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: donationRequest, signal
     },
       options);
     }
@@ -154,9 +158,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof tuzisDonateCreate>>, TuzisDonateCreateMutationVariables> = (props) => {
-          const {username} = props ?? {};
+          const {username,data} = props ?? {};
 
-          return  tuzisDonateCreate(username,requestOptions)
+          return  tuzisDonateCreate(username,data,requestOptions)
         }
 
 
@@ -167,9 +171,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type TuzisDonateCreateMutationResult = NonNullable<Awaited<ReturnType<typeof tuzisDonateCreate>>>
-
+    export type TuzisDonateCreateMutationBody = DonationRequest
     export type TuzisDonateCreateMutationError = CreditError | InsufficientFundsError
-    export type TuzisDonateCreateMutationVariables = {username: string}
+    export type TuzisDonateCreateMutationVariables = {username: string;data: DonationRequest}
 
     /** Donate 2Z to the creator in the url */
 export const createTuzisDonateCreate = <TError = CreditError | InsufficientFundsError,

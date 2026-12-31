@@ -69,6 +69,15 @@ class AcceptedAgreementSerializer(serializers.Serializer):
     agreement_accepted = serializers.BooleanField()
 
 
+class ZecDepositReferenceRequestSerializer(serializers.Serializer):
+    expected_actor_id = ActorIDField()
+
+
+class ZecDepositReferenceSerializer(serializers.Serializer):
+    actor_id = ActorIDField()
+    reference = serializers.CharField(help_text='`dep_` and 32 lowercase base32 characters. Send it as `ref` in the purchase memo.')
+
+
 class FundingMethodSerializer(serializers.Serializer):
     version = serializers.CharField()
     text = serializers.CharField()

@@ -2689,6 +2689,19 @@ export interface DisableOTPRequest {
   password?: string;
 }
 
+/**
+ * A donation of 2Z to the creator in the path.
+ */
+export interface DonationRequest {
+  /** Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; a field left out, or blank in a form, is false. Anything else is 400. */
+  anon?: boolean;
+  /**
+     * 2Z to transfer, at least 1, rounded to three decimals.
+     * @pattern ^-?\d{0,14}(?:\.\d{0,3})?$
+     */
+  amount: string;
+}
+
 export interface LegalPayee {
   display_name: string;
   jurisdiction: string;
@@ -3325,7 +3338,12 @@ export const IdempotentDonationRequestIntentEnum = {
   ppv: 'ppv',
 } as const;
 
+/**
+ * A donation of whole 2Z, sent under an `Idempotency-Key`.
+ */
 export interface IdempotentDonationRequest {
+  /** Hide the donor's name from the recipient. A boolean, or `true`/`false` as text; a field left out, or blank in a form, is false. Anything else is 400. */
+  anon?: boolean;
   /**
      * The paid intent. `donation` and `ppv` are separate replay identities even when recipient and amount match. `ppv` is retired: it is accepted only so a receipt recorded before the retirement replays; a new `ppv` request is refused with 400 `ppv_unlock_retired` and moves no 2Z.
      *
@@ -3338,7 +3356,6 @@ export interface IdempotentDonationRequest {
      * @pattern ^-?\d{0,10}(?:\.\d{0,0})?$
      */
   amount: string;
-  anon?: boolean;
 }
 
 export interface IdempotentDonationResult {
@@ -5865,10 +5882,12 @@ export interface TranslationItemFailure {
  * Every non-2xx answer of the bulk purchase except 402.
  */
 export interface TranslationBatchError {
-  /** `items_refused` (see `items` -- the batch is all-or-nothing, so NOTHING was bought), `source_changed` (the article moved; every item is listed), `translation_in_progress` (the account cap: `in_flight` of `max_in_flight` are running), `translation_backlog`, `translation_failure_cooldown`, `translation_failing`, `translation_unavailable`, `idempotency_key_required`, `idempotency_mismatch`, `request_in_progress`, `invalid_request`, `invalid_language`, `duplicate_language`, `too_many_languages`. */
+  /** `items_refused` (see `items` -- the batch is all-or-nothing, so NOTHING was bought), `source_changed` (the article moved; every item is listed), `settlement_policy_changed`, `translation_in_progress` (the account cap: `in_flight` of `max_in_flight` are running), `translation_backlog`, `translation_failure_cooldown`, `translation_failing`, `translation_unavailable`, `idempotency_key_required`, `idempotency_mismatch`, `request_in_progress`, `invalid_request`, `invalid_language`, `duplicate_language`, `too_many_languages`. */
   code: string;
   /** Human-readable message. */
   error: string;
+  /** On `settlement_policy_changed`: the refund-terms version purchases are made under now. */
+  settlement_policy?: number;
   /** The languages that failed, and why. Only the failing ones; an item absent here would have been accepted. */
   items?: TranslationItemFailure[];
   /** On `source_changed`: the article's current digest. */
@@ -5985,10 +6004,12 @@ export interface TranslationJob {
   /** Amount KEPT out of `charged`, in 2Z. `0` for everything except a `settled` record. Never exceeds `price`, and never exceeds the metered cost of provider work that was actually performed. */
   billed?: string;
   /**
-     * The refund terms this purchase recorded, echoed back from what the client declared. `null` means legacy terms: every failure is refunded in full. A client that sent a version and reads `null` here did not get the terms it thought it did.
+     * The refund terms the server recorded for this purchase, and the ones a failure is settled under. `null` appears only on a purchase made before the server recorded them: every failure is refunded in full.
      * @nullable
      */
   settlement_policy?: number | null;
+  /** The recorded terms in one English sentence. */
+  refund_terms?: string;
   /**
      * Who the failure was attributed to. `platform` our defect -- a mis-set cap, our timeout, our bug, a kill switch: always a full refund. `provider` an outage or unusable output: always a full refund. `request` the buyer changed the article under a job they had already paid for, repeatedly: settled at metered cost.
      *
@@ -6064,7 +6085,7 @@ export interface TranslationBatchPurchase {
      */
   source_digest: string;
   /**
-     * Which refund terms the buyer was shown, applied to every job in the batch. Same meaning as on the single-language purchase: omit it and every failure is refunded in full.
+     * The refund terms the buyer was shown, for every job in the batch. Same meaning as on the single-language purchase: a version other than the quote's is refused with 409 `settlement_policy_changed` and nothing is charged, and leaving it out does not change the terms.
      * @minimum 0
      */
   settlement_policy?: number;
@@ -6112,6 +6133,10 @@ export interface TranslationBatchQuote {
   in_flight: number;
   /** Most languages one quote or purchase may name. */
   max_items: number;
+  /** Version of the refund terms a purchase made now is recorded under. Send it back as `settlement_policy`. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price. */
+  settlement_policy: number;
+  /** The same terms in one English sentence. Show it before confirming a purchase. */
+  refund_terms: string;
 }
 
 /**
@@ -6134,12 +6159,14 @@ export interface TranslationDraftReview {
  * Every non-2xx answer except 402 on these routes has this shape.
  */
 export interface TranslationError {
-  /** Stable machine-readable reason. Branch on this, never on the prose: `idempotency_key_required`, `idempotency_mismatch`, `request_in_progress`, `price_changed`, `source_changed`, `variant_published`, `published_variant_limit`, `draft_variant_limit`, `not_translatable`, `same_language`, `empty_article`, `unknown_source_language`, `translation_unavailable`, `translation_in_progress`, `translation_backlog`, `translation_failure_cooldown`, `translation_failing`, `translation_too_long`. */
+  /** Stable machine-readable reason. Branch on this, never on the prose: `idempotency_key_required`, `idempotency_mismatch`, `request_in_progress`, `price_changed`, `source_changed`, `settlement_policy_changed`, `variant_published`, `published_variant_limit`, `draft_variant_limit`, `not_translatable`, `same_language`, `empty_article`, `unknown_source_language`, `translation_unavailable`, `translation_in_progress`, `translation_backlog`, `translation_failure_cooldown`, `translation_failing`, `translation_too_long`. */
   code: string;
   /** Human-readable message. */
   error: string;
   /** On `price_changed`: the current price in 2Z. Re-quote and re-confirm with the creator before retrying. */
   price?: number;
+  /** On `settlement_policy_changed`: the refund-terms version purchases are made under now. */
+  settlement_policy?: number;
   /** On the 429s (`translation_failure_cooldown`, `translation_failing`): seconds to wait before buying again. Nothing was charged. Deliberately the whole cooldown window rather than the exact moment the rolling total clears it. */
   retry_after?: number;
 }
@@ -6235,9 +6262,7 @@ export interface TranslationPurchase {
      */
   source_digest?: string;
   /**
-     * Which refund terms the buyer was SHOWN, as a version number (current: `1`). Send `1` only from a screen that states the one case in which a failed translation is not refunded in full: repeatedly changing or publishing the article while a translation you have already paid for is generating.
-     *
-     * **Omit it and every failure is refunded in full, always.** That is the legacy contract and it is the safe default on purpose -- a creator can only be charged against terms they actually saw, and the server cannot know what an already-open page is displaying. It never changes the price, only what happens if the job fails.
+     * The refund terms the buyer was SHOWN: the quote's `settlement_policy`. Optional, and a check rather than a choice: every purchase is recorded under the server's current version, and one that names a different version is refused with 409 `settlement_policy_changed` before anything is charged. Leaving it out does not change the terms, and it never changes the price. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price.
      * @minimum 0
      */
   settlement_policy?: number;
@@ -6272,6 +6297,10 @@ export interface TranslationQuote {
   estimated_output_tokens: number;
   /** Provider calls this translation will take. Code blocks are never sent, so a code-heavy article costs less. */
   chunks: number;
+  /** Version of the refund terms a purchase made now is recorded under. Send it back as `settlement_policy`. Version 1: Refunded in full if the translation fails, with one exception: if you keep changing the article, or changing or publishing its translation, while translations of it are running, the work already done is charged, never more than the price. */
+  settlement_policy: number;
+  /** The same terms in one English sentence. Show it before confirming a purchase. */
+  refund_terms: string;
   /** The variant already in this language, or null. A PUBLISHED one cannot be overwritten by machine output -- unpublish or delete it first. */
   existing_variant: ExistingVariant | null;
 }
@@ -6595,6 +6624,16 @@ export const ZcashNetworkEnum = {
   testnet: 'testnet',
   regtest: 'regtest',
 } as const;
+
+export interface ZecDepositReference {
+  actor_id: number;
+  /** `dep_` and 32 lowercase base32 characters. Send it as `ref` in the purchase memo. */
+  reference: string;
+}
+
+export interface ZecDepositReferenceRequest {
+  expected_actor_id: number;
+}
 
 export interface ZuuliAuthCapabilities {
   password: boolean;

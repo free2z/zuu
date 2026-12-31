@@ -319,6 +319,18 @@ class ZecNoteDisposition(models.Model):
             name='economy_note_disposition_kind')]
 
 
+class ZecDepositReference(models.Model):
+    """The one permanent reference that names an account in a purchase memo.
+
+    ``account_id`` is a plain number, not a foreign key: closing an account
+    neither needs nor touches this row, on this release or an earlier one, and
+    the reference is never given to another account.
+    """
+    account_id = models.BigIntegerField(unique=True)
+    reference = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+
 class ZecPromotion(models.Model):
     """One global or code offer; evaluated only when a payment is processed."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

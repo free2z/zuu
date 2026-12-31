@@ -69,12 +69,16 @@ def validate(ci, release, dockerfile, ruff):
         if name=='backend':
             command=env['BACKEND_TEST_COMMAND']
             total=int(re.search(r'--splits\s+(\d+)', command)[1])
-            # Shard 1/9 ran 10m10s against the 600s budget. Ten duration splits
-            # keep each group inside that budget. Do not raise the budget instead.
-            if total < 10:
-                raise ValueError('backend must use at least 10 duration splits; shard 1/9 exceeded the 600s budget')
+            # Shard 10/10 ran 10m01s against the 600s budget. Evenly cut, ten
+            # shards still use 88% of it on the slowest hosted runners, past the
+            # 85% warning; twelve use 75%. Do not raise the budget instead.
+            if total < 12:
+                raise ValueError('backend must use at least 12 duration splits; shard 10/10 exceeded the 600s budget')
             if '--group ${{ matrix.group }}' not in command or '--durations-path .test_durations' not in command:
                 raise ValueError('backend must bind its matrix and committed durations')
+            uploads=[s for s in job['steps'] if s.get('with',{}).get('path')=='py/free2z/.test_durations']
+            if '--store-durations --clean-durations' not in command or len(uploads)!=1:
+                raise ValueError('every backend shard must report the durations it measured')
         else:
             total=int(env['BROWSER_TOTAL_SHARDS'])
             # Shard 2/8 held 151 tests and exceeded the 720s budget. Twelve

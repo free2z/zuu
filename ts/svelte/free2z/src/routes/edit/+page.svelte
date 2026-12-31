@@ -4639,9 +4639,8 @@
       source_digest: quote.source_digest,
       // Which refund terms this build SHOWED. The dialog above
       // states the one case in which a failed translation is not refunded in
-      // full, so this build may declare 1. Omitting it means "legacy terms,
-      // refund everything" — which is what an older tab still open against
-      // this backend gets, and correctly so: it is displaying the old promise.
+      // full, so this build declares 1. The server refuses the purchase if it
+      // now sells under another version, before it charges anything.
       // Keep this number and the dialog copy in the same commit, always.
       settlement_policy: SETTLEMENT_POLICY_VERSION,
     };
@@ -4783,6 +4782,7 @@
             "published_variant_limit",
             "draft_variant_limit",
             "insufficient_funds",
+            "settlement_policy_changed",
           ].includes(refusalCode ?? "")
         ) {
           // A structured no-charge refusal releases its claim server-side.

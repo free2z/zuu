@@ -27,7 +27,7 @@ describe("Android production purchase seams", () => {
     mode.mock = mock;
     const calls = [
       () => tuzi.buyCheckout(100), () => pricing.quote(100),
-      () => tuzi.donate("alice", 1), () => tuzi.donateIdempotent("alice", 1, key),
+      () => tuzi.donateIdempotent("alice", 1, key),
       () => tuzi.subscribe("alice"), () => tuzi.subscribeConfirmed("alice", key, 1),
       () => ai.prompt({ model: mockModels[0], prompt: "x" }),
       () => ai.conversations.create({ displayName: "x", model: mockModels[0] }),

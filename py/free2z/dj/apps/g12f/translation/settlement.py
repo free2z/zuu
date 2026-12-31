@@ -240,12 +240,11 @@ FAULT_BY_CODE = {
     # `ZPageMutationActor` now records an authenticated page delete, and the
     # row survives the cascade -- but evidence of WHO did it is not consent to
     # be charged for it. `METERED_POLICY_VERSION` 1 (the purchase dialog copy
-    # and the `settlement_policy` help text in `serializers/translate.py`)
-    # names exactly one non-refundable case: repeatedly CHANGING or PUBLISHING
-    # the article or its translation while the job runs. Deleting the article
-    # is not in it, and the API has no ownership-transfer endpoint at all
-    # (`update` always saves `creator=request.user`). Billing either needs a
-    # terms change: bump the policy version and the dialog copy together, as
+    # and `refund_terms` below) names exactly one non-refundable case: to keep
+    # changing the article, or changing or publishing its translation, while
+    # translations of it are running. Deleting the article is not in it, and the
+    # API has no ownership-transfer endpoint at all (`update` always saves
+    # `creator=request.user`). Billing either needs a terms change: bump the policy version and the dialog copy together, as
     # that constant's docstring requires. Until then these are ours.
     # (Adversarial review of.)
     "zpage_gone": PLATFORM,
@@ -273,21 +272,22 @@ FAULT_BY_CODE = {
     "variant_published": REQUESTER_ACTION,
 }
 
-#The settlement terms a purchase was made under, as declared BY THE CLIENT and
-#recorded on the charge.
+#The settlement terms the SERVER sells translations under, and the version it
+#records on every new charge (``charges.initial_body``). A failure is settled
+#under the version on the charge. One recorded under an earlier version than
+#this is refunded in full, so a bump can only favour purchases already made.
 #
-#A creator can only be charged against terms they were shown, and the terms
-#live on a screen we do not control the lifetime of. An editor tab opened
-#before this deploy still says "if it fails for any reason, every 2Z is
-#credited straight back" and can still POST to the new backend, so stamping
-#the server's own version at purchase time would charge that creator against a
-#promise they were never shown. (codex adversarial review of, its
-#riskiest line.)
+#The quote publishes this number with a one-line summary
+#(:func:`refund_terms`), and a purchase may send back the number it displayed.
+#That is a check, not a choice: a different number is refused with 409
+#``settlement_policy_changed`` before any debit, exactly as a stale
+#``expected_price`` is, so nobody buys under terms other than the ones on
+#their screen. A purchase that sends no number is made under the current terms
+#like any other: nothing in the request says which client sent it.
 #
-#So the version travels WITH the purchase, exactly as ``expected_price`` and
-#``source_digest`` do: it is the client saying which terms it displayed. A
-#purchase that does not declare one is a legacy client and is settled under
-#legacy terms -- a full refund, always, whatever the fault table says.
+#Charges made before the server recorded this hold what their client sent,
+#``None`` when it sent nothing. Those settle as they were sold:
+#:func:`may_bill_under_policy` reads ``None`` as a full refund.
 #
 #Bump this only when the settlement TERMS change, and change the dialog copy
 #in the same commit. It is not a schema version.
@@ -299,15 +299,27 @@ METERED_POLICY_VERSION = 1
 DEFAULT_FORGIVEN_MUTATIONS = 2
 
 
-def may_bill_under_policy(declared):
-    """Whether a purchase declaring ``declared`` terms may be billed at all.
+def refund_terms(recorded):
+    """One line a person can read before paying, for the terms ``recorded``."""
+    if may_bill_under_policy(recorded):
+        return (
+            "Refunded in full if the translation fails, with one exception: "
+            "if you keep changing the article, or changing or publishing its "
+            "translation, while translations of it are running, the work "
+            "already done is charged, never more than the price."
+        )
+    return "Refunded in full if the translation fails."
+
+
+def may_bill_under_policy(recorded):
+    """Whether a charge ``recorded`` under these terms may be billed at all.
 
     ``None``, a missing value, junk, or anything below
-    :data:`METERED_POLICY_VERSION` means the buyer was not shown these terms.
+    :data:`METERED_POLICY_VERSION` is a charge sold under the earlier terms.
     Full refund, and the fault table does not get a vote.
     """
     try:
-        return int(declared) >= METERED_POLICY_VERSION
+        return int(recorded) >= METERED_POLICY_VERSION
     except (TypeError, ValueError):
         return False
 

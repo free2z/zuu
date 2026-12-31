@@ -298,6 +298,26 @@ class _TranslationRouteMixin:
             raise http.Http404
         return page
 
+    def settlement_policy_error(self, declared):
+        """Refuse a purchase whose screen showed other refund terms.
+
+        The server records its own version on every charge. A client that says
+        which version it displayed must be right about it; one that says
+        nothing buys under the version the quote published. Checked after the
+        claim, so a retry of a completed purchase replays its receipt even if
+        the terms have moved since.
+        """
+        if declared is None or declared == settlement.METERED_POLICY_VERSION:
+            return None
+        return _error(
+            "settlement_policy_changed",
+            "The refund terms for translations have changed since this page "
+            "was opened. Reload it to see the current terms. Nothing was "
+            "charged.",
+            status.HTTP_409_CONFLICT,
+            settlement_policy=settlement.METERED_POLICY_VERSION,
+        )
+
     def validate_target(self, page, language):
         """Normalize the target language and refuse the cases that cannot work.
 
@@ -804,6 +824,9 @@ class ZPageTranslationQuoteView(_TranslationRouteMixin, APIView):
             "input_tokens": quote.input_tokens,
             "estimated_output_tokens": quote.output_tokens,
             "chunks": quote.chunks,
+            "settlement_policy": settlement.METERED_POLICY_VERSION,
+            "refund_terms": settlement.refund_terms(
+                settlement.METERED_POLICY_VERSION),
             "existing_variant": _public_variant(existing),
         })
 
@@ -846,6 +869,13 @@ class ZPageTranslationView(_TranslationRouteMixin, APIView):
             "the digest are checked against the body read at request start. "
             "`Idempotency-Key` is required: "
             "a double-click charges once.\n\n"
+            "The purchase is recorded under the server's current refund terms, "
+            "whether or not it sends `settlement_policy`, and a failure is "
+            "settled under that record. The quote publishes the terms as "
+            "`settlement_policy` and, in words, `refund_terms`; the response "
+            "carries both as recorded. A purchase that names a different "
+            "version is refused with 409 `settlement_policy_changed` and "
+            "nothing is charged.\n\n"
             "The result is always a **DRAFT** variant with `origin: \"ai\"` -- "
             "machine translations are never auto-published, and editing one "
             "flips it to `human`. If the translation fails for any reason -- "
@@ -901,7 +931,7 @@ class ZPageTranslationView(_TranslationRouteMixin, APIView):
             )
         expected_price = serializer.validated_data["expected_price"]
         quoted_source_digest = serializer.validated_data.get("source_digest")
-        # Which refund terms the client says it showed. NOT part of
+        # Which refund terms the client displayed, when it says. NOT part of
         # `request_fingerprint` -- see below.
         declared_policy = serializer.validated_data.get("settlement_policy")
 
@@ -938,6 +968,9 @@ class ZPageTranslationView(_TranslationRouteMixin, APIView):
 
         try:
             try:
+                error = self.settlement_policy_error(declared_policy)
+                if error is not None:
+                    raise _Refuse(error)
                 # Tokenizer initialization can fetch data on a cold process.
                 # Price outside money locks, then verify every article input
                 # against the locked row before accepting this exact quote.
@@ -1058,7 +1091,6 @@ class ZPageTranslationView(_TranslationRouteMixin, APIView):
                         price=quote.price,
                         ai_model=quote.ai_model,
                         balance=balance,
-                        settlement_policy=declared_policy,
                     )
                     # `finish` MUST be in the same transaction as the debit:
                     # that is what makes "response_status IS NULL" mean "no

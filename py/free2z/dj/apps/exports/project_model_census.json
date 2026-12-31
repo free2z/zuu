@@ -582,6 +582,16 @@
     "ownership": "offer.creator -> Creator; operator is an actor",
     "treatment": "earnings.jsonl: owner-scoped amount/status/time allowlist; peer, evidence, idempotency and provider data excluded"
   },
+  "economy.ZecDepositReference": {
+    "fields": {
+      "account_id": null,
+      "created_at": null,
+      "id": null,
+      "reference": null
+    },
+    "ownership": "account_id is a scalar reference to the Creator the deposit reference names",
+    "treatment": "omitted: payment routing identifier; the account reads its own from the economy API"
+  },
   "economy.ZecNoteDisposition": {
     "fields": {
       "actor": "g12f.Creator",

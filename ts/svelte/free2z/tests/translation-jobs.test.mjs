@@ -522,6 +522,10 @@ test("only a refusal that proves no charge retires a purchase key", () => {
     true,
   );
   assert.equal(
+    isNoChargeRefusal(refusal(409, { code: "settlement_policy_changed" })),
+    true,
+  );
+  assert.equal(
     isNoChargeRefusal(refusal(409, { code: "source_changed" })),
     true,
   );

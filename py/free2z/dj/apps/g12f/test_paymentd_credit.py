@@ -117,6 +117,52 @@ def test_fence_retries_finance_without_blocking_observation(purchase):
     assert ZecCreditReceipt.objects.count()==1 and Event.objects.filter(type='BOUGHT_TUZI').count()==1
 
 
+@pytest.fixture
+def referenced(purchase,creator_factory,settings):
+    """Two payments; the first one's memo carries its buyer's deposit reference."""
+    import json
+    from dj.apps.economy import deposit_references
+    settings.ZEC_DEPOSIT_REFERENCE_ENABLED=True
+    buyer,_,e=purchase;later=creator_factory(tuzis=0);first=copy.deepcopy(e);second=copy.deepcopy(e)
+    def carry(payment_event,**memo):
+        payment_event['payment']['memo_hex']=json.dumps({'act':'buy_2z',**memo}).encode().ljust(512,b'\0').hex()
+    carry(first,id=buyer.username,ref=deposit_references.reference_for(buyer.pk));carry(second,id=later.username)
+    second['payment']['txid']='b'*64;second['payment']['id']=f"main:{'b'*64}:ironwood:0"
+    second['event_id']=f"{second['payment']['id']}:{second['revision']}:confirmed"
+    return buyer,later,first,second
+
+
+def test_a_lookup_that_cannot_work_holds_one_payment_and_the_next_settles(referenced):
+    buyer,later,first,second=referenced
+    sql('ALTER TABLE economy_zecdepositreference RENAME TO economy_zecdepositreference_away')
+    try:
+        assert adapter.handle_event(phase(first,'observed'),Verifier(1),role='capture').status=='captured'
+        assert adapter.handle_event(first,Verifier(),role='settle').status=='pending_resolution'
+        assert adapter.handle_event(second,Verifier(),role='settle').newly_issued
+    finally:
+        sql('ALTER TABLE economy_zecdepositreference_away RENAME TO economy_zecdepositreference')
+    assert ZecNoteDisposition.objects.get(kind='pending_resolution').evidence['reason']=='deposit_reference_unavailable'
+    assert ZecCreditReceipt.objects.get().creator_id==later.pk
+    # Handling the same payment again resolves it; the hold does not decide it.
+    assert adapter.handle_event(first,Verifier(),role='settle').newly_issued
+    assert set(ZecCreditReceipt.objects.values_list('creator_id',flat=True))=={buyer.pk,later.pk}
+
+
+def test_a_lookup_that_fails_in_passing_leaves_its_payment_queued(referenced,monkeypatch):
+    from django.db import OperationalError
+    from dj.apps.economy.deposit_references import ReferenceLookupFailed
+    from dj.apps.economy.models import ZecDepositReference
+    buyer,_,first,_=referenced
+    def busy(**kwargs): raise OperationalError('canceling statement due to lock timeout')
+    with monkeypatch.context() as patched:
+        patched.setattr(ZecDepositReference.objects,'filter',busy)
+        assert adapter.handle_event(phase(first,'observed'),Verifier(1),role='capture').status=='captured'
+        with pytest.raises(ReferenceLookupFailed): adapter.handle_event(first,Verifier(),role='settle')
+    assert not ZecNoteDisposition.objects.filter(kind='pending_resolution').exists()
+    assert adapter.handle_event(first,Verifier(),role='settle').newly_issued
+    assert ZecCreditReceipt.objects.get().creator_id==buyer.pk
+
+
 @pytest.mark.parametrize('raw',[b'\xf6'+bytes(511),bytes(512),b'\xff'+bytes(511),
     b'{"act":"buy_2z","id":"nobody"}'.ljust(512,b'\0'),
     b'{"act":"buy_2z","id":"a","id":"b"}'.ljust(512,b'\0'),

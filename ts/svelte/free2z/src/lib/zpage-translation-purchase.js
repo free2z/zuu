@@ -411,12 +411,10 @@ export function translationJobState(job) {
 /**
  * Which refund terms this build's purchase screen displays.
  *
- * Sent with every purchase, and the server bills a failure only when it matches
- * the policy it knows. That is not ceremony: an editor tab opened before the
- * deploy still shows the old, unconditional "every 2Z comes back" promise and
- * can still buy, and a creator may only be charged against terms they were
- * actually shown. Omitting the field is the legacy contract — refund
- * everything — so an older client is protected by saying nothing.
+ * Sent with every purchase. The server records its own version on the charge and
+ * settles a failure under that record; a purchase naming a different version is
+ * refused with 409 `settlement_policy_changed` before anything is charged, so a
+ * tab showing older terms has to reload rather than buy under newer ones.
  *
  * **Bump this only together with the dialog copy that states the terms.**
  * `settlement.METERED_POLICY_VERSION` on the backend is the other half.
@@ -468,6 +466,7 @@ const NO_CHARGE_CODES = new Set([
   "insufficient_funds",
   "source_changed",
   "price_changed",
+  "settlement_policy_changed",
   "idempotency_mismatch",
   // The bulk purchase's 400s: each is decided before the key is
   // claimed, so nothing was charged and the key is not burnt. Keeping the key
