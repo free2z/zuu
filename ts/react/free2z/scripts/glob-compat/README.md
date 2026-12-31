@@ -2,7 +2,7 @@
 
 The classic React build uses CRA 5 consumers that require glob 7's callable,
 callback and synchronous entry points. This local package delegates matching to
-`glob` 14.0.6, including its fix for absolute exclusions under brace-containing
+`glob` 15.0.20, including its fix for absolute exclusions under brace-containing
 roots. The npm alias keeps the upstream package name, version and integrity hash
 visible in the lockfile and dependency audit.
 
