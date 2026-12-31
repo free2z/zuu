@@ -49,11 +49,14 @@ start() {
   chmod 644 "$dir/server.key" "$dir/server.pem" "$dir/ca.pem"
   # A URL-reserved character, because the URL has to carry it percent-encoded.
   password="$(openssl rand -hex 16)/"
-  docker run --detach --name "$NAME" --publish "127.0.0.1:$PORT:6379" \
+  # Created, then started: a name already taken fails before this owns anything,
+  # and a port already taken leaves a container that this has to remove.
+  docker create --name "$NAME" --publish "127.0.0.1:$PORT:6379" \
     --volume "$dir:/tls:ro" "$IMAGE" redis-server --port 0 --tls-port 6379 \
     --tls-cert-file /tls/server.pem --tls-key-file /tls/server.key \
     --tls-ca-cert-file /tls/ca.pem --tls-auth-clients no \
     --requirepass "$password" > /dev/null
+  docker start "$NAME" > /dev/null || { docker rm --force "$NAME" > /dev/null; exit 1; }
   for _ in $(seq 1 30); do
     if docker exec --env "REDISCLI_AUTH=$password" "$NAME" \
       redis-cli --tls --cacert /tls/ca.pem -h 127.0.0.1 ping 2>/dev/null | grep -q PONG; then
