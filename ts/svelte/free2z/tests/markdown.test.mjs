@@ -834,6 +834,90 @@ test("KaTeX keeps every inline style it actually emits", () => {
   assert.ok((html.match(/style="/g) || []).length > 30);
 });
 
+test("a formula's written sizes and offsets are bounded", async () => {
+  const { filterInlineStyle, MATH_MAX_SIZE_EM } = await server.ssrLoadModule(
+    "/src/lib/utils/markdown-sanitize.ts",
+  );
+  assert.equal(MATH_MAX_SIZE_EM, 40);
+
+  for (const kept of [
+    "margin-left:-40em",
+    "left:0.2361em",
+    "bottom:-1em",
+    "margin:0 -0.02em",
+    "top:-117.472em",
+    "height:230.444em",
+    "vertical-align:-114.972em",
+    "border-right-width:40em",
+  ]) {
+    assert.equal(filterInlineStyle(kept), kept);
+  }
+  for (const dropped of [
+    "margin-left:-41em",
+    "margin-right:41em",
+    "margin-top:-500em",
+    "margin:0 -41em",
+    "left:900px",
+    "bottom:-41em",
+    "width:100vw",
+    "width:100%",
+    "min-width:calc(100% + 1em)",
+    "top:-1001em",
+    "height:1e9em",
+    "border-top-width:41em",
+    "top:1em !important",
+  ]) {
+    assert.equal(filterInlineStyle(dropped), "", dropped);
+  }
+  assert.equal(filterInlineStyle("top:-1001em;height:1em"), "height:1em");
+
+  // Both signs, through the real renderer.
+  const html = markdown.processMarkdown(
+    String.raw`a$$x\hspace{500em}\kern-500em\rule[-500em]{500em}{500em}$$b`,
+  );
+  const sizes = [
+    ...html.matchAll(
+      /(?:margin-right|border-right-width|border-top-width|bottom):(-?[\d.]+)em/g,
+    ),
+  ].map((match) => Number(match[1]));
+  assert.ok(sizes.includes(40));
+  assert.ok(sizes.every((size) => Math.abs(size) <= 40));
+});
+
+test("the bounds leave ordinary formulas exactly as KaTeX lays them out", async () => {
+  const { default: katex } = await import("katex");
+  const rows = Array.from(
+    { length: 100 },
+    (_, row) => String.raw`a_{${row}} &= \frac{${row}}{2}`,
+  ).join(String.raw`\\`);
+  const styles = (html) =>
+    [...html.matchAll(/style="([^"]*)"/g)].map((match) =>
+      match[1].replace(/;$/, ""),
+    );
+  for (const formula of [
+    String.raw`\frac{a}{b}`,
+    String.raw`\sqrt[3]{\frac{\frac{a}{b}}{\frac{c}{d}}}`,
+    String.raw`\begin{pmatrix}1&2\\3&4\end{pmatrix}`,
+    String.raw`\begin{array}{c|c:c}1&2&3\\\hline 4&5&6\end{array}`,
+    String.raw`\left(\begin{matrix}1\\2\\3\\4\\5\\6\end{matrix}\right)`,
+    String.raw`\overbrace{a+b}^{x}\underbrace{c}_{y}\widehat{ABC}\vec{v}`,
+    String.raw`\sum\limits_{i=1}^{n}\int_a^b\prod\oiint`,
+    String.raw`\xrightarrow[below]{above}\boxed{x}\cancel{y}\phase{-78^\circ}`,
+    String.raw`\rule{3cm}{0.4pt}\hspace{10cm}\raisebox{2em}{x}a\kern-3em b`,
+    String.raw`\begin{aligned}${rows}\end{aligned}`,
+  ]) {
+    const laidOut = styles(
+      katex.renderToString(formula, { output: "html", strict: "ignore" }),
+    );
+    assert.ok(laidOut.length > 0, formula);
+    assert.deepEqual(
+      styles(markdown.processMarkdown(`x $$${formula}$$ y`)),
+      laidOut,
+      formula,
+    );
+  }
+});
+
 test("escapeHtmlAttribute escapes single quotes and backticks too", () => {
   //. Not exploitable today because every emitter in markdown.ts uses
   // double quotes — which is exactly the guarantee that disappears the moment

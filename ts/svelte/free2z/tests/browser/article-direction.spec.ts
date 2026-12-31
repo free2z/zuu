@@ -153,6 +153,53 @@ test.describe("the server-rendered markup declares per-block direction", () => {
       "ltr",
     );
 
+    // An inline formula sits on the baseline of the text around it, and paints
+    // only inside its own box: a part of it moved past the edge is not there to
+    // see or to click. The same part IS there with the clip switched off, so
+    // the measurement can fail.
+    const layout = await math.evaluate((element) => {
+      const formula = element as HTMLElement;
+      formula.scrollIntoView({ block: "center" });
+      const marker = () => {
+        const node = document.createElement("i");
+        node.style.cssText = "display:inline-block;width:0;height:0";
+        return node;
+      };
+      const inText = marker();
+      const inFormula = marker();
+      formula.before(inText);
+      const base = formula.querySelector(".katex-base")!;
+      base.append(inFormula);
+      const baselineGap =
+        inFormula.getBoundingClientRect().bottom -
+        inText.getBoundingClientRect().bottom;
+      inText.remove();
+      inFormula.remove();
+
+      const part = document.createElement("span");
+      part.style.cssText =
+        "position:relative;display:inline-block;width:1em;height:0.5em;margin-left:-1em;background:red";
+      base.append(part);
+      const isPainted = (top: string) => {
+        part.style.top = top;
+        const box = part.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) {
+          throw new Error("the probe left the viewport");
+        }
+        return document.elementFromPoint(x, y) === part;
+      };
+      const clipped = ["0", "-4em", "4em"].map(isPainted);
+      formula.style.contain = "none";
+      formula.style.overflow = "visible";
+      const unclipped = ["-4em", "4em"].map(isPainted);
+      return { baselineGap, clipped, unclipped };
+    });
+    expect(Math.abs(layout.baselineGap)).toBeLessThan(1);
+    expect(layout.clipped).toEqual([true, false, false]);
+    expect(layout.unclipped).toEqual([true, true]);
+
     // An inline code span resolves its own direction rather than inheriting
     // the paragraph's, so `--flag=value` is not reordered.
     const codeSpan = page.locator("article :not(pre) > code").first();

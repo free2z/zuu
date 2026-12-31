@@ -713,7 +713,10 @@ test("every card action works for a file with no preview (#1177)", () => {
   );
   // DELETE hits the ModelViewSet detail route; apiFetch attaches the CSRF
   // token Django requires.
-  assert.match(mediaDashboardSource, /\/api\/myuploads\/\$\{item\.id\}\//);
+  assert.match(
+    mediaDashboardSource,
+    /\/api\/myuploads\/\$\{apiPathSegment\(item\.id\)\}\//,
+  );
   assert.match(mediaDashboardSource, /method: "DELETE"/);
   // The actions live in the info block, not in a hover-only overlay on a
   // 112px-wide list-view thumbnail, so they are reachable by touch.
@@ -807,7 +810,7 @@ test("the library can change a file's access, title and description", () => {
   assert.match(mediaDashboardSource, /method: ["']PATCH["']/);
   assert.match(
     mediaDashboardSource,
-    /apiFetch\([\s\S]{0,200}\/api\/myuploads\/\$\{item\.id\}\/[\s\S]{0,200}method: ["']PATCH["']/,
+    /apiFetch\([\s\S]{0,200}\/api\/myuploads\/\$\{apiPathSegment\(item\.id\)\}\/[\s\S]{0,200}method: ["']PATCH["']/,
   );
 
   // The affordance and the controls exist and are reachable.

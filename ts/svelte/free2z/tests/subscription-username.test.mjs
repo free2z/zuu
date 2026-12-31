@@ -78,5 +78,5 @@ test("the billing actions use this rule, not a narrower local pattern", async ()
     /function validateStarUsername\(value: string\)\s*\{\s*return isSubscriptionUsername\(value\);/,
   );
   assert.doesNotMatch(source, /\[a-zA-Z0-9_\]\{1,64\}/);
-  assert.match(source, /subscribe\/\$\{encodeURIComponent\(starUsername\)\}/);
+  assert.match(source, /subscribe\/\$\{apiPathSegment\(starUsername\)\}/);
 });

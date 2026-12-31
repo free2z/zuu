@@ -35,9 +35,7 @@ function isOneSegment(text) {
  * Any name that is one segment is kept: dots, spaces, `%`, `?`, `#` and
  * non-ASCII letters all encode and reach the API as written. Refused, both as
  * given and after one round of percent-decoding: an empty value, `.`, `..`,
- * and a value holding a separator. A separator is refused rather than encoded
- * because the API server decodes the path before it matches a route, so `%2F`
- * would still divide it.
+ * and a value holding a separator or a NUL, none of which any API name has.
  *
  * @param {string | number | null | undefined} value
  * @returns {string}
