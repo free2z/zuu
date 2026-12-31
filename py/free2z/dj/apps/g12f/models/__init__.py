@@ -19,3 +19,4 @@ from .viewed import ViewedTransaction
 from .series import Series, PageOrder
 from .account_deletion import AccountDeletionEvent
 from .subscription_continuation import SubscriptionContinuation
+from .username_hold import UsernameHold

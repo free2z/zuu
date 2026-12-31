@@ -21,6 +21,11 @@ import type {
   QueryKey
 } from '@tanstack/svelte-query';
 
+import type {
+  OTPChanged,
+  VerifyOTP
+} from '../f2z.schemas.ts';
+
 import { customInstance } from '.././mutator.ts';
 
 
@@ -28,13 +33,19 @@ type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
 
+/**
+ * Turn MFA off with a current code or the account password.
+ *
+ * Every other session of the account ends, and every token and connected app
+ * is revoked. The session or token that made the request keeps working.
+ */
 export const otpDisableDestroy = (
 
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<void>(
+      return customInstance<OTPChanged>(
       {url: `/api/otp/disable/`, method: 'DELETE', signal
     },
       options);
@@ -77,7 +88,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OtpDisableDestroyMutationError = unknown
 
 
-    export const createOtpDisableDestroy = <TError = unknown,
+    /**
+ * Turn MFA off with a current code or the account password.
+ *
+ * Every other session of the account ends, and every token and connected app
+ * is revoked. The session or token that made the request keeps working.
+ */
+export const createOtpDisableDestroy = <TError = unknown,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpDisableDestroy>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof otpDisableDestroy>>,
@@ -87,14 +104,23 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return createMutation(getOtpDisableDestroyMutationOptions(options));
     }
-    export const otpEnableCreate = (
-
+    /**
+ * Turn MFA on with a code from the authenticator that was just set up.
+ *
+ * Every other session of the account ends, and every token and connected app
+ * is revoked: nothing issued before could have proved this factor. The
+ * session or token that made the request keeps working.
+ */
+export const otpEnableCreate = (
+    verifyOTP: VerifyOTP,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<void>(
-      {url: `/api/otp/enable/`, method: 'POST', signal
+      return customInstance<OTPChanged>(
+      {url: `/api/otp/enable/`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: verifyOTP, signal
     },
       options);
     }
@@ -105,8 +131,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 export const getOtpEnableCreateMutationKey = () => ['otpEnableCreate'] as const;
 
 export const getOtpEnableCreateMutationOptions = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpEnableCreate>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
-): CreateMutationOptions<Awaited<ReturnType<typeof otpEnableCreate>>, TError,void, TContext> => {
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpEnableCreate>>, TError,OtpEnableCreateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
+): CreateMutationOptions<Awaited<ReturnType<typeof otpEnableCreate>>, TError,OtpEnableCreateMutationVariables, TContext> => {
 
 const mutationKey = getOtpEnableCreateMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -118,10 +144,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof otpEnableCreate>>, void> = () => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof otpEnableCreate>>, OtpEnableCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
 
-
-          return  otpEnableCreate(requestOptions)
+          return  otpEnableCreate(data,requestOptions)
         }
 
 
@@ -132,16 +158,23 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type OtpEnableCreateMutationResult = NonNullable<Awaited<ReturnType<typeof otpEnableCreate>>>
-
+    export type OtpEnableCreateMutationBody = VerifyOTP
     export type OtpEnableCreateMutationError = unknown
+    export type OtpEnableCreateMutationVariables = {data: VerifyOTP}
 
-
-    export const createOtpEnableCreate = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpEnableCreate>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+    /**
+ * Turn MFA on with a code from the authenticator that was just set up.
+ *
+ * Every other session of the account ends, and every token and connected app
+ * is revoked: nothing issued before could have proved this factor. The
+ * session or token that made the request keeps working.
+ */
+export const createOtpEnableCreate = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpEnableCreate>>, TError,OtpEnableCreateMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof otpEnableCreate>>,
         TError,
-        void,
+        OtpEnableCreateMutationVariables,
         TContext
       > => {
       return createMutation(getOtpEnableCreateMutationOptions(options));
@@ -150,7 +183,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Begin MFA enrolment and return a new, unverified TOTP secret.
  *
  * Refuses with 409 when MFA is already enabled; an active secret is never
- * returned.
+ * returned. Needs a sign-in within the last five minutes, otherwise 401
+ * `insufficient_user_authentication`.
  */
 export const otpSetupCreate = (
 
@@ -205,7 +239,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Begin MFA enrolment and return a new, unverified TOTP secret.
  *
  * Refuses with 409 when MFA is already enabled; an active secret is never
- * returned.
+ * returned. Needs a sign-in within the last five minutes, otherwise 401
+ * `insufficient_user_authentication`.
  */
 export const createOtpSetupCreate = <TError = unknown,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof otpSetupCreate>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}

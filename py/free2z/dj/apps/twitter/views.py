@@ -35,7 +35,7 @@ from dj.apps.g12f.account_deletion import (
     ensure_account_can_sign_in,
     keep_redirect,
 )
-from dj.apps.g12f.usernames import is_forbidden_username
+from dj.apps.g12f.usernames import is_forbidden_username, username_unavailable
 from dj.apps.tuzis.welcome import identity_welcome_key, remember_welcome_grant, welcome_new_account
 from dj.apps.identity.auth_context import require_recent_auth, RecentAuthenticationRequired
 from dj.apps.identity.auth_context import federated, record_login
@@ -404,7 +404,7 @@ def available_username(base):
     suffix = 0
     while (
         is_forbidden_username(username)
-        or User.objects.filter(username__iexact=username).exists()
+        or username_unavailable(username)
     ):
         suffix += 1
         username = f"{base}{suffix}"
@@ -979,13 +979,13 @@ class TwitterCallbackView(OAuthCredentialDjangoResponseMixin, View):
         User = get_user_model()
 
         # If no user is logged in, create a new user account
-        username = twitter_user['username']
+        username = User.normalize_username(twitter_user['username'])
         if is_forbidden_username(username):
             # Provider handles must not claim application-owned route
             # namespaces. A reserved name is a route, not anyone's account,
             # so suffixing here stays correct.
             username = available_username(username)
-        elif User.objects.filter(username__iexact=username).exists():
+        elif username_unavailable(username):
             #, refuse-not-link. The X/Twitter handle matches an
             # existing Creator's username case-insensitively. A matching
             # handle proves nothing about ownership -- anyone can register

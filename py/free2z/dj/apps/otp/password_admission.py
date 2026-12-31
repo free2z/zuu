@@ -32,8 +32,10 @@ that are not keyed on the caller's address instead:
   (503 ``temporarily_unavailable``) without being checked, until the window
   expires. While refusing, the route answers no password guess at all; the
   cost is a native password sign-in outage while an attack is under way,
-  logged at ERROR so it pages. The limit is a setting so operators can raise
-  it if real traffic ever approaches it.
+  logged at ERROR so it pages. The limit and the window are environment
+  settings (``PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT`` and
+  ``PASSWORD_TOKEN_GLOBAL_WINDOW_SECONDS``) so operators can change them
+  without a release.
 
 Both counters live on the credential-throttle cache, which raises on an
 outage (``FailClosedAuthThrottleMixin``), and a counter that cannot be read or
@@ -78,7 +80,7 @@ CURRENT_PASSWORD_EXHAUSTED_MESSAGE = (
     "Too many incorrect passwords. Wait 15 minutes and try again."
 )
 
-GLOBAL_WINDOW_SECONDS = 10 * 60
+DEFAULT_GLOBAL_WINDOW_SECONDS = 10 * 60
 DEFAULT_GLOBAL_FAILURE_LIMIT = 100
 
 GLOBAL_BRAKE_EVENT = "password_token_global_brake"
@@ -86,11 +88,23 @@ GLOBAL_BRAKE_EVENT = "password_token_global_brake"
 _cache = _auth_throttle_cache()
 
 
-def global_failure_limit() -> int:
-    value = getattr(settings, "PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT", None)
+def _positive_setting(name: str, default: int) -> int:
+    value = getattr(settings, name, None)
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
         return value
-    return DEFAULT_GLOBAL_FAILURE_LIMIT
+    return default
+
+
+def global_failure_limit() -> int:
+    return _positive_setting(
+        "PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT", DEFAULT_GLOBAL_FAILURE_LIMIT,
+    )
+
+
+def global_window_seconds() -> int:
+    return _positive_setting(
+        "PASSWORD_TOKEN_GLOBAL_WINDOW_SECONDS", DEFAULT_GLOBAL_WINDOW_SECONDS,
+    )
 
 
 class Refusal(enum.Enum):
@@ -176,8 +190,9 @@ def admit(username: str) -> Admission | Refusal:
     except _Unavailable:
         logger.exception("password-token username counter unavailable")
         return Refusal.UNAVAILABLE
+    window = global_window_seconds()
     try:
-        failures = _claim(global_key, GLOBAL_WINDOW_SECONDS)
+        failures = _claim(global_key, window)
     except _Unavailable:
         logger.exception("password-token global counter unavailable")
         _release(username_key)
@@ -193,7 +208,7 @@ def admit(username: str) -> Admission | Refusal:
                 "event": GLOBAL_BRAKE_EVENT,
                 "message": (
                     "Native password login refused: more than "
-                    f"{limit} failed passwords within {GLOBAL_WINDOW_SECONDS}s. "
+                    f"{limit} failed passwords within {window}s. "
                     "Every password attempt on /api/token/password/ is "
                     "refused until the window expires."
                 ),

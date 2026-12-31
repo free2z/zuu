@@ -30,7 +30,6 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import OperationalError, transaction
-from django.db.models import Q
 from django.http import HttpResponse
 
 from drf_spectacular.utils import (
@@ -74,7 +73,7 @@ from dj.apps.otp.utils import (
     check_user_totp,
     has_active_totp,
 )
-from dj.apps.g12f.usernames import is_forbidden_username
+from dj.apps.g12f.usernames import is_forbidden_username, username_unavailable
 from dj.free2z.throttling import (
     OAUTH_COMPLETION_THROTTLES,
     OAUTH_STATE_THROTTLES,
@@ -303,7 +302,7 @@ def _handle_base(handle: str) -> str:
 
 def handle_clashes_existing_account(handle: str) -> bool:
     """: does this identity's *human-chosen* handle collide with an
-    existing account's username, case-insensitively?
+    existing account's username, or a name held for one, case-insensitively?
 
     Threat reasoning: a matching handle is NOT proof of ownership. Anyone
     can register ``@alice`` on X; that must not hand them free2z's
@@ -325,10 +324,9 @@ def handle_clashes_existing_account(handle: str) -> bool:
     if not base:
         return False
     candidate = base.strip(".")
-    match = Q(username__iexact=base)
-    if candidate and candidate != base:
-        match |= Q(username__iexact=candidate)
-    return Creator.objects.filter(match).exists()
+    return any(
+        username_unavailable(name) for name in {base, candidate} if name
+    )
 
 
 def username_for_identity(provider: str, uid: str, handle: str) -> str:
@@ -346,7 +344,7 @@ def username_for_identity(provider: str, uid: str, handle: str) -> str:
     suffix = 0
     while (
         is_forbidden_username(username)
-        or Creator.objects.filter(username__iexact=username).exists()
+        or username_unavailable(username)
     ):
         suffix += 1
         username = f"{base}{suffix}"

@@ -197,6 +197,84 @@ def test_provider_interruption_is_sanitized(monkeypatch, response):
     assert TOKEN not in message
 
 
+def _events(caplog):
+    return [json.loads(record.getMessage()) for record in caplog.records
+            if record.name == captcha.logger.name]
+
+
+@pytest.mark.parametrize("payload", [
+    [], None, "ok",
+    {"success": False, "error-codes": ["invalid-input-secret"]},
+    {"success": False, "error-codes": ["invalid-input-response", "missing-input-secret"]},
+])
+def test_an_answer_that_does_not_judge_the_token_is_an_interruption(monkeypatch, caplog, payload):
+    monkeypatch.setattr(captcha.requests, "post", Mock(
+        return_value=SimpleNamespace(status_code=200, json=lambda: payload)))
+    with pytest.raises(captcha.CaptchaUnavailable):
+        captcha.siteverify(TOKEN)
+    event, = _events(caplog)
+    assert event["event"] == "captcha_siteverify_unavailable"
+
+
+@pytest.mark.parametrize("token", [
+    "\ud800", "é", "x" * (captcha.CAPTCHA_TOKEN_MAX_LENGTH + 1), " ", "", None, 7, ["x"],
+])
+def test_a_malformed_value_is_the_clients_error(monkeypatch, caplog, store, token):
+    caplog.set_level("INFO")
+    post = Mock()
+    monkeypatch.setattr(captcha.requests, "post", post)
+    payload = captcha.siteverify(token)
+    assert payload is None
+    assert verify(payload, token=token) is False
+    post.assert_not_called()
+    event, = _events(caplog)
+    assert (event["event"], event["severity"], event["reason"]) == (
+        "captcha_response_rejected", "INFO", "malformed")
+
+
+def test_a_provider_refusal_is_the_clients_error(monkeypatch, caplog, store):
+    caplog.set_level("INFO")
+    refusal = {"success": False, "error-codes": ["invalid-input-response", TOKEN]}
+    monkeypatch.setattr(captcha.requests, "post", Mock(
+        return_value=SimpleNamespace(status_code=200, json=lambda: refusal)))
+    assert verify(captcha.siteverify(TOKEN)) is False
+    record, = [r for r in caplog.records if r.name == captcha.logger.name]
+    assert record.levelname == "INFO"
+    event = json.loads(record.getMessage())
+    assert event["event"] == "captcha_response_rejected"
+    assert event["reason"] == "provider"
+    # Only the provider's documented codes are repeated.
+    assert event["errors"] == ["invalid-input-response"]
+    assert TOKEN not in record.getMessage()
+
+
+def test_expired_and_used_solves_are_reported_as_rejections(caplog, store):
+    caplog.set_level("INFO")
+    old = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    assert verify({**SUCCESS, "challenge_ts": old}) is False
+    assert verify(DUPLICATE) is False
+    assert verify(DUPLICATE, login=False) is False
+    assert [(e["event"], e["reason"]) for e in _events(caplog)] == [
+        ("captcha_response_rejected", "expired"),
+        ("captcha_response_rejected", "used"),
+        ("captcha_response_rejected", "provider"),
+    ]
+
+
+@pytest.mark.django_db
+def test_sign_up_answers_a_malformed_value_with_a_client_error(client, api_client, caplog, monkeypatch):
+    caplog.set_level("INFO")
+    monkeypatch.setattr(captcha.requests, "post", Mock(side_effect=UnicodeEncodeError(
+        "utf-8", "\ud800", 0, 1, "surrogates not allowed")))
+    response = api_client.post(
+        "/api/start/",
+        data=json.dumps({"username": NAME, "password": PASSWORD, "captcha_result": "\ud800"}),
+        content_type="application/json",
+    )
+    assert response.status_code == 406, response.content
+    assert [event["event"] for event in _events(caplog)] == ["captcha_response_rejected"]
+
+
 def test_both_callers_return_retryable_errors_before_account_processing(
     client, monkeypatch,
 ):

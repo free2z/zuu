@@ -8,13 +8,12 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 from rest_framework.test import APIClient
 
-from dj.apps.identity.models import AuthContext
 from dj.apps.oidc.authentication import verify_bearer
 from dj.apps.oidc.consent import revoke_authorization
 from dj.apps.oidc.mcp import authenticate_mcp, authorized_actor, create_link_intent, list_accounts
-from dj.apps.oidc.models import F2ZApplication, MCPConnection, MCPLinkIntent
-from dj.apps.oidc.scopes import ACR_1FA, MCP_SCOPES, mcp_resource
-from .conftest import Flow, WEB_REDIRECT, form_post, query_of
+from dj.apps.oidc.models import AppAuthorization, F2ZApplication, MCPConnection, MCPLinkIntent
+from dj.apps.oidc.scopes import MCP_RECENT_SIGN_IN_SCOPES, MCP_SCOPES, mcp_resource
+from .conftest import Flow, WEB_REDIRECT, form_post, query_of, record_sign_in
 
 pytestmark = pytest.mark.django_db
 SCOPES = " ".join((*MCP_SCOPES, "offline_access"))
@@ -31,6 +30,7 @@ def register():
 
 def issue(signed_in, user, app=None):
     app = app or register()
+    record_sign_in(signed_in, user)
     flow = Flow(signed_in, user, app, redirect_uri=WEB_REDIRECT, scope=SCOPES)
     evaluated = flow.evaluate(resource=mcp_resource()).json()
     decided = flow.decide(evaluated)
@@ -50,12 +50,7 @@ def link(token, target, *, scopes=None):
     opaque = parse_qs(urlsplit(intent["url"]).fragment)["intent"][0]
     client = APIClient()
     client.force_login(target)
-    # force_login records no authentication; a real sign-in does.
-    AuthContext.objects.record(
-        target, kind="session", key=client.session.session_key,
-        auth_time=timezone.now(), amr=["pwd"], acr=ACR_1FA,
-        account_epoch=target.kt_account_epoch, credential_expires_at=None,
-    )
+    record_sign_in(client, target)
     result = client.post("/api/oauth/mcp/link/", {"intent": opaque, "allow": True, **({"scopes": scopes} if scopes else {})}, format="json")
     assert result.status_code == 200, result.content
     return result.json()["account"], opaque
@@ -95,6 +90,7 @@ def test_registration_pkce_resource_connection_refresh_and_issuer(signed_in, use
 
 
 def test_wrong_resource_never_issues_or_refreshes(signed_in, user):
+    record_sign_in(signed_in, user)
     app = register()
     flow = Flow(signed_in, user, app, redirect_uri=WEB_REDIRECT, scope=SCOPES)
     for resource in (None, "https://attacker.example/mcp"):
@@ -200,6 +196,7 @@ def test_registration_rejects_privileged_scopes_and_bad_redirects():
 
 
 def test_native_mcp_localhost_callback_is_exact_and_pkce_bound(signed_in, user):
+    record_sign_in(signed_in, user)
     from django.core.exceptions import ValidationError
     callback = "http://localhost:62876/callback"
     result = APIClient().post("/api/oauth/register", {
@@ -324,6 +321,7 @@ def test_link_requires_csrf_and_accounts_are_private(signed_in, user, creator_fa
 
 @pytest.mark.parametrize("declared", ["client_secret_basic", "client_secret_post"])
 def test_confidential_registration_enforces_declared_auth_method(signed_in, user, declared):
+    record_sign_in(signed_in, user)
     import base64
     response = APIClient().post("/api/oauth/register", {
         "redirect_uris": [WEB_REDIRECT], "token_endpoint_auth_method": declared,
@@ -561,3 +559,61 @@ def test_browser_link_refuses_csrf_scope_widening_and_dead_connections(signed_in
     assert not MCPLinkIntent.objects.filter(connection_id=connection_id).exists()
     MCPConnection.objects.filter(pk=connection_id).update(revoked_at=timezone.now())
     assert signed_in.post(url, payload, format="json").status_code == 401
+
+
+STEP_UP = "insufficient_user_authentication"
+
+
+def connection_flow(client, user, scope):
+    return Flow(client, user, register(), redirect_uri=WEB_REDIRECT, scope=scope)
+
+
+@pytest.mark.parametrize("scope", sorted(MCP_RECENT_SIGN_IN_SCOPES))
+def test_a_new_connection_with_money_or_deletion_needs_a_recent_sign_in(signed_in, user, scope):
+    flow = connection_flow(signed_in, user, f"mcp:read {scope} offline_access")
+    # A session that recorded no sign-in, then one that signed in too long ago.
+    for recorded in (None, timedelta(minutes=6)):
+        if recorded is not None:
+            record_sign_in(signed_in, user, auth_time=timezone.now() - recorded)
+        asked = flow.evaluate(resource=mcp_resource()).json()
+        assert (asked["action"], asked["reason"]) == ("login", STEP_UP), asked
+        assert asked["login_ticket"]
+
+    record_sign_in(signed_in, user)
+    assert "code" in query_of(flow.decide(
+        flow.evaluate(resource=mcp_resource()).json()).json()["redirect_to"])
+
+
+def test_the_decision_checks_the_sign_in_again(signed_in, user):
+    flow = connection_flow(signed_in, user, "mcp:read mcp:transfer")
+    record_sign_in(signed_in, user)
+    evaluated = flow.evaluate(resource=mcp_resource()).json()
+    record_sign_in(signed_in, user, auth_time=timezone.now() - timedelta(minutes=6))
+
+    refused = flow.decide(evaluated)
+    assert refused.status_code == 401, refused.content
+    assert refused.json()["code"] == STEP_UP
+    assert refused.json()["max_age"] == 300
+    assert STEP_UP in refused["WWW-Authenticate"]
+    assert not AppAuthorization.objects.filter(user=user).exists()
+
+    # Declining, or granting only what needs no recent sign-in, still works.
+    narrower = flow.decide(evaluated, scope=["mcp:read"])
+    assert "code" in query_of(narrower.json()["redirect_to"])
+    declined = flow.decide(evaluated, allow=False)
+    assert query_of(declined.json()["redirect_to"])["error"] == "access_denied"
+
+    # The same request completes after a fresh sign-in.
+    record_sign_in(signed_in, user)
+    assert "code" in query_of(flow.decide(evaluated).json()["redirect_to"])
+
+
+def test_a_new_connection_without_those_permissions_needs_no_recent_sign_in(signed_in, user):
+    flow = connection_flow(signed_in, user, "mcp:read mcp:write mcp:publish offline_access")
+    assert flow.authorize(resource=mcp_resource())
+
+
+def test_a_silent_request_still_answers_interaction_required(signed_in, user):
+    flow = connection_flow(signed_in, user, "mcp:read mcp:transfer")
+    answer = flow.evaluate(resource=mcp_resource(), prompt="none").json()
+    assert query_of(answer["redirect_to"])["error"] == "interaction_required"

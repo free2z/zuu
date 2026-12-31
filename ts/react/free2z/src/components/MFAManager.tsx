@@ -18,8 +18,24 @@ interface MFADetails {
 const MFAManager: React.FC = () => {
     const [open, setOpen] = useState(false);
     const [token, setToken] = useState('');
+    const [proof, setProof] = useState('');
     const queryClient = useQueryClient();
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
+
+    const announce = (change: string, response: {
+        data?: { other_sessions_ended?: boolean, email_confirmation_ended?: boolean }
+    }) => setSnackbar({
+        open: true,
+        severity: 'success',
+        message: [
+            change,
+            response.data?.other_sessions_ended === true
+            && 'You were signed out on your other devices, and connected apps must ask for access again.',
+            response.data?.email_confirmation_ended === true
+            && 'The link mailed to confirm your email address no longer works; send a new one from your email settings.',
+        ].filter(Boolean).join(' '),
+        duration: 12000,
+    });
 
     const isXS = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
 
@@ -43,16 +59,23 @@ const MFAManager: React.FC = () => {
 
     // Verify MFA setup
     const { mutate: verifyMFA, isLoading: isVerifying, error: verifyError } = useMutation(() => axios.post('/api/otp/enable/', { token }), {
-        onSuccess: () => {
+        onSuccess: (response) => {
             setOpen(false);
+            setToken('');
             queryClient.setQueryData('mfaStatus', { enabled: true });
+            announce('MFA enabled.', response);
         }
     });
 
     // Disable MFA
-    const { mutate: disableMFA, isLoading: isDisabling, error: disableError } = useMutation(() => axios.delete('/api/otp/disable/'), {
-        onSuccess: () => {
+    const { mutate: disableMFA, isLoading: isDisabling, error: disableError } = useMutation(() => axios.delete('/api/otp/disable/', {
+        // Six digits are a current code; anything else is the password.
+        data: /^\d{6}$/.test(proof.trim()) ? { token: proof.trim() } : { password: proof },
+    }), {
+        onSuccess: (response) => {
+            setProof('');
             queryClient.setQueryData('mfaStatus', { enabled: false });
+            announce('MFA disabled.', response);
         }
     });
 
@@ -73,7 +96,9 @@ const MFAManager: React.FC = () => {
     };
 
     const errorMessage = (error: unknown) => {
-        return (error as Error).message || 'An unknown error occurred';
+        // CreatorLoginModal's interceptor rejects with the response itself.
+        const refused = error as { data?: { detail?: string, message?: string }, message?: string } | undefined;
+        return refused?.data?.detail || refused?.data?.message || refused?.message || 'An unknown error occurred';
     };
 
 
@@ -122,7 +147,14 @@ const MFAManager: React.FC = () => {
                     spacing={2} alignItems="center" justifyContent="center"
                 >
                     <Alert severity="success">Multi-Factor Auth (MFA) enabled!</Alert>
-                    <Button variant="text" color="warning" onClick={handleDisableClick} disabled={isDisabling}>
+                    <TextField
+                        size="small"
+                        type="password"
+                        label="Current code or password"
+                        value={proof}
+                        onChange={(event) => setProof(event.target.value)}
+                    />
+                    <Button variant="text" color="warning" onClick={handleDisableClick} disabled={isDisabling || !proof}>
                         Disable
                     </Button>
                 </Stack>
@@ -135,6 +167,9 @@ const MFAManager: React.FC = () => {
                     <Button variant="contained" color="primary" onClick={handleSetupClick} disabled={isSettingUp}>
                         Setup MFA
                     </Button>
+                    {setupError && !open ? (
+                        <Alert severity="error">{errorMessage(setupError)}</Alert>
+                    ) : null}
                 </Stack>
             )
             }
@@ -233,7 +268,7 @@ const MFAManager: React.FC = () => {
             {isVerifying && <CircularProgress />}
             {
                 disableError ? (
-                    <Alert severity="error">Error disabling MFA</Alert>
+                    <Alert severity="error">Error disabling MFA: {errorMessage(disableError)}</Alert>
                 ) : <></>
             }
         </div >

@@ -46,9 +46,9 @@ def _leaks(response, secret):
 
 
 @pytest.mark.django_db
-def test_first_setup_issues_a_pending_secret(api_client, creator_factory):
+def test_first_setup_issues_a_pending_secret(api_client, creator_factory, recent_login):
     user = creator_factory()
-    api_client.force_authenticate(user=user)
+    recent_login(api_client, user)
 
     response = api_client.post(SETUP_URL)
 
@@ -61,11 +61,11 @@ def test_first_setup_issues_a_pending_secret(api_client, creator_factory):
 
 @pytest.mark.django_db
 def test_setup_rotates_an_abandoned_pending_enrolment(
-    api_client, creator_factory
+    api_client, creator_factory, recent_login
 ):
     """One QR code per enrolment attempt: never re-disclose a pending seed."""
     user = creator_factory()
-    api_client.force_authenticate(user=user)
+    recent_login(api_client, user)
 
     first = api_client.post(SETUP_URL).data["secret"]
     second = api_client.post(SETUP_URL).data["secret"]
@@ -135,13 +135,13 @@ def test_status_endpoint_reports_enrolment_without_the_seed(
 
 @pytest.mark.django_db
 def test_setup_secret_is_a_fresh_random_base32_seed(
-    api_client, creator_factory
+    api_client, creator_factory, recent_login
 ):
     """Two accounts enrolling must not be handed the same seed."""
-    api_client.force_authenticate(user=creator_factory())
+    recent_login(api_client, creator_factory())
     first = api_client.post(SETUP_URL).data["secret"]
 
-    api_client.force_authenticate(user=creator_factory())
+    recent_login(api_client, creator_factory())
     second = api_client.post(SETUP_URL).data["secret"]
 
     assert first != second
