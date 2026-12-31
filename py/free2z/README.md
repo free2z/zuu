@@ -66,6 +66,21 @@ replace external Pub/Sub calls; paid provider credentials are not required for
 the ordinary application tests. Tests that exercise external binaries describe
 their prerequisites beside the test.
 
+Website CI cuts the suite into twelve shards by the times in `.test_durations`; a
+test without a record counts as an average one. Every shard uploads what its
+tests took. When shards drift apart, or a shard warns that it used 85% of its
+ten minutes, refresh the file from a run in which every backend shard finished
+and commit it:
+
+```sh
+gh run download RUN_ID --repo free2z/zuu --pattern 'backend-durations-*' --dir "$(mktemp -d)/shards"
+python ../../scripts/free2z/merge-pytest-durations.py SHARDS_DIRECTORY
+```
+
+If evenly cut shards still pass 85% on slow runners, add shards in
+`.github/workflows/free2z-web-ci.yml` and `scripts/free2z/check-ci-contract.py`
+rather than raising the time budget.
+
 The native payment-delivery tests combine the Rust journal and executable hooks
 with the isolated PostgreSQL database. Install the repository's pinned Rust
 toolchain and the crate's build prerequisites, precompile the harness, then run
