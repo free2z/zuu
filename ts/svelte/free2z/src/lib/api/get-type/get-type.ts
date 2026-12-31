@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createQuery
 } from '@tanstack/svelte-query';
 import type {
@@ -31,7 +35,7 @@ export const getTypeRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/get-type/${id}`, method: 'GET', signal
+      {url: `/api/get-type/${apiPathSegment(id)}`, method: 'GET', signal
     },
       options);
     }

@@ -251,6 +251,59 @@ const ALLOWED_STYLE_VALUES: Record<string, Set<string>> = {
 };
 
 /**
+ * The largest size, in em, an author may write in a formula (`\hspace{…}`,
+ * `\rule{…}{…}`). KaTeX takes it as `maxSize`, which caps positive sizes; the
+ * filter below holds negative ones to the same magnitude. 40em is a little more
+ * than the width of the article column, so a full-width rule still fits.
+ */
+export const MATH_MAX_SIZE_EM = 40;
+
+/**
+ * Room for the height of a formula's content rather than for a written size: a
+ * 100-row `aligned` environment is 230em tall and places its rows up to 117em
+ * from the axis.
+ */
+const MATH_MAX_EXTENT_EM = 1000;
+
+/**
+ * How far, in em, a length property may reach in either direction. KaTeX writes
+ * every one of these in `em` (measured over its functions and environments).
+ */
+const STYLE_LENGTH_LIMITS_EM: Record<string, number> = {
+  "border-bottom-width": MATH_MAX_SIZE_EM,
+  "border-right-width": MATH_MAX_SIZE_EM,
+  "border-top-width": MATH_MAX_SIZE_EM,
+  "border-width": MATH_MAX_SIZE_EM,
+  bottom: MATH_MAX_SIZE_EM,
+  height: MATH_MAX_EXTENT_EM,
+  left: MATH_MAX_SIZE_EM,
+  margin: MATH_MAX_SIZE_EM,
+  "margin-left": MATH_MAX_SIZE_EM,
+  "margin-right": MATH_MAX_SIZE_EM,
+  "margin-top": MATH_MAX_SIZE_EM,
+  "min-width": MATH_MAX_SIZE_EM,
+  "padding-left": MATH_MAX_SIZE_EM,
+  top: MATH_MAX_EXTENT_EM,
+  "vertical-align": MATH_MAX_EXTENT_EM,
+  width: MATH_MAX_SIZE_EM,
+};
+
+const STYLE_LENGTH = /^([-+]?(?:\d+\.?\d*|\.\d+))(em|px)?$/i;
+const PX_PER_EM = 16;
+
+/** Is every length in this value a plain `em`/`px` length within `limitEm`? */
+function lengthsWithin(value: string, limitEm: number): boolean {
+  return value.split(/\s+/).every((token) => {
+    const match = STYLE_LENGTH.exec(token);
+    if (!match) return false;
+    const size = Math.abs(Number(match[1]));
+    const unit = match[2]?.toLowerCase();
+    if (!unit) return size === 0;
+    return (unit === "px" ? size / PX_PER_EM : size) <= limitEm;
+  });
+}
+
+/**
  * Value-level rejects, applied to every declaration that survives the property
  * allowlist. `url(` is the exfiltration channel, `\` is the CSS escape that
  * would smuggle it back in (`\75 rl(…)`), and `<`/`>`/`{`/`}` plus comment
@@ -285,6 +338,10 @@ export function filterInlineStyle(value: string): string {
     if (allowedValues && !allowedValues.has(propertyValue.toLowerCase())) {
       continue;
     }
+
+    const lengthLimit = STYLE_LENGTH_LIMITS_EM[property];
+    if (lengthLimit !== undefined && !lengthsWithin(propertyValue, lengthLimit))
+      continue;
 
     kept.push(`${property}:${propertyValue}`);
   }

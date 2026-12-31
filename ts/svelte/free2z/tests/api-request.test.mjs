@@ -31,7 +31,10 @@ const articlePageSource = readFileSync(
   "utf8",
 );
 const converseServerSource = readFileSync(
-  new URL("../src/routes/converse/[uuid]/+page.server.ts", import.meta.url),
+  new URL(
+    "../src/routes/converse/[uuid=uuid]/+page.server.ts",
+    import.meta.url,
+  ),
   "utf8",
 );
 const usernameServerSource = readFileSync(

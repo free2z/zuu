@@ -54,15 +54,10 @@ export const load: PageServerLoad = async ({
     // identifiers it is given. Now the type says what the route accepts and
     // the segment is passed through as written.
     //
-    // `encodeURIComponent` because SvelteKit hands route params back DECODED,
-    // and `zpageRetrieve` interpolates them straight into the path. Without it
-    // an id of `..%2Fstripe%2Ftransactions` arrives here as
-    // `../stripe/transactions` and `fetch` normalizes the result into a
-    // different authenticated backend route — with the visitor's cookie
-    // forwarded. `[username]/[vanity]/+page.server.ts` already encodes every
-    // identifier it interpolates; this route was the one that did not, and the
-    // `parseInt` was incidentally hiding it. (codex adversarial review.)
-    const id = params.id ? encodeURIComponent(params.id) : "";
+    // SvelteKit hands route params back DECODED. Pass the value as it is:
+    // `zpageRetrieve` encodes its path arguments (`$lib/api/path-segment.js`)
+    // and refuses one that is not a single segment, which is a 404 below.
+    const id = params.id ?? "";
     if (!id) {
       throw error(404, "errors.article.notFound", { code: 404 });
     }

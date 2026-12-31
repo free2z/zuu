@@ -710,7 +710,7 @@ describe("the stream is server-rendered and cursored (#1420)", () => {
   });
 
   test("SSR forwards the session cookie and declares the response per-visitor", () => {
-    // Same contract as converse/[uuid]/+page.server.ts: visibility widens for
+    // Same contract as converse/[uuid=uuid]/+page.server.ts: visibility widens for
     // a forwarded session, so shared caches must not collapse identities.
     assert.match(converseServerSource, /headers\?\.get\("cookie"\)/);
     assert.match(converseServerSource, /"cache-control": "private, no-cache"/);

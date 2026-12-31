@@ -22,6 +22,7 @@
  * `credentials: "include"`), and the tests pass a stub.
  */
 
+import { apiPathSegment } from "../../api/path-segment.js";
 import type { MediaAccess } from "./mediaAccess";
 
 export type MediaAccessRequest = (
@@ -118,7 +119,9 @@ export async function readCurrentUpload<T extends { id: number }>({
   request: MediaAccessRequest;
   apiBase?: string;
 }): Promise<T | null> {
-  return request(`${apiBase}/api/myuploads/${id}/`, { method: "GET" })
+  return request(`${apiBase}/api/myuploads/${apiPathSegment(id)}/`, {
+    method: "GET",
+  })
     .then((response) => (response.ok ? response.json() : null))
     .then((body) => readUpload<T>(body))
     .catch(() => null);
@@ -131,8 +134,8 @@ export async function readCurrentUpload<T extends { id: number }>({
  * `private` rung — the same direction `normalizeMediaAccess()` resolves an
  * unknown value, and for the same reason: a value we cannot read must never be
  * treated as more open than it might be. (Written out rather than imported so
- * this module keeps no runtime dependency and the node test runner can load it
- * on its own.)
+ * this module's one runtime dependency is a plain-JS helper and the node test
+ * runner can load it on its own.)
  */
 const ACCESS_RANK: Record<MediaAccess, number> = {
   private: 0,
@@ -151,7 +154,7 @@ export async function promoteMediaAccess<T extends { id: number }>({
   apiBase = "",
   satisfies,
 }: PromoteMediaAccessOptions<T>): Promise<T> {
-  const url = `${apiBase}/api/myuploads/${item.id}/`;
+  const url = `${apiBase}/api/myuploads/${apiPathSegment(item.id)}/`;
 
   // Re-read before writing, and NARROW the window — do not imagine it closes
   // it. `PATCH {access}` is an absolute assignment and `/api/myuploads/<id>/`

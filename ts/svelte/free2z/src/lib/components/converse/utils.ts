@@ -1,5 +1,6 @@
 import type { ConversePostData } from "./types";
 import { zpageCanonicalPath } from "$lib/zpage-path.js";
+import { apiPathSegment } from "$lib/api/path-segment.js";
 import { formatDateTime, formatRelativeTime } from "$lib/utils/date";
 
 const PLACEHOLDER_HEADLINES = new Set(["n/a", "re"]);
@@ -142,15 +143,14 @@ export function resolveSourceTitle(
   const cached = sourceTitleRequests.get(key);
   if (cached) return cached;
 
-  const request = fetch(
-    `${apiBase}/api/zpage/${encodeURIComponent(identifier)}/`,
-  )
-    .then(async (response) => {
-      if (!response.ok) return null;
-      const zpage: { title?: string } = await response.json();
-      return zpage.title?.trim() || null;
-    })
-    .catch(() => null);
+  const request = (async () => {
+    const response = await fetch(
+      `${apiBase}/api/zpage/${apiPathSegment(identifier)}/`,
+    );
+    if (!response.ok) return null;
+    const zpage: { title?: string } = await response.json();
+    return zpage.title?.trim() || null;
+  })().catch(() => null);
 
   sourceTitleRequests.set(key, request);
   return request;

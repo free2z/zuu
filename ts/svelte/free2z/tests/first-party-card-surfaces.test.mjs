@@ -53,7 +53,7 @@ before(async () => {
   );
   client = await server.ssrLoadModule("/src/lib/first-party-card-resolver.ts");
   ({ load: converseDetailLoad } = await server.ssrLoadModule(
-    "/src/routes/converse/[uuid]/+page.server.ts",
+    "/src/routes/converse/[uuid=uuid]/+page.server.ts",
   ));
   ({ load: converseFeedLoad } = await server.ssrLoadModule(
     "/src/routes/converse/+page.server.ts",

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDate as formatApiDate } from "$lib/utils/date";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import * as env from "$app/env/public";
   import { onDestroy, onMount } from "svelte";
   import { fade } from "svelte/transition";
@@ -297,7 +298,7 @@
     deleting = true;
     try {
       const response = await apiFetch(
-        buildApiUrl(`/api/myuploads/${item.id}/`),
+        buildApiUrl(`/api/myuploads/${apiPathSegment(item.id)}/`),
         {
           method: "DELETE",
         },
@@ -467,7 +468,7 @@
     saving = true;
     try {
       const response = await apiFetch(
-        buildApiUrl(`/api/myuploads/${item.id}/`),
+        buildApiUrl(`/api/myuploads/${apiPathSegment(item.id)}/`),
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },

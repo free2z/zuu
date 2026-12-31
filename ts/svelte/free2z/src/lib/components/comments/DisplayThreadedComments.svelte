@@ -3,6 +3,7 @@
   import * as env from "$app/env/public";
   import DisplayThreadedComment from "./DisplayThreadedComment.svelte";
   import { Skeleton } from "$lib/components/ui/skeleton";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { MessagesSquare } from "@lucide/svelte";
   import { tStore as t } from "$lib/i18n";
   import type { CommentData } from "./types";
@@ -91,12 +92,12 @@
       // to render the handful of root cards: a 600-comment zpage becomes 50
       // serial round-trips. The server-side filter lives in
       // py/dj/apps/comments/views.py (AuthorParentCommentFilter).
-      url = `/api/comments/${object_type}/${object_uuid}/?parent__isnull=True`;
+      url = `/api/comments/${apiPathSegment(object_type)}/${apiPathSegment(object_uuid)}/?parent__isnull=True`;
       // Belt and braces: if the query param is ever dropped or ignored, we
       // still render a root-comment list rather than a flattened thread.
       filterComment = (comment) => !comment.parent;
     } else if (parent) {
-      url = `/api/comments/${parent}/replies/`;
+      url = `/api/comments/${apiPathSegment(parent)}/replies/`;
     }
 
     if (url) {

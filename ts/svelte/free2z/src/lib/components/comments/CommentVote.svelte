@@ -2,6 +2,7 @@
   import { ThumbsDown, ThumbsUp } from "@lucide/svelte";
   import { onDestroy } from "svelte";
   import { authStore, currentUser } from "$lib/stores/auth";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import * as env from "$app/env/public";
   import { apiFetch } from "$lib/api/config";
   import { readApiError } from "$lib/api/api-errors.js";
@@ -165,7 +166,7 @@
       requestKey = intentIdempotencyKey(requestIdentity);
       // `apiFetch`: CSRF, credentials, and the write bound.
       const res = await apiFetch(
-        `${apiBase}/api/comments/${comment.uuid}/vote/`,
+        `${apiBase}/api/comments/${apiPathSegment(comment.uuid)}/vote/`,
         {
           method: "POST",
           headers: {

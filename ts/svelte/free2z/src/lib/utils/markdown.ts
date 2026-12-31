@@ -5,7 +5,7 @@ import katex from "katex";
 import markedFootnote from "marked-footnote";
 import { gfmHeadingId } from "marked-gfm-heading-id";
 import * as env from "$app/env/public";
-import { sanitizeMarkdownHtml } from "./markdown-sanitize";
+import { MATH_MAX_SIZE_EM, sanitizeMarkdownHtml } from "./markdown-sanitize";
 import { protectSummaryCaptions } from "./plainText";
 import {
   getSafeHttpUrl,
@@ -168,6 +168,7 @@ const LANGUAGE_LABELS: Record<string, string> = {
 function renderMath(text: string, displayMode: boolean) {
   return katex.renderToString(text, {
     displayMode,
+    maxSize: MATH_MAX_SIZE_EM,
     output: "html",
     strict: "ignore",
     throwOnError: false,

@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -124,7 +128,7 @@ export const e2eeChatRequestsCreate = (
 
 
       return customInstance<ChatRequestResult>(
-      {url: `/api/e2ee/chat-requests/${username}/`, method: 'POST',
+      {url: `/api/e2ee/chat-requests/${apiPathSegment(username)}/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: chatRequestBody, signal
     },

@@ -203,7 +203,7 @@
 
         <div class={root ? "mt-3" : "mt-2"}>
           <!-- Always an h2. The page's single h1 is the thread's derived title
-             (`converse/[uuid]/+page.svelte`), which exists whether or not this
+             (`converse/[uuid=uuid]/+page.svelte`), which exists whether or not this
              historic post happens to carry a headline — a heading level that
              appears only for some rows is not a document outline. -->
           {#if headline}

@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createQuery
 } from '@tanstack/svelte-query';
 import type {
@@ -108,7 +112,7 @@ export const sitemapChunkRetrieve = (
 
 
       return customInstance<SitemapChunk>(
-      {url: `/api/sitemap/${kind}/${page}/${revision}/`, method: 'GET', signal
+      {url: `/api/sitemap/${apiPathSegment(kind)}/${apiPathSegment(page)}/${apiPathSegment(revision)}/`, method: 'GET', signal
     },
       options);
     }

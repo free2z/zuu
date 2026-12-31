@@ -12,6 +12,7 @@ import {
   requireAuthenticatedUser,
 } from "$lib/server/backend";
 import { isSocialUnfurler } from "$lib/social-unfurler.js";
+import { routeApiSegment } from "$lib/route-api-segment";
 
 /**
  * Load the shared data and access policy for a public live-stream viewer.
@@ -76,7 +77,9 @@ export async function loadLivePage(
   // Fetch the creator profile to ensure existence and provide SEO data.
   let creator;
   try {
-    const creatorResponse = await fetch(`${apiBase}/api/creator/${username}/`);
+    const creatorResponse = await fetch(
+      `${apiBase}/api/creator/${routeApiSegment(username, "errors.creator.notFound")}/`,
+    );
 
     if (creatorResponse.ok) {
       creator = await creatorResponse.json();

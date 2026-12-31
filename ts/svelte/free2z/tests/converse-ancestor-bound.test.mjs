@@ -36,7 +36,7 @@ before(async () => {
     server: { hmr: false, middlewareMode: true },
   });
   ({ load } = await server.ssrLoadModule(
-    "/src/routes/converse/[uuid]/+page.server.ts",
+    "/src/routes/converse/[uuid=uuid]/+page.server.ts",
   ));
 });
 
@@ -195,7 +195,7 @@ for (const stallAt of [1, 3]) {
 
 test("the page links to the earlier stretch it was handed", () => {
   const page = fs.readFileSync(
-    new URL("../src/routes/converse/[uuid]/+page.svelte", import.meta.url),
+    new URL("../src/routes/converse/[uuid=uuid]/+page.svelte", import.meta.url),
     "utf8",
   );
   assert.match(page, /data\.earlierUuid/);

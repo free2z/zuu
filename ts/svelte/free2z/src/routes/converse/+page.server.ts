@@ -28,7 +28,7 @@ import { loadFirstPartyCardSeed } from "$lib/server/first-party-embed-cards";
  * the queryset for an authenticated caller (their own drafts' threads, their
  * own private AI conversations), so page one must be rendered for whoever
  * the cookie belongs to -- and the response must be declared per-visitor.
- * Same header contract as `converse/[uuid]/+page.server.ts`.
+ * Same header contract as `converse/[uuid=uuid]/+page.server.ts`.
  *
  * Fail-open by design: an upstream failure returns `null` and the client
  * fetches page one itself, rather than 500ing the platform's main public

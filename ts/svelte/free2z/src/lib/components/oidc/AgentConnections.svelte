@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/date";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { onMount, tick } from "svelte";
   import { tStore as t, getCurrentLocale } from "$lib/i18n";
   import { Label } from "$lib/components/ui/label";
@@ -52,7 +53,7 @@
     linkProblem = "";
     try {
       const result = await agentRequest<{ url: string }>(
-        `/api/oauth/mcp/connections/${encodeURIComponent(adding.id)}/link/`,
+        `/api/oauth/mcp/connections/${apiPathSegment(adding.id)}/link/`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -127,7 +128,7 @@
     problem = "";
     try {
       await agentRequest<void>(
-        `/api/oauth/mcp/${chosen.kind}/${encodeURIComponent(chosen.id)}/`,
+        `/api/oauth/mcp/${apiPathSegment(chosen.kind)}/${apiPathSegment(chosen.id)}/`,
         { method: "DELETE" },
       );
       target = null;

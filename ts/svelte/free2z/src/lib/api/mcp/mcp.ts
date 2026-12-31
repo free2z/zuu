@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -177,7 +181,7 @@ export const mcpExportBinary = (
 
 
       return customInstance<Blob>(
-      {url: `/api/mcp/exports/${exportId}`, method: 'GET',
+      {url: `/api/mcp/exports/${apiPathSegment(exportId)}`, method: 'GET',
         responseType: 'blob', signal
     },
       options);
@@ -245,7 +249,7 @@ export const mcpDownloadBinary = (
 
 
       return customInstance<Blob>(
-      {url: `/api/mcp/downloads/${uploadId}`, method: 'GET',
+      {url: `/api/mcp/downloads/${apiPathSegment(uploadId)}`, method: 'GET',
         responseType: 'blob', signal
     },
       options);
@@ -381,7 +385,7 @@ export const mcpUploadPut = (
 
 
       return customInstance<McpUploadPut200 | McpUploadPut201>(
-      {url: `/api/mcp/uploads/${uploadId}`, method: 'PUT',
+      {url: `/api/mcp/uploads/${apiPathSegment(uploadId)}`, method: 'PUT',
       headers: {'Content-Type': '*/*', },
       data: mcpUploadPutBody, signal
     },

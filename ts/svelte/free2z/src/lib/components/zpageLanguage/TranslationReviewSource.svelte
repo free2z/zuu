@@ -13,6 +13,7 @@
    * a later step has already superseded.
    */
   import { tStore as t } from "$lib/i18n";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { apiFetch } from "$lib/api/config";
 
   interface Props {
@@ -39,8 +40,8 @@
     try {
       const response = await apiFetch(
         language
-          ? `/api/zpage/${encodeURIComponent(identifier)}/variants/${encodeURIComponent(language)}/?mine=true`
-          : `/api/zpage/${encodeURIComponent(identifier)}/`,
+          ? `/api/zpage/${apiPathSegment(identifier)}/variants/${apiPathSegment(language)}/?mine=true`
+          : `/api/zpage/${apiPathSegment(identifier)}/`,
         { timeoutMs: 20_000 },
       );
       if (!response.ok) throw new Error(String(response.status));

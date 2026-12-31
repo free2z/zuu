@@ -1,6 +1,7 @@
 import { customInstance } from '$lib/api/mutator';
 import type { Event, PaginatedEventList } from '$lib/api/f2z.schemas';
 import { CANONICAL_CONTENT_URL_HEADERS } from '$lib/api/canonical-content-url';
+import { apiPathSegment } from '$lib/api/path-segment.js';
 
 export type EventFeedFilter = 'all' | 'social';
 
@@ -107,7 +108,7 @@ export async function fetchUnreadCount(
 
 export async function markEventAsRead(eventId: string): Promise<void> {
     await customInstance<void>({
-        url: `/api/events/read/${eventId}/`,
+        url: `/api/events/read/${apiPathSegment(eventId)}/`,
         method: 'POST',
     });
 }

@@ -402,7 +402,30 @@ body {
   margin: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  contain: paint;
   padding: 0.25rem 0;
+}
+
+/*
+ * A formula paints inside its own box, inline as well as display. A formula
+ * wider than the column scrolls in place, and one with break points still
+ * wraps at them.
+ *
+ * `inline-flex`, not `inline-block`: containment needs an atomic box, and an
+ * `inline-block` that scrolls takes its baseline from its bottom edge, which
+ * would lift `x^2` off the line of text around it. A flex container keeps the
+ * baseline of its content. The padding leaves room for a glyph's overhang
+ * (the hook of an italic `f` or `j`), and the equal negative margin keeps that
+ * room out of the layout.
+ */
+.markdown-content .math-inline {
+  display: inline-flex;
+  max-width: calc(100% + 0.4em);
+  overflow-x: auto;
+  overflow-y: hidden;
+  contain: paint;
+  margin: -0.2em;
+  padding: 0.2em;
 }
 
 .markdown-content .mermaid-diagram {

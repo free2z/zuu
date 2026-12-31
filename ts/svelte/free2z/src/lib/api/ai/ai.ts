@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -419,7 +423,7 @@ export const createAiConversationsCreate = <TError = unknown,
 
 
       return customInstance<PaginatedPromptResponseList>(
-      {url: `/api/ai/conversations/${conversationId}/promptresponses/`, method: 'GET',
+      {url: `/api/ai/conversations/${apiPathSegment(conversationId)}/promptresponses/`, method: 'GET',
         params, signal
     },
       options);
@@ -487,7 +491,7 @@ export const aiConversationsPromptresponsesCreate = (
 
 
       return customInstance<ConversationReply>(
-      {url: `/api/ai/conversations/${conversationId}/promptresponses/`, method: 'POST',
+      {url: `/api/ai/conversations/${apiPathSegment(conversationId)}/promptresponses/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: promptRequest, signal
     },
@@ -549,7 +553,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<PromptResponse>(
-      {url: `/api/ai/conversations/${conversationId}/promptresponses/${id}/`, method: 'GET', signal
+      {url: `/api/ai/conversations/${apiPathSegment(conversationId)}/promptresponses/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -617,7 +621,7 @@ export const aiConversationsPromptresponsesUpdate = (
 
 
       return customInstance<PromptResponse>(
-      {url: `/api/ai/conversations/${conversationId}/promptresponses/${id}/`, method: 'PUT',
+      {url: `/api/ai/conversations/${apiPathSegment(conversationId)}/promptresponses/${apiPathSegment(id)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: promptResponse, signal
     },
@@ -680,7 +684,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<PromptResponse>(
-      {url: `/api/ai/conversations/${conversationId}/promptresponses/${id}/`, method: 'PATCH',
+      {url: `/api/ai/conversations/${apiPathSegment(conversationId)}/promptresponses/${apiPathSegment(id)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedPromptResponse, signal
     },
@@ -742,7 +746,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<void>(
-      {url: `/api/ai/conversations/${conversationId}/promptresponses/${id}/`, method: 'DELETE', signal
+      {url: `/api/ai/conversations/${apiPathSegment(conversationId)}/promptresponses/${apiPathSegment(id)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -804,7 +808,7 @@ export const aiConversationsRetrieve = (
 
 
       return customInstance<ConversationDetail>(
-      {url: `/api/ai/conversations/${id}/`, method: 'GET', signal
+      {url: `/api/ai/conversations/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -872,7 +876,7 @@ export const aiConversationsUpdate = (
 
 
       return customInstance<Conversation>(
-      {url: `/api/ai/conversations/${id}/`, method: 'PUT',
+      {url: `/api/ai/conversations/${apiPathSegment(id)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: conversation, signal
     },
@@ -938,7 +942,7 @@ export const aiConversationsPartialUpdate = (
 
 
       return customInstance<Conversation>(
-      {url: `/api/ai/conversations/${id}/`, method: 'PATCH',
+      {url: `/api/ai/conversations/${apiPathSegment(id)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedConversation, signal
     },
@@ -1003,7 +1007,7 @@ export const aiConversationsDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/ai/conversations/${id}/`, method: 'DELETE', signal
+      {url: `/api/ai/conversations/${apiPathSegment(id)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -1391,7 +1395,7 @@ export const aiModelsRetrieve = (
 
 
       return customInstance<AIModel>(
-      {url: `/api/ai/models/${id}/`, method: 'GET', signal
+      {url: `/api/ai/models/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -1579,7 +1583,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<AIPersonality>(
-      {url: `/api/ai/personalities/${id}/`, method: 'GET', signal
+      {url: `/api/ai/personalities/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -1643,7 +1647,7 @@ export const aiPersonalitiesUpdate = (
 
 
       return customInstance<AIPersonality>(
-      {url: `/api/ai/personalities/${id}/`, method: 'PUT',
+      {url: `/api/ai/personalities/${apiPathSegment(id)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: aIPersonality, signal
     },
@@ -1705,7 +1709,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<AIPersonality>(
-      {url: `/api/ai/personalities/${id}/`, method: 'PATCH',
+      {url: `/api/ai/personalities/${apiPathSegment(id)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedAIPersonality, signal
     },
@@ -1766,7 +1770,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<void>(
-      {url: `/api/ai/personalities/${id}/`, method: 'DELETE', signal
+      {url: `/api/ai/personalities/${apiPathSegment(id)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -1966,7 +1970,7 @@ export const aiPublicConversationsPromptresponsesList = (
 
 
       return customInstance<PaginatedPromptResponseList>(
-      {url: `/api/ai/public-conversations/${conversationId}/promptresponses/`, method: 'GET',
+      {url: `/api/ai/public-conversations/${apiPathSegment(conversationId)}/promptresponses/`, method: 'GET',
         params, signal
     },
       options);
@@ -2038,7 +2042,7 @@ export const aiPublicConversationsPromptresponsesRetrieve = (
 
 
       return customInstance<PromptResponse>(
-      {url: `/api/ai/public-conversations/${conversationId}/promptresponses/${id}/`, method: 'GET', signal
+      {url: `/api/ai/public-conversations/${apiPathSegment(conversationId)}/promptresponses/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -2109,7 +2113,7 @@ export const aiPublicConversationsRetrieve = (
 
 
       return customInstance<ConversationDetail>(
-      {url: `/api/ai/public-conversations/${id}/`, method: 'GET', signal
+      {url: `/api/ai/public-conversations/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }

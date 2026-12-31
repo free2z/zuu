@@ -47,7 +47,7 @@ export async function load(event) {
 
   let hub: any;
   try {
-    hub = await taggingHubRetrieve(encodeURIComponent(slug), options);
+    hub = await taggingHubRetrieve(slug, options);
   } catch (cause: any) {
     // 404 is the documented answer for "nothing live under this slug",
     // including the case where every page belongs to a creator who has been

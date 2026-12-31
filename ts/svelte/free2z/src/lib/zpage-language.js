@@ -1,5 +1,6 @@
 import { DEFAULT_LOCALE, LANGUAGE_OPTIONS, normalizeLocale } from "./locale.js";
 import { contentDirection, contentScript } from "./content-direction.js";
+import { apiPathSegment } from "./api/path-segment.js";
 
 export const TRANSLATION_SOURCE_LANGUAGE_HEADER = "X-Free2Z-Source-Language";
 
@@ -855,7 +856,7 @@ export function isRequestedVariantMissing(actualLanguage, requestedLanguage) {
  * @param {string} identifier @param {string} language
  */
 export function translationVariantUrl(identifier, language) {
-  return `/api/zpage/${encodeURIComponent(identifier)}/translations/${encodeURIComponent(language)}/`;
+  return `/api/zpage/${apiPathSegment(identifier)}/translations/${apiPathSegment(language)}/`;
 }
 
 /**

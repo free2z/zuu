@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -527,7 +531,7 @@ export const emailsOptOutRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/emails/opt-out/${link}`, method: 'GET',
+      {url: `/api/emails/opt-out/${apiPathSegment(link)}`, method: 'GET',
         params, signal
     },
       options);
@@ -606,7 +610,7 @@ export const emailsOptOutCreate = (
 
 
       return customInstance<void>(
-      {url: `/api/emails/opt-out/${link}`, method: 'POST',
+      {url: `/api/emails/opt-out/${apiPathSegment(link)}`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: emailOptOutRequest,
         params, signal

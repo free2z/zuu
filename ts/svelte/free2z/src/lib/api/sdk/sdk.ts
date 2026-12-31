@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -121,7 +125,7 @@ export const sdkCallReportCreate = (
 
 
       return customInstance<CallReport>(
-      {url: `/api/sdk/v1/calls/${callId}/report`, method: 'POST',
+      {url: `/api/sdk/v1/calls/${apiPathSegment(callId)}/report`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: callReportRequest, signal
     },
@@ -330,7 +334,7 @@ export const purchasesIntentsRetrieve = (
 
 
       return customInstance<PurchaseIntent>(
-      {url: `/api/sdk/v1/purchases/${purchaseId}`, method: 'GET', signal
+      {url: `/api/sdk/v1/purchases/${apiPathSegment(purchaseId)}`, method: 'GET', signal
     },
       options);
     }

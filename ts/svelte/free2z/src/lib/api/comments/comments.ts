@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -204,7 +208,7 @@ export const commentsList2 = (
 
 
       return customInstance<PaginatedCommentListList>(
-      {url: `/api/comments/${type}/${uuid}/`, method: 'GET',
+      {url: `/api/comments/${apiPathSegment(type)}/${apiPathSegment(uuid)}/`, method: 'GET',
         params, signal
     },
       options);
@@ -280,7 +284,7 @@ export const commentsCreate2 = (
 
 
       return customInstance<CommentList>(
-      {url: `/api/comments/${type}/${uuid}/`, method: 'POST',
+      {url: `/api/comments/${apiPathSegment(type)}/${apiPathSegment(uuid)}/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: commentList, signal
     },
@@ -342,7 +346,7 @@ export const createCommentsCreate2 = <TError = InsufficientFundsError,
 
 
       return customInstance<CommentList>(
-      {url: `/api/comments/${uuid}/`, method: 'GET', signal
+      {url: `/api/comments/${apiPathSegment(uuid)}/`, method: 'GET', signal
     },
       options);
     }
@@ -406,7 +410,7 @@ export const commentsUpdate = (
 
 
       return customInstance<CommentList>(
-      {url: `/api/comments/${uuid}/`, method: 'PUT',
+      {url: `/api/comments/${apiPathSegment(uuid)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: commentEdit, signal
     },
@@ -468,7 +472,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<CommentList>(
-      {url: `/api/comments/${uuid}/`, method: 'PATCH',
+      {url: `/api/comments/${apiPathSegment(uuid)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedCommentEdit, signal
     },
@@ -529,7 +533,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<void>(
-      {url: `/api/comments/${uuid}/`, method: 'DELETE', signal
+      {url: `/api/comments/${apiPathSegment(uuid)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -594,7 +598,7 @@ export const commentsRepliesList = (
 
 
       return customInstance<PaginatedCommentListList>(
-      {url: `/api/comments/${uuid}/replies/`, method: 'GET',
+      {url: `/api/comments/${apiPathSegment(uuid)}/replies/`, method: 'GET',
         params, signal
     },
       options);
@@ -672,7 +676,7 @@ export const commentsRepliesCreate = (
 
 
       return customInstance<CommentList>(
-      {url: `/api/comments/${uuid}/replies/`, method: 'POST',
+      {url: `/api/comments/${apiPathSegment(uuid)}/replies/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: commentList, signal
     },
@@ -738,7 +742,7 @@ export const createCommentsRepliesCreate = <TError = InsufficientFundsError,
 
 
       return customInstance<CommentsVoteCreate200>(
-      {url: `/api/comments/${uuid}/vote/`, method: 'POST', signal
+      {url: `/api/comments/${apiPathSegment(uuid)}/vote/`, method: 'POST', signal
     },
       options);
     }

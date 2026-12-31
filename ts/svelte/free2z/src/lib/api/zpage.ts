@@ -5,6 +5,7 @@ import type {
   UpdateZPageData,
 } from "$lib/types/zpage";
 import { apiFetch, API_BASE } from "./config";
+import { apiPathSegment } from "./path-segment.js";
 
 // Fetch user's zPages (for dashboard)
 export async function fetchUserZPages(options?: {
@@ -34,7 +35,9 @@ export async function fetchUserZPages(options?: {
 
 // Fetch single zPage by ID or vanity URL
 export async function fetchZPage(identifier: string): Promise<ZPage> {
-  const response = await apiFetch(`${API_BASE}/zpage/${identifier}/`);
+  const response = await apiFetch(
+    `${API_BASE}/zpage/${apiPathSegment(identifier)}/`,
+  );
 
   if (!response.ok) {
     throw new Error(`Failed to fetch zPage: ${response.status}`);
@@ -99,13 +102,16 @@ export async function updateZPage(data: UpdateZPageData): Promise<ZPage> {
     tags: (rest && (rest as any).tags) ?? [],
   };
 
-  const response = await apiFetch(`${API_BASE}/zpage/${free2zaddr}/`, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
+  const response = await apiFetch(
+    `${API_BASE}/zpage/${apiPathSegment(free2zaddr)}/`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+  );
 
   if (!response.ok) {
     const errorText = await response.text();
@@ -179,7 +185,7 @@ export async function fetchZPageValidator(
 ): Promise<ZPageValidatorRead> {
   try {
     const response = await apiFetch(
-      `${API_BASE}/zpage/${encodeURIComponent(identifier)}/?mine=true`,
+      `${API_BASE}/zpage/${apiPathSegment(identifier)}/?mine=true`,
       { timeoutMs: ZPAGE_VALIDATOR_TIMEOUT_MS },
     );
     // Only the header is wanted; release the (possibly large) body.
@@ -199,7 +205,7 @@ export async function deleteZPage(
   options: { etag?: string | null } = {},
 ): Promise<void> {
   const response = await apiFetch(
-    `${API_BASE}/zpage/${encodeURIComponent(identifier)}/`,
+    `${API_BASE}/zpage/${apiPathSegment(identifier)}/`,
     {
       method: "DELETE",
       headers: options.etag ? { "If-Match": options.etag } : undefined,

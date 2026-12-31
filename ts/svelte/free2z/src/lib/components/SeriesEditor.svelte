@@ -10,6 +10,7 @@
    * the author saw what they were writing.
    */
   import { tStore as t } from "$lib/i18n";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { apiFetch } from "$lib/api/config";
   import {
     BookOpen,
@@ -291,7 +292,7 @@
   ): Promise<Series> {
     const response = await apiFetch(
       id
-        ? `/api/g12f/series/mine/${encodeURIComponent(id)}/`
+        ? `/api/g12f/series/mine/${apiPathSegment(id)}/`
         : "/api/g12f/series/mine/",
       {
         method: id ? "PUT" : "POST",
@@ -491,7 +492,7 @@
     errorMessage = null;
     try {
       const response = await apiFetch(
-        `/api/g12f/series/clear-zpage/${encodeURIComponent(page.free2zaddr)}/`,
+        `/api/g12f/series/clear-zpage/${apiPathSegment(page.free2zaddr)}/`,
         { method: "DELETE" },
       );
       await responseJson(response);

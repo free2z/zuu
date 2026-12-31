@@ -2,6 +2,7 @@
   import * as env from "$app/env/public";
   import { browser } from "$app/env";
   import { Button } from "$lib/components/ui/button";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { AlertCircle, ChevronRight, Loader2 } from "@lucide/svelte";
   import {
     formatLocalizedNumber,
@@ -50,7 +51,8 @@
     loading = true;
 
     try {
-      let next: string | null = `/api/comments/${parent.uuid}/replies/`;
+      let next: string | null =
+        `/api/comments/${apiPathSegment(parent.uuid)}/replies/`;
       const loaded: ConversePostData[] = [];
       const visited = new Set<string>();
 

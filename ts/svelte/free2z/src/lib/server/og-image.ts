@@ -615,6 +615,8 @@ export async function fetchImageBytes(
     budget?: ImageBudget;
     redirect?: RequestRedirect;
     credentials?: RequestCredentials;
+    /** Refuse a source on any origin but `base`'s, before a request. */
+    sameOrigin?: boolean;
   } = {},
 ): Promise<ImageBytesResult> {
   if (!source) return absent("no_featured_image");
@@ -627,6 +629,9 @@ export async function fetchImageBytes(
   }
   if (!["http:", "https:"].includes(target.protocol)) {
     return failed("permanent", "unsupported_protocol");
+  }
+  if (options.sameOrigin && target.origin !== base.origin) {
+    return failed("permanent", "foreign_origin");
   }
 
   let response: Response;
@@ -725,7 +730,15 @@ export async function fetchCoverImage(
   source: string | undefined,
   base: URL,
 ): Promise<CoverResult> {
-  const result = await fetchImageBytes(fetch, source, base);
+  // The API names uploads with root-relative paths and media routes answer
+  // without redirecting, so a cover is one request to our own media origin.
+  // Like the article read, it never depends on who asked for the card. The
+  // byte cap and the deadline above apply to it.
+  const result = await fetchImageBytes(fetch, source, base, {
+    sameOrigin: true,
+    redirect: "manual",
+    credentials: "omit",
+  });
   if (result.outcome !== "ok") return result;
   const { bytes, type } = result;
 

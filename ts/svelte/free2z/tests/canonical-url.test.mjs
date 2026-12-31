@@ -326,12 +326,20 @@ test("legacy redirects resolve identity before escaping route collisions", async
 
 test("legacy redirect lookup encodes a decoded route parameter", async () => {
   assert.equal(
-    await legacyRedirectLocation("alice", "../get-type/scanner-unique?x", {
+    await legacyRedirectLocation("alice", "scanner unique?x%", {
       creator: { username: "alice" },
       vanity: "scanner-safe",
       free2zaddr: "scanner-address",
     }),
     "/alice/scanner-safe",
+  );
+});
+
+test("legacy redirect lookup answers 404 itself for more than one segment", async () => {
+  // `legacyRedirectLocation` fails the test if the route asks the API.
+  await assert.rejects(
+    legacyRedirectLocation("alice", "../get-type/scanner-unique?x"),
+    (thrown) => thrown.status === 404,
   );
 });
 
@@ -441,7 +449,7 @@ test("Svelte content API calls explicitly negotiate canonical URLs", () => {
   for (const path of [
     "../src/lib/api/events/eventNotificationsApi.ts",
     "../src/routes/converse/+page.svelte",
-    "../src/routes/converse/[uuid]/+page.server.ts",
+    "../src/routes/converse/[uuid=uuid]/+page.server.ts",
     "../src/lib/components/comments/DisplayThreadedComments.svelte",
     "../src/lib/components/comments/CommentChildren.svelte",
     "../src/lib/components/comments/CommentForm.svelte",

@@ -4,6 +4,7 @@
   import { get } from "svelte/store";
   import { goto } from "$app/navigation";
   import { page } from "$lib/kit-stores";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { authStore } from "$lib/stores/auth";
   import { liveStreamStore } from "$lib/stores/liveStreamStore";
   import { apiFetch } from "$lib/api/config";
@@ -296,7 +297,7 @@
     if (!username || !secret) return;
     try {
       const response = await apiFetch(
-        `/api/dyte/${encodeURIComponent(username)}/private/${encodeURIComponent(secret)}/recording-visibility`,
+        `/api/dyte/${apiPathSegment(username)}/private/${apiPathSegment(secret)}/recording-visibility`,
         { method: "GET", timeoutMs: 8000 },
       );
       if (!response.ok) return;

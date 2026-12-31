@@ -63,7 +63,7 @@ export async function listTranslationJobs(
     // endpoints.
     const { zpageTranslationJobs } = await import("$lib/api/zpage/zpage");
     const answer = await zpageTranslationJobs(
-      encodeURIComponent(free2zaddr),
+      free2zaddr,
       { timeoutMs: 20_000 },
       signal,
     );
@@ -90,7 +90,7 @@ export async function quoteTranslations(
     // screen forever with the retry hidden (codex adversarial review).
     const { zpageTranslationBatchQuote } = await import("$lib/api/zpage/zpage");
     const quote = await zpageTranslationBatchQuote(
-      encodeURIComponent(free2zaddr),
+      free2zaddr,
       { languages: languages.join(",") } as ZpageTranslationBatchQuoteParams,
       { timeoutMs: 20_000 },
       signal,
@@ -123,11 +123,9 @@ export async function purchaseTranslations(
 ): Promise<{ jobs: ServerTranslationJob[] }> {
   const { zpageTranslationBatchPurchase } =
     await import("$lib/api/zpage/zpage");
-  const answer = await zpageTranslationBatchPurchase(
-    encodeURIComponent(free2zaddr),
-    body,
-    { headers: { "Idempotency-Key": idempotencyKey } },
-  );
+  const answer = await zpageTranslationBatchPurchase(free2zaddr, body, {
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
   return {
     jobs: (Array.isArray(answer?.jobs) ? answer.jobs : [])
       .map(normalizeServerJob)

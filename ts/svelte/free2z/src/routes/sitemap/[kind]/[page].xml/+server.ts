@@ -1,6 +1,7 @@
 import * as env from "$app/env/private";
 import * as publicEnv from "$app/env/public";
 import { CANONICAL_ORIGIN } from "$lib/seo";
+import { apiPathSegment } from "$lib/api/path-segment.js";
 import {
   badRequestResponse,
   fetchSitemapBackend,
@@ -38,7 +39,7 @@ export async function _loadSitemapChunk(
 
   const { response, payload } = await fetchSitemapBackend(
     fetch,
-    `${apiBase}/api/sitemap/${kind}/${page}/${revision}/`,
+    `${apiBase}/api/sitemap/${apiPathSegment(kind)}/${apiPathSegment(page)}/${apiPathSegment(revision)}/`,
     requestSignal,
     timeoutMs,
     kind === "zpages"

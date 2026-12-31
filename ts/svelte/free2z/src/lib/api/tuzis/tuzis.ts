@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -60,7 +64,7 @@ export const tuzisDonateIdempotentCreate = (
 
 
       return customInstance<IdempotentDonationResult>(
-      {url: `/api/tuzis/donate-idempotent/${username}`, method: 'POST',
+      {url: `/api/tuzis/donate-idempotent/${apiPathSegment(username)}`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: idempotentDonationRequest, signal
     },
@@ -125,7 +129,7 @@ export const tuzisDonateCreate = (
 
 
       return customInstance<string>(
-      {url: `/api/tuzis/donate/${username}`, method: 'POST', signal
+      {url: `/api/tuzis/donate/${apiPathSegment(username)}`, method: 'POST', signal
     },
       options);
     }
@@ -384,7 +388,7 @@ export const tuzisSubscribeConfirmedCreate = (
 
 
       return customInstance<ConfirmedSubscriptionResult>(
-      {url: `/api/tuzis/subscribe-confirmed/${username}`, method: 'POST',
+      {url: `/api/tuzis/subscribe-confirmed/${apiPathSegment(username)}`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: confirmedSubscriptionRequest, signal
     },
@@ -450,7 +454,7 @@ export const tuzisSubscribeRecoveryCreate = (
 
 
       return customInstance<SubscriptionIntentRecoveryResult>(
-      {url: `/api/tuzis/subscribe-recovery/${creatorId}`, method: 'POST',
+      {url: `/api/tuzis/subscribe-recovery/${apiPathSegment(creatorId)}`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: subscriptionIntentRecoveryRequest, signal
     },
@@ -517,7 +521,7 @@ export const tuzisSubscribeRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/tuzis/subscribe/${username}`, method: 'GET', signal
+      {url: `/api/tuzis/subscribe/${apiPathSegment(username)}`, method: 'GET', signal
     },
       options);
     }
@@ -590,7 +594,7 @@ export const tuzisSubscribeCreate = (
 
 
       return customInstance<TuzisSubscribeCreate200>(
-      {url: `/api/tuzis/subscribe/${username}`, method: 'POST', signal
+      {url: `/api/tuzis/subscribe/${apiPathSegment(username)}`, method: 'POST', signal
     },
       options);
     }
@@ -658,7 +662,7 @@ export const tuzisSubscribePartialUpdate = (
 
 
       return customInstance<Subscription>(
-      {url: `/api/tuzis/subscribe/${username}`, method: 'PATCH',
+      {url: `/api/tuzis/subscribe/${apiPathSegment(username)}`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: tuzisSubscribePartialUpdateBody, signal
     },
@@ -728,7 +732,7 @@ export const tuzisSubscribeDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/tuzis/subscribe/${username}`, method: 'DELETE', signal
+      {url: `/api/tuzis/subscribe/${apiPathSegment(username)}`, method: 'DELETE', signal
     },
       options);
     }
@@ -798,7 +802,7 @@ export const tuzisSubscriptionStatusRetrieve = (
 
 
       return customInstance<SubscriptionStatus>(
-      {url: `/api/tuzis/subscription-status/${username}`, method: 'GET', signal
+      {url: `/api/tuzis/subscription-status/${apiPathSegment(username)}`, method: 'GET', signal
     },
       options);
     }

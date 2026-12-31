@@ -1,6 +1,7 @@
 import { error, redirect } from "@sveltejs/kit";
 import * as env from "$app/env/private";
 import { createAbortSignalWithTimeout } from "$lib/abort-signal.js";
+import { routeApiSegment } from "$lib/route-api-segment";
 import { ARTICLE_VARIANT_RETRY_TIMEOUT_MS } from "$lib/article-ssr-deadlines.js";
 
 import { DEFAULT_LOCALE } from "$lib/locale.js";
@@ -110,6 +111,7 @@ export const load: PageServerLoad = async ({
   if (isNullishSlug(vanity)) {
     throw error(404, "errors.article.notFound", { code: 404 });
   }
+  const vanitySegment = routeApiSegment(vanity, "errors.article.notFound");
 
   // Two independent knobs. `locale` is the reader's product-UI language, which
   // `hooks.server.ts` derives from their cookie and which reading a translated
@@ -151,7 +153,7 @@ export const load: PageServerLoad = async ({
       signal?: AbortSignal,
     ) => {
       const response = await fetchJson<ZPageDetail | GatedArticleResponse>(
-        `/api/zpage/${encodeURIComponent(vanity)}/`,
+        `/api/zpage/${vanitySegment}/`,
         cookie,
         fetch,
         { lang: language },
