@@ -160,14 +160,8 @@ test("our own page URLs never carry a query string into a log", () => {
     },
   });
 
-  assert.equal(
-    report.documentUri,
-    "https://free2z.cash/reset-password?<redacted>",
-  );
-  assert.equal(
-    report.sourceFile,
-    "https://free2z.cash/reset-password?<redacted>",
-  );
+  assert.equal(report.documentUri, "https://free2z.cash/reset-password");
+  assert.equal(report.sourceFile, "https://free2z.cash/reset-password");
   const line = cspReport.formatReportLine(report, 0);
   assert.ok(!line.includes("live-bearer-token"), line);
   // The path survives: "which page" is the entire diagnostic value.
@@ -182,8 +176,9 @@ test("redaction survives values that are not absolute URLs", () => {
   // rather than falling through the catch untouched.
   assert.equal(
     cspReport.redactUrl("/reset-password?token=secret"),
-    "/reset-password?<redacted>",
+    "/reset-password",
   );
+  assert.equal(cspReport.redactUrl("/reset-password#token"), "/reset-password");
   // A fragment containing a `?` must not be mistaken for a query.
   assert.equal(
     cspReport.redactUrl("https://free2z.cash/a#b?c"),
@@ -191,13 +186,43 @@ test("redaction survives values that are not absolute URLs", () => {
   );
 });
 
-// The refused resource keeps its query: for an injected script that IS the
-// finding. Redacting it too would have been the easy over-correction.
-test("the blocked URI is not redacted", () => {
-  const [report] = cspReport.normalizeReports({
-    "csp-report": { "blocked-uri": "https://evil.example/x.js?exfil=abc" },
+test("both report formats log addresses as origin and path only", () => {
+  const document = "https://free2z.cash/alice/post?draft=1#comments";
+  const blocked = "https://cdn.example:8443/lib/x.js?v=abc#part";
+  const [legacy] = cspReport.normalizeReports({
+    "csp-report": { "document-uri": document, "blocked-uri": blocked },
   });
-  assert.equal(report.blockedUri, "https://evil.example/x.js?exfil=abc");
+  const [reportingApi] = cspReport.normalizeReports([
+    {
+      type: "csp-violation",
+      body: { documentURL: document, blockedURL: blocked },
+    },
+  ]);
+
+  for (const report of [legacy, reportingApi]) {
+    assert.equal(report.documentUri, "https://free2z.cash/alice/post");
+    assert.equal(report.blockedUri, "https://cdn.example:8443/lib/x.js");
+  }
+});
+
+test("blocked values that are not http(s) addresses stay recognizable", () => {
+  for (const [value, expected] of [
+    ["inline", "inline"],
+    ["eval", "eval"],
+    ["data", "data"],
+    ["wss://name@socket.example/room?key=1", "wss://socket.example/room"],
+    ["custom:value?key=1", "custom:value"],
+  ]) {
+    const [report] = cspReport.normalizeReports({
+      "csp-report": { "blocked-uri": value },
+    });
+    assert.equal(report.blockedUri, expected);
+  }
+});
+
+test("a rebuilt address stays within the field cap", () => {
+  const address = `https://free2z.cash/${"é".repeat(400)}?q=1`;
+  assert.equal(cspReport.redactUrl(address).length, cspReport.MAX_FIELD_CHARS);
 });
 
 // One request must not be able to spend the whole window's allowance. Sixty
