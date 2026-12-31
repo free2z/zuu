@@ -656,9 +656,9 @@ django-countries==9.1.0 \
     --hash=sha256:18c9f6e1a8e32356656b1db5ee94121310cbc3b91dc78171052a9ef9d57d5318 \
     --hash=sha256:c1027417e1d1ebad5ac8fbc45a7578fc400c4fc895d6b865e001c16ba4be0939
     # via -r main.in
-django-dbbackup==5.4.0 \
-    --hash=sha256:bc846ce4154585d4fd272947141a5b2b884f395f27713bba0bbe7943c9107480 \
-    --hash=sha256:d0ce7db54fbf7cad37ae82b757ae5ed84c00bdb63e1da2eed4f3dcd1b4e1e789
+django-dbbackup==5.4.7 \
+    --hash=sha256:440aca90ed655fd7eac01c5faf4d2324e2ced8f291f9d26b4d2433cdee1e6b1b \
+    --hash=sha256:4ed6b55bdf775c353393a1756c8d0f50560ba7ca3684f0744a30a516350d8ac2
     # via -r main.in
 django-debug-toolbar==8.0.0 \
     --hash=sha256:329dfd6e1c26d9b4501a5cc69294c8bb734206ccb1bd36e96afc4d14128b630a \
