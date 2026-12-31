@@ -220,6 +220,64 @@ test("blocked values that are not http(s) addresses stay recognizable", () => {
   }
 });
 
+test("reports record a private room's address without its final segment", () => {
+  const room = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const site = "https://free2z.cash";
+  for (const [address, expected] of [
+    [`${site}/alice/private/${room}`, `${site}/alice/private/[REDACTED]`],
+    [
+      `${site}/alice/private/${room.toUpperCase()}?a=1#b`,
+      `${site}/alice/private/[REDACTED]`,
+    ],
+    [
+      `${site}/api/dyte/alice/private/${room}/recording`,
+      `${site}/api/dyte/alice/private/[REDACTED]`,
+    ],
+    [
+      `${site}/alice/private/${room}/private/${room}`,
+      `${site}/alice/private/[REDACTED]`,
+    ],
+    [`/alice/private/${room}`, "/alice/private/[REDACTED]"],
+    // Not a room: a media path, another name, and no id after `private/`.
+    [
+      `${site}/uploadz/private/alice/photo.png`,
+      `${site}/uploadz/private/alice/photo.png`,
+    ],
+    [
+      `${site}/uploadz/private/${room}/photo.png`,
+      `${site}/uploadz/private/${room}/photo.png`,
+    ],
+    [`/uploadz/private/${room}/a.png`, `/uploadz/private/${room}/a.png`],
+    [`${site}/converse/${room}`, `${site}/converse/${room}`],
+    [`${site}/alice/private/notes`, `${site}/alice/private/notes`],
+    [`${site}/alice/hello`, `${site}/alice/hello`],
+  ]) {
+    const reports = cspReport.normalizeReports([
+      {
+        "csp-report": {
+          "document-uri": address,
+          "blocked-uri": address,
+          "source-file": address,
+        },
+      },
+      {
+        type: "csp-violation",
+        body: {
+          documentURL: address,
+          blockedURL: address,
+          sourceFile: address,
+        },
+      },
+    ]);
+    assert.equal(reports.length, 2);
+    for (const report of reports) {
+      assert.equal(report.documentUri, expected);
+      assert.equal(report.blockedUri, expected);
+      assert.equal(report.sourceFile, expected);
+    }
+  }
+});
+
 test("a rebuilt address stays within the field cap", () => {
   const address = `https://free2z.cash/${"é".repeat(400)}?q=1`;
   assert.equal(cspReport.redactUrl(address).length, cspReport.MAX_FIELD_CHARS);

@@ -128,6 +128,19 @@ function sanitizeLine(value: unknown): number | null {
 }
 
 /**
+ * A private room's address up to its final segment, on a page
+ * (`/{username}/private/{room}`) or in the API. `/uploadz/private/…` is a
+ * media path, not a room.
+ */
+const PRIVATE_ROOM_PATH =
+  /^(?!\/?uploadz\/)((?:[^/]*\/)*?private\/)[0-9a-f]{8}-/i;
+
+function withoutRoom(path: string): string {
+  const room = PRIVATE_ROOM_PATH.exec(path);
+  return room ? `${room[1]}[REDACTED]` : path;
+}
+
+/**
  * Reduce a reported address to its origin and path before it is logged.
  *
  * Browser reports can preserve query strings, including private page data.
@@ -135,12 +148,9 @@ function sanitizeLine(value: unknown): number | null {
  * string or fragment, whichever report format they arrive in.
  *
  * The path is kept because it is the whole diagnostic value of the field —
- * "which page" is the question a violation report exists to answer — and
- * because our secrets live in query parameters, not path segments. The one
- * shape that is not covered is a secret embedded IN a path; `/{username}/
- * private/{vanity}` is a private page but its vanity is not a bearer
- * credential (access is decided server-side, per viewer). For a blocked
- * resource the origin and path say which policy source did not match.
+ * "which page" is the question a violation report exists to answer. For a
+ * blocked resource the origin and path say which policy source did not match.
+ * A private room's address is recorded without its final segment.
  */
 export function redactUrl(value: unknown): string {
   const raw = sanitizeField(value);
@@ -160,12 +170,12 @@ export function redactUrl(value: unknown): string {
     // inside a fragment or be percent-encoded elsewhere, and href.split("?")
     // gets both wrong.
     // Capped again because the parser percent-encodes, which can lengthen a path.
-    return sanitizeField(`${url.origin}${url.pathname}`);
+    return sanitizeField(`${url.origin}${withoutRoom(url.pathname)}`);
   } catch {
     // Not an absolute http(s) or ws(s) URL — a report can carry "about:blank",
     // "inline", another scheme or a relative reference, depending on browser
     // and context. Keep everything before the first `?` or `#`.
-    return raw.split(/[?#]/, 1)[0];
+    return withoutRoom(raw.split(/[?#]/, 1)[0]);
   }
 }
 
