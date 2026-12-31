@@ -1,12 +1,13 @@
 import json
 import logging
+import os
 import re
 import uuid
 from urllib.parse import unquote_to_bytes, quote
 from django.db.models import Q
 from django.http import HttpRequest
 from django.http import HttpResponse, JsonResponse
-from django.core.files.uploadedfile import InMemoryUploadedFile
+from django.core.files.uploadedfile import UploadedFile
 from django.core.exceptions import MultipleObjectsReturned
 from django.views.decorators.http import require_POST
 from django.contrib.auth.decorators import login_required
@@ -16,10 +17,10 @@ from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 
-from .image_metadata import remove_exif_data
+from .image_metadata import remove_metadata
 from .image_utils import create_thumbnail
 from .limits import max_upload_bytes_for
-from .models import EXIF_TYPES, GenericFile, ImageVariant, Webp
+from .models import IMAGE_MIME_TYPE_VALUES, GenericFile, ImageVariant, Webp
 from .serializers import FeaturedImageSerializer, GenericFileSerializer
 from .filters import GenericFileFilter
 from .validation import UploadTypeError, validate_upload
@@ -55,31 +56,36 @@ def _bad_request(detail):
     return JsonResponse({'detail': detail}, status=400)
 
 
-def try_strip_metadata(file, mime_type=None):
+def strip_metadata(file, mime_type):
     """
-    Strip EXIF from jpeg/png/webp. `mime_type` is the *sniffed* type from
-    `validate_upload` — before  this keyed off the client-supplied
-    `file.content_type`, so a lie about the type also skipped the strip.
+    `file` without the metadata of an image, or as it is when it has none or is
+    not an image. `mime_type` is the *sniffed* type from `validate_upload`.
+
+    An image is stored without its metadata or not at all: one that cannot be
+    cleaned raises `UploadTypeError`.
     """
-    if mime_type is None:
-        mime_type = file.content_type
-    if mime_type in EXIF_TYPES:
-        try:
-            processed_file = remove_exif_data(file)
-            if processed_file:
-                # Convert BytesIO object to InMemoryUploadedFile
-                file = InMemoryUploadedFile(
-                    file=processed_file,
-                    field_name='file',
-                    name=file.name,
-                    content_type=mime_type,
-                    size=processed_file.getbuffer().nbytes,
-                    charset=None
-                )
-        except Exception as e:
-            # Log or print the exception for debugging
-            print(f"Error processing file: {e}")
-    return file
+    if mime_type not in IMAGE_MIME_TYPE_VALUES:
+        return file
+    try:
+        processed = remove_metadata(file)
+        if processed is None:
+            return file
+        processed.seek(0, os.SEEK_END)
+        size = processed.tell()
+        processed.seek(0)
+    except UploadTypeError:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "could not remove the metadata of an upload (%s): %s: %s",
+            mime_type, type(exc).__name__, exc)
+        raise UploadTypeError(
+            'The information embedded in this image, such as where it was '
+            'taken, could not be removed, so it was not saved. Export the '
+            'image again as a JPEG or PNG and upload that.'
+        ) from exc
+    return UploadedFile(
+        file=processed, name=file.name, content_type=mime_type, size=size)
 
 
 def _original_uri(request):
@@ -601,7 +607,10 @@ def uploads_handle(request):
     for i, data in enumerate(serializer.validated_data):
         f = files[i]
         mime_type = sniffed_types[i]
-        data['file'] = try_strip_metadata(f, mime_type)
+        try:
+            data['file'] = strip_metadata(f, mime_type)
+        except UploadTypeError as exc:
+            return _bad_request(f'"{f.name}": {exc.detail}')
         # The sniffed type, never the browser-supplied `f.content_type`.
         data['mime_type'] = mime_type
 
@@ -688,10 +697,10 @@ def single_public_upload_handle(request):
 
     try:
         mime_type = validate_upload(file)
+        file = strip_metadata(file, mime_type)
     except UploadTypeError as exc:
         return _bad_request(exc.detail)
 
-    file = try_strip_metadata(file, mime_type)
     serializer.validated_data['file'] = file
     # The sniffed type, never the browser-supplied `file.content_type`.
     serializer.validated_data['mime_type'] = mime_type

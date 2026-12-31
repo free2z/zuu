@@ -28,6 +28,7 @@ from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from .image_metadata import upright_turn
 from .models import GenericFile, Webp
 
 logger = logging.getLogger(__name__)
@@ -97,6 +98,11 @@ def create_thumbnail(generic_file: GenericFile):
                 f"MAX_DECODE_PIXELS ({MAX_DECODE_PIXELS})",
             )
             return
+
+        turn = upright_turn(image)
+        if turn is not None:
+            # The thumbnail has no EXIF to say how it is shown.
+            image = image.transpose(turn)
 
         output = BytesIO()
         image.save(output, format='WEBP', quality=50)
