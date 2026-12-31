@@ -344,7 +344,7 @@
    * what classic's `ConverseList` did: every post on the platform, newest
    * first. Thread context is not lost, it is just not fetched eagerly: each
    * card links to `/converse/{uuid}`, whose server loader already walks to the
-   * root and focuses the post (`converse/[uuid=uuid]/+page.server.ts:35-46`).
+   * root and focuses the post (`converse/[uuid]/+page.server.ts:35-46`).
    */
   async function loadStream(
     filterState: ConverseFilters,

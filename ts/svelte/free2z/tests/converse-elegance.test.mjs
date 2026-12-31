@@ -46,7 +46,7 @@ const conversePageSource = await readFile(
   "utf8",
 );
 const threadPageSource = await readFile(
-  url("../src/routes/converse/[uuid=uuid]/+page.svelte"),
+  url("../src/routes/converse/[uuid]/+page.svelte"),
   "utf8",
 );
 

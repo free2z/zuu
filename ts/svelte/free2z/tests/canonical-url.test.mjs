@@ -449,7 +449,7 @@ test("Svelte content API calls explicitly negotiate canonical URLs", () => {
   for (const path of [
     "../src/lib/api/events/eventNotificationsApi.ts",
     "../src/routes/converse/+page.svelte",
-    "../src/routes/converse/[uuid=uuid]/+page.server.ts",
+    "../src/routes/converse/[uuid]/+page.server.ts",
     "../src/lib/components/comments/DisplayThreadedComments.svelte",
     "../src/lib/components/comments/CommentChildren.svelte",
     "../src/lib/components/comments/CommentForm.svelte",

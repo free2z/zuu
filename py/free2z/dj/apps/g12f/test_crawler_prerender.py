@@ -398,7 +398,7 @@ def test_creator_profile_canonical_uses_the_stored_case_not_the_requested_one(
 # comments/social.html: `/converse/<uuid>` is NOT one URL per document. The
 # SvelteKit loader walks `parent` up to the root comment and renders the root
 # thread, focusing the requested one
-# (ts/svelte/free2z/src/routes/converse/[uuid=uuid]/+page.server.ts), so every reply
+# (ts/svelte/free2z/src/routes/converse/[uuid]/+page.server.ts), so every reply
 # in a thread renders substantially the same page. A self-referential canonical
 # built from `comment.get_url` would therefore assert that each reply UUID is
 # its own canonical document and manufacture exactly the duplicate cluster this

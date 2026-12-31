@@ -126,7 +126,7 @@ for (const { name, file, params, path } of ROUTES) {
 }
 
 test("conversation: the UUID and every ancestor fill one segment", async () => {
-  const run = await load("converse/[uuid=uuid]/+page.server.ts");
+  const run = await load("converse/[uuid]/+page.server.ts");
   const parent = UUID.replace(/^0/, "1");
   const event = pageEvent({ uuid: UUID }, (url) =>
     Response.json({
@@ -146,12 +146,18 @@ test("conversation: the UUID and every ancestor fill one segment", async () => {
     assert.equal(await thrownStatus(() => run(refused)), 404, uuid);
     assert.deepEqual(refused.calls, [], uuid);
   }
+
+  // Any other segment stays this route's question and this route's 404; it is
+  // never read as `/{username}/{vanity}`.
+  const unknown = pageEvent({ uuid: "not-a-uuid" });
+  assert.equal(await thrownStatus(() => run(unknown)), 404);
+  assert.deepEqual(unknown.calls, [`${API}/api/comments/not-a-uuid/`]);
 });
 
 test("conversation: an ancestor that is not one segment is not requested", async () => {
   mock.method(console, "error", () => {});
   try {
-    const run = await load("converse/[uuid=uuid]/+page.server.ts");
+    const run = await load("converse/[uuid]/+page.server.ts");
     const event = pageEvent({ uuid: UUID }, () =>
       Response.json({ uuid: UUID, parent: "../creator/a", content: "" }),
     );
@@ -250,6 +256,25 @@ test("generated clients: two arguments fill two segments, and a refusal sends no
   }
   // A disabled query builds its key before it has an argument.
   assert.deepEqual(getCreatorRetrieveQueryKey(""), ["/api/creator//"]);
+});
+
+test("hand-written zPage client: the identifier fills one segment", async () => {
+  const { deleteZPage, fetchZPage, fetchZPageValidator, updateZPage } =
+    await vite.ssrLoadModule("/src/lib/api/zpage.ts");
+  const requests = [
+    [(id) => fetchZPage(id), ""],
+    [(id) => updateZPage({ free2zaddr: id }), ""],
+    [(id) => deleteZPage(id), ""],
+    [(id) => fetchZPageValidator(id), "?mine=true"],
+  ];
+  for (const [request, query] of requests) {
+    const { calls } = await withGlobalFetch(() => request("50%off"), notFound);
+    assert.deepEqual(calls, [`/api/zpage/50%25off/${query}`]);
+    for (const id of REFUSED) {
+      const refused = await withGlobalFetch(() => request(id), notFound);
+      assert.deepEqual(refused.calls, [], id);
+    }
+  }
 });
 
 test("translation jobs: the address is encoded once by the client", async () => {

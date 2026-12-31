@@ -153,52 +153,60 @@ test.describe("the server-rendered markup declares per-block direction", () => {
       "ltr",
     );
 
-    // An inline formula sits on the baseline of the text around it, and paints
-    // only inside its own box: a part of it moved past the edge is not there to
-    // see or to click. The same part IS there with the clip switched off, so
-    // the measurement can fail.
-    const layout = await math.evaluate((element) => {
-      const formula = element as HTMLElement;
-      formula.scrollIntoView({ block: "center" });
-      const marker = () => {
-        const node = document.createElement("i");
-        node.style.cssText = "display:inline-block;width:0;height:0";
-        return node;
+    // On a phone, a formula wider than the column scrolls inside its own
+    // paragraph and the page keeps its width.
+    const wide = await math.evaluate((element) => {
+      const paragraph = element.closest("p")!;
+      const extra = document.createElement("span");
+      extra.style.cssText = "display:inline-block;width:60em;height:0.5em";
+      element.querySelector(".katex-base")!.append(extra);
+      const measured = {
+        paragraphScrolls: paragraph.scrollWidth > paragraph.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - innerWidth,
       };
-      const inText = marker();
-      const inFormula = marker();
-      formula.before(inText);
-      const base = formula.querySelector(".katex-base")!;
-      base.append(inFormula);
-      const baselineGap =
-        inFormula.getBoundingClientRect().bottom -
-        inText.getBoundingClientRect().bottom;
-      inText.remove();
-      inFormula.remove();
+      extra.remove();
+      return measured;
+    });
+    expect(wide.paragraphScrolls).toBe(true);
+    expect(wide.pageOverflow).toBeLessThanOrEqual(0);
 
+    // Beside the column, a part of a formula moved past either edge is not
+    // there to see or to click. The same part IS there with the clip switched
+    // off, so the measurement can fail.
+    await page.setViewportSize({ width: 1280, height: 844 });
+    const painted = await math.evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+      const column = element.closest<HTMLElement>(".markdown-content")!;
+      const paragraph = element.closest("p")!;
       const part = document.createElement("span");
       part.style.cssText =
         "position:relative;display:inline-block;width:1em;height:0.5em;margin-left:-1em;background:red";
-      base.append(part);
-      const isPainted = (top: string) => {
-        part.style.top = top;
+      element.querySelector(".katex-base")!.append(part);
+      const edges = column.getBoundingClientRect();
+      const start = part.getBoundingClientRect();
+      const isPaintedAt = (left: number) => {
+        part.style.left = `${left - start.left}px`;
         const box = part.getBoundingClientRect();
         const x = box.left + box.width / 2;
-        const y = box.top + box.height / 2;
-        if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) {
-          throw new Error("the probe left the viewport");
-        }
-        return document.elementFromPoint(x, y) === part;
+        if (x < 0 || x > innerWidth) throw new Error("probe left the viewport");
+        return document.elementFromPoint(x, box.top + box.height / 2) === part;
       };
-      const clipped = ["0", "-4em", "4em"].map(isPainted);
-      formula.style.contain = "none";
-      formula.style.overflow = "visible";
-      const unclipped = ["-4em", "4em"].map(isPainted);
-      return { baselineGap, clipped, unclipped };
+      const beside = () => [
+        isPaintedAt(edges.left - 60),
+        isPaintedAt(edges.right + 40),
+      ];
+      const inside = isPaintedAt(start.left);
+      const clipped = beside();
+      column.style.overflow = "visible";
+      paragraph.style.overflow = "visible";
+      return { inside, clipped, unclipped: beside() };
     });
-    expect(Math.abs(layout.baselineGap)).toBeLessThan(1);
-    expect(layout.clipped).toEqual([true, false, false]);
-    expect(layout.unclipped).toEqual([true, true]);
+    expect(painted).toEqual({
+      inside: true,
+      clipped: [false, false],
+      unclipped: [true, true],
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
 
     // An inline code span resolves its own direction rather than inheriting
     // the paragraph's, so `--flag=value` is not reordered.

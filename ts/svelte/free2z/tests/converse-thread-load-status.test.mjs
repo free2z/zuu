@@ -26,7 +26,7 @@ before(async () => {
     server: { hmr: false, middlewareMode: true },
   });
   ({ load } = await server.ssrLoadModule(
-    "/src/routes/converse/[uuid=uuid]/+page.server.ts",
+    "/src/routes/converse/[uuid]/+page.server.ts",
   ));
 });
 
