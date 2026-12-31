@@ -435,6 +435,22 @@
   let billingTab: string = "subscriptions";
   let initializedBillingTab = false;
   let subscriptionMaxDrafts = new Map<string, string>();
+  // After a change the field shows the saved maximum again, unless another one
+  // was typed meanwhile.
+  const showSavedMaximum: SubmitFunction = ({ formData }) => {
+    const username = String(formData.get("starUsername"));
+    const sent = subscriptionMaxDrafts.get(username);
+    return async ({ result, update }) => {
+      await update({ reset: false });
+      if (
+        result.type === "success" &&
+        subscriptionMaxDrafts.get(username) === sent
+      ) {
+        subscriptionMaxDrafts.delete(username);
+        subscriptionMaxDrafts = subscriptionMaxDrafts;
+      }
+    };
+  };
   // Live, spread-adjusted 2Z-per-ZEC rate from /api/pricing/ (issue ).
   // Seeded from SSR only (reading localStorage here would diverge from the
   // server render and cause a hydration mismatch); the cached price and live
@@ -2261,7 +2277,7 @@
                             method="POST"
                             action="?/updateSubscription"
                             class="flex items-end gap-2"
-                            use:enhance={keepAmount}
+                            use:enhance={showSavedMaximum}
                           >
                             <input
                               type="hidden"
@@ -2315,7 +2331,11 @@
                           </form>
                         {/if}
 
-                        <form method="POST" action="?/unsubscribe" use:enhance>
+                        <form
+                          method="POST"
+                          action="?/unsubscribe"
+                          use:enhance={showSavedMaximum}
+                        >
                           <input
                             type="hidden"
                             name="starUsername"
