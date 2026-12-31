@@ -5,8 +5,10 @@ Three things are pinned here: a stored photo is the right way up and carries
 no location, whatever else the file relied on to render (colour profile,
 transparency, animation) is still there, and an image past
 `UPLOAD_MAX_IMAGE_PIXELS` is refused from its header, before any pixels are
-decoded. The memory test keeps the cost of an ordinary photo a small multiple
-of its bitmap.
+decoded. The memory tests keep the cost of an ordinary photo a small multiple
+of its bitmap, and the cost of a copy independent of its size.
+
+HEIC and AVIF have a file of their own, `test_heif_metadata.py`.
 """
 import json
 import struct
@@ -21,7 +23,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from dj.apps.kyc.validation import IDENTITY_PHOTO_TYPES, validate_kyc_upload
-from dj.apps.uploads.image_metadata import remove_exif_data
+from dj.apps.uploads.icc_profile import colour_only
+from dj.apps.uploads.image_metadata import remove_metadata
 from dj.apps.uploads.models import GenericFile
 from dj.apps.uploads.validation import (
     ImageTooLargeError,
@@ -71,8 +74,8 @@ def _encoded(image, fmt, **options):
 
 
 def _strip(data):
-    out = remove_exif_data(BytesIO(data))
-    return None if out is None else out.getvalue()
+    out = remove_metadata(BytesIO(data))
+    return None if out is None else out.read()
 
 
 def _upright(image):
@@ -93,7 +96,9 @@ def _assert_no_metadata(data, *, orientation=None):
         exif = image.getexif()
         assert dict(exif) == ({ORIENTATION: orientation} if orientation else {})
         assert not exif.get_ifd(GPS)
-        assert not {"xmp", "XML:com.adobe.xmp", "comment"} & image.info.keys()
+        assert not {
+            "xmp", "XML:com.adobe.xmp", "comment", "photoshop",
+        } & image.info.keys()
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +203,7 @@ def test_the_colour_profile_is_kept(fmt, orientation):
     stored = _strip(_encoded(
         _picture(), fmt, icc_profile=SRGB, exif=_exif(orientation)))
     with Image.open(BytesIO(stored)) as image:
-        assert image.info["icc_profile"] == SRGB
+        assert image.info["icc_profile"] == colour_only(SRGB)
 
 
 @pytest.mark.parametrize("orientation", [1, 6])
@@ -266,8 +271,8 @@ def test_unreadable_exif_is_still_removed():
     _assert_no_metadata(_strip(source))
 
 
-@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
-def test_a_file_without_exif_is_stored_as_it_came(fmt):
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "GIF"])
+def test_a_file_without_metadata_is_stored_as_it_came(fmt):
     assert _strip(_encoded(_picture(), fmt)) is None
 
 
@@ -278,6 +283,315 @@ def test_a_multi_picture_jpeg_keeps_only_the_photo():
     _assert_no_metadata(stored)
     with Image.open(BytesIO(stored)) as image:
         assert (image.format, image.size) == ("JPEG", (16, 32))
+
+
+# ---------------------------------------------------------------------------
+# Metadata outside EXIF
+# ---------------------------------------------------------------------------
+
+XMP = b"<x:xmpmeta><exif:GPSLatitude>35,7.05N CameraMaker</x:xmpmeta>"
+IPTC = b"Photoshop 3.0\x008BIM\x04\x04\0\0\0\x0bCameraMaker\0"
+
+
+def _jpeg_segment(marker, data):
+    return bytes([0xFF, marker]) + struct.pack(">H", len(data) + 2) + data
+
+
+def _after(data, prefix_length, *parts):
+    return data[:prefix_length] + b"".join(parts) + data[prefix_length:]
+
+
+def _jpeg_with_everything(**options):
+    """Every segment a camera or an editor adds, and a file behind it."""
+    plain = _encoded(
+        _picture(), "JPEG", quality=95, icc_profile=SRGB, **options)
+    assert plain[2:4] == b"\xff\xe0"  # JFIF, 18 bytes with its marker
+    return _after(
+        plain, 20,
+        _jpeg_segment(0xE0, b"JFXX\0\x10CameraMaker"),
+        _jpeg_segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0" + XMP),
+        _jpeg_segment(0xE1, b"http://ns.adobe.com/xmp/extension/\0" + XMP),
+        _jpeg_segment(0xE2, b"MPF\0CameraMaker"),
+        _jpeg_segment(0xEB, b"JP\0\0CameraMaker"),
+        _jpeg_segment(0xED, IPTC),
+        _jpeg_segment(0xFE, b"CameraMaker"),
+    ) + b"\0\0\0\x18ftypmp42 CameraMaker"
+
+
+@pytest.mark.parametrize("progressive", [False, True])
+def test_a_jpeg_without_exif_loses_the_rest_and_keeps_its_pixels(
+        progressive):
+    source = _jpeg_with_everything(progressive=progressive)
+    assert b"CameraMaker" in source
+
+    stored = _strip(source)
+
+    assert stored == _encoded(
+        _picture(), "JPEG", quality=95, progressive=progressive,
+        icc_profile=colour_only(SRGB))
+
+
+def test_a_comment_between_two_scans_is_found():
+    plain = _encoded(_picture(), "JPEG", progressive=True)
+    second_scan = plain.index(b"\xff\xda", plain.index(b"\xff\xda") + 2)
+    source = _after(plain, second_scan, _jpeg_segment(0xFE, b"CameraMaker"))
+    assert _strip(source) == plain
+
+
+@pytest.mark.parametrize("restart_marker_blocks", [0, 1])
+def test_jpeg_pixel_data_is_copied_across_blocks(restart_marker_blocks):
+    """The scan is searched in 64 KiB steps; its markers may straddle two."""
+    noise = Image.effect_noise((700, 700), 90)
+    plain = _encoded(
+        noise, "JPEG", quality=100,
+        restart_marker_blocks=restart_marker_blocks)
+    assert len(plain) > 5 * 64 * 1024
+    for padding in range(4):
+        comment = _jpeg_segment(0xFE, bytes(padding + 65000))
+        assert _strip(_after(plain, 2, comment)) == plain
+    scan = plain.index(b"\xff\xda") + 10
+    for extra in range(4):
+        fill = b"\x11" * (2 * 64 * 1024 - 3 + extra - (len(plain) - 2 - scan)
+                          % (64 * 1024))
+        source = plain[:-2] + fill + b"\xff\xd9"
+        assert _strip(source + b"CameraMaker") == source
+
+
+def test_a_profile_in_several_jpeg_segments_is_kept():
+    table = b"mft2" + bytes(range(256)) * 600
+    profile = _profile({b"A2B0": table, b"desc": b"desc" + bytes(100)})
+    assert len(profile) > 2 * 0xFFFF
+    source = _encoded(_picture(), "JPEG", icc_profile=profile)
+    with Image.open(BytesIO(_strip(source))) as image:
+        assert image.info["icc_profile"] == colour_only(profile)
+        assert table in image.info["icc_profile"]
+
+
+def test_png_text_and_time_are_removed():
+    from PIL.PngImagePlugin import PngInfo
+    text = PngInfo()
+    text.add_text("Comment", "CameraMaker")
+    text.add_text("Raw profile type iptc", "CameraMaker", zip=True)
+    text.add_itxt("XML:com.adobe.xmp", XMP.decode())
+    source = _encoded(_picture(), "PNG", pnginfo=text, icc_profile=SRGB)
+    source = _after(
+        source, 33, _png_chunk(b"tIME", bytes(7)),
+        _png_chunk(b"sPLT", b"CameraMaker\0\x08"),
+        _png_chunk(b"caBX", b"CameraMaker"))
+    stored = _strip(source + b"CameraMaker")
+    assert stored == _encoded(
+        _picture(), "PNG", icc_profile=colour_only(SRGB))
+
+
+def test_webp_metadata_is_removed_inside_frames_too():
+    frames = [_picture(), _picture(colors=(WHITE, RED, GREEN, BLUE))]
+    source = _encoded(
+        frames[0], "WEBP", save_all=True, append_images=frames[1:],
+        lossless=True, xmp=XMP)
+    extra = b"META" + struct.pack("<I", 11) + b"CameraMaker\0"
+    start = source.index(b"ANMF")
+    length = struct.unpack("<I", source[start + 4:start + 8])[0]
+    source = (
+        source[:start + 4] + struct.pack("<I", length + len(extra))
+        + source[start + 8:start + 8 + length] + extra
+        + source[start + 8 + length:])
+    source = b"RIFF" + struct.pack("<I", len(source) - 8) + source[8:]
+
+    stored = _strip(source)
+
+    _assert_no_metadata(stored)
+    assert stored == _encoded(
+        frames[0], "WEBP", save_all=True, append_images=frames[1:],
+        lossless=True)
+
+
+def test_gif_comments_and_xmp_are_removed():
+    frames = [
+        _picture("P"), _picture("P", colors=(WHITE, RED, GREEN, BLUE))]
+    plain = _encoded(
+        frames[0], "GIF", save_all=True, append_images=frames[1:],
+        duration=[100, 200], loop=3)
+    with_comment = _encoded(
+        frames[0], "GIF", save_all=True, append_images=frames[1:],
+        duration=[100, 200], loop=3, comment=b"CameraMaker" * 40)
+    assert b"NETSCAPE2.0" in plain
+    # XMP in a GIF is not in blocks. It ends in 256 bytes that, read as a
+    # block length at any point, lead to the end.
+    xmp = (b"\x21\xff\x0bXMP DataXMP" + XMP + b"\x01"
+           + bytes(range(255, -1, -1)) + b"\0")
+    end = plain.index(b"\x21\xf9")
+    text = b"\x21\x01\x0c" + bytes(12) + b"\x0bCameraMaker\0"
+
+    assert _strip(with_comment) == plain
+    assert _strip(_after(plain, end, xmp)) == plain
+    assert _strip(_after(plain, end, text)) == plain
+    assert _strip(plain + b"CameraMaker") == plain
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "GIF"])
+def test_a_second_pass_changes_nothing(fmt):
+    options = {} if fmt == "GIF" else {"icc_profile": SRGB, "xmp": XMP}
+    source = _encoded(_picture(), fmt, comment=b"CameraMaker", **options)
+    stored = _strip(source)
+    assert _strip(stored or source) is None
+
+
+# ---------------------------------------------------------------------------
+# Colour profiles
+# ---------------------------------------------------------------------------
+
+def _profile(tags):
+    """A version 2 RGB display profile."""
+    table, data = b"", b""
+    offset = 132 + 12 * len(tags)
+    for kind, value in tags.items():
+        table += kind + struct.pack(">II", offset + len(data), len(value))
+        data += value + bytes(-len(value) % 4)
+    header = bytearray(SRGB[:128])
+    header[:4] = struct.pack(">I", offset + len(data))
+    header[48:56] = b"MAKRMODL"
+    header[80:84] = b"ownr"
+    return bytes(header) + struct.pack(">I", len(tags)) + table + data
+
+
+def test_a_colour_profile_keeps_its_numbers_and_no_names():
+    tags = {
+        b"desc": b"desc\0\0\0\0\0\0\0\x0cCameraMaker" + bytes(80),
+        b"cprt": b"text\0\0\0\0CameraMaker\0",
+        b"mmod": b"mmod\0\0\0\0CameraMaker",
+        b"dmnd": b"desc\0\0\0\0\0\0\0\x0cCameraMaker" + bytes(80),
+        b"wtpt": b"XYZ \0\0\0\0" + bytes(range(12)),
+        b"rTRC": b"curv\0\0\0\0\0\0\0\x01\x02\x33",
+    }
+    source = _profile(tags)
+
+    kept = colour_only(source)
+
+    assert len(kept) == len(source)
+    assert colour_only(kept) == kept
+    for text in (b"CameraMaker", b"MAKR", b"MODL", b"ownr", b"mmod", b"dmnd"):
+        assert text not in kept
+    assert kept[24:36] == struct.pack(">6H", 2000, 1, 1, 0, 0, 0)
+    found = {
+        kept[at:at + 4]: struct.unpack(">II", kept[at + 4:at + 12])
+        for at in range(132, 132 + 12 * int.from_bytes(kept[128:132]), 12)
+    }
+    assert found.keys() == {b"desc", b"cprt", b"wtpt", b"rTRC"}
+    for kind in (b"wtpt", b"rTRC"):
+        start, length = found[kind]
+        assert kept[start:start + length] == tags[kind]
+
+
+def test_a_reduced_profile_converts_colours_the_same_way():
+    image = _picture()
+    lab = ImageCms.createProfile("LAB")
+
+    def convert(profile):
+        return ImageCms.profileToProfile(
+            image, ImageCms.ImageCmsProfile(BytesIO(profile)), lab,
+            outputMode="LAB").tobytes()
+
+    assert b"sRGB" not in colour_only(SRGB)
+    assert convert(colour_only(SRGB)) == convert(SRGB)
+
+
+@pytest.mark.parametrize("data", [
+    b"", b"CameraMaker" * 30, SRGB[:200], SRGB[:131],
+    SRGB[:128] + b"\xff\xff\xff\xff" + SRGB[132:],
+])
+def test_a_damaged_colour_profile_is_dropped(data):
+    assert colour_only(data) is None
+    for fmt in ("JPEG", "PNG", "WEBP"):
+        stored = _strip(_encoded(_picture(), fmt, icc_profile=data))
+        if data:
+            with Image.open(BytesIO(stored)) as image:
+                assert "icc_profile" not in image.info
+                image.load()
+
+
+# ---------------------------------------------------------------------------
+# Files that cannot be decoded
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("orientation", [1, 6])
+def test_a_jpeg_that_is_cut_short_loses_its_metadata(
+        orientation, monkeypatch):
+    noise = Image.effect_noise((320, 160), 60).convert("RGB")
+    source = _encoded(
+        noise, "JPEG", quality=95, exif=_exif(orientation), xmp=XMP,
+        icc_profile=SRGB)
+    source = source[:len(source) // 2]
+    with pytest.raises(OSError), Image.open(BytesIO(source)) as image:
+        image.load()
+
+    stored = _strip(source)
+
+    monkeypatch.setattr("PIL.ImageFile.LOAD_TRUNCATED_IMAGES", True)
+    _assert_no_metadata(
+        stored, orientation=orientation if orientation != 1 else None)
+    with Image.open(BytesIO(source)) as before, \
+            Image.open(BytesIO(stored)) as after:
+        assert after.info["icc_profile"] == colour_only(SRGB)
+        assert _same(_upright(after), _upright(before))
+
+
+@pytest.mark.parametrize("orientation", [1, 6])
+@pytest.mark.parametrize("damage", ["cut", "changed"])
+def test_a_png_that_cannot_be_decoded_loses_its_metadata(
+        damage, orientation):
+    source = _encoded(
+        Image.effect_noise((64, 64), 60), "PNG", exif=_exif(orientation))
+    if damage == "cut":
+        source = source[:-200]
+    else:
+        at = source.index(b"IDAT") + 100
+        source = source[:at] + b"\xff" * 50 + source[at + 50:]
+        # The metadata may also be at the end of a file like that.
+        source = _after(
+            source, len(source) - 12, _png_chunk(b"tEXt", b"a\0CameraMaker"))
+    with pytest.raises((OSError, SyntaxError)), \
+            Image.open(BytesIO(source)) as image:
+        image.load()
+
+    stored = _strip(source)
+
+    assert b"CameraMaker" not in stored
+    with Image.open(BytesIO(stored)) as image:
+        assert image.size == (64, 64)
+        assert "exif" in image.info or orientation == 1
+        if orientation == 6:
+            assert dict(image.getexif()) == {ORIENTATION: 6}
+
+
+def test_a_gif_that_is_cut_short_loses_its_metadata():
+    source = _encoded(
+        Image.effect_noise((64, 64), 60), "GIF", comment=b"CameraMaker")
+    assert b"CameraMaker" in source
+    stored = _strip(source[:-1000])
+    assert b"CameraMaker" not in stored
+    with Image.open(BytesIO(stored)) as image:
+        assert image.size == (64, 64)
+
+
+def test_a_jpeg_without_a_picture_is_refused():
+    header = _encoded(_picture(), "JPEG", exif=_exif(1))
+    header = header[:header.index(b"\xff\xda")]
+    with pytest.raises(ValueError, match="no picture"):
+        remove_metadata(BytesIO(header))
+
+
+@pytest.mark.parametrize("limit,fmt", [
+    ("_MAX_JPEG_SEGMENTS", "JPEG"),
+    ("_MAX_CHUNKS", "PNG"),
+    ("_MAX_CHUNKS", "WEBP"),
+    ("_MAX_GIF_BLOCKS", "GIF"),
+])
+def test_a_file_in_too_many_parts_is_refused(limit, fmt, monkeypatch):
+    options = {} if fmt == "GIF" else {"xmp": XMP}
+    source = _encoded(_picture(), fmt, **options)
+    monkeypatch.setattr(f"dj.apps.uploads.image_metadata.{limit}", 1)
+    with pytest.raises(ValueError, match="too many"):
+        remove_metadata(BytesIO(source))
 
 
 # ---------------------------------------------------------------------------
@@ -349,7 +663,7 @@ def test_pillows_own_threshold_still_applies(settings, no_decoding):
 def test_metadata_removal_applies_the_bound_itself(settings, no_decoding):
     settings.UPLOAD_MAX_IMAGE_PIXELS = 100
     with pytest.raises(ImageTooLargeError):
-        remove_exif_data(BytesIO(_encoded(_picture(), "PNG", exif=_exif(6))))
+        remove_metadata(BytesIO(_encoded(_picture(), "PNG", exif=_exif(6))))
 
 
 def test_identity_documents_have_the_same_bound(no_decoding):
@@ -403,6 +717,56 @@ def test_an_uploaded_photo_is_stored_without_its_metadata(
         assert _upright(image).size == (16, 32)
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("url_name", ["uploads_single_public", "uploads_handle"])
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "GIF"])
+def test_other_metadata_is_not_stored_either(
+        client, creator_factory, url_name, fmt):
+    client.force_login(creator_factory(username="kevin"))
+    options = {"comment": b"CameraMaker"} if fmt == "GIF" else {"xmp": XMP}
+    data = _encoded(_picture(), fmt, **options)
+    if fmt == "PNG":
+        data = _after(data, 33, _png_chunk(b"tEXt", b"a\0CameraMaker"))
+    assert b"CameraMaker" in data
+    response = _post(client, url_name, data, fmt)
+    assert response.status_code == 201, response.content
+    with GenericFile.objects.get().file.open("rb") as handle:
+        stored = handle.read()
+    _assert_no_metadata(stored)
+    with Image.open(BytesIO(data)) as before, \
+            Image.open(BytesIO(stored)) as after:
+        assert _same(after.convert("RGB"), before.convert("RGB"))
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("url_name", ["uploads_single_public", "uploads_handle"])
+def test_a_jpeg_that_is_cut_short_is_stored_without_its_metadata(
+        client, creator_factory, url_name):
+    client.force_login(creator_factory(username="kevin"))
+    data = _encoded(
+        Image.effect_noise((320, 160), 60), "JPEG", exif=_exif(6), xmp=XMP)
+    response = _post(client, url_name, data[:len(data) // 2], "JPEG")
+    assert response.status_code == 201, response.content
+    with GenericFile.objects.get().file.open("rb") as handle:
+        stored = handle.read()
+    assert b"CameraMaker" not in stored
+    with Image.open(BytesIO(stored)) as image:
+        assert dict(image.getexif()) == {ORIENTATION: 6}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("url_name", ["uploads_single_public", "uploads_handle"])
+def test_an_image_that_cannot_be_cleaned_gets_a_400_that_says_why(
+        client, creator_factory, url_name):
+    client.force_login(creator_factory(username="kevin"))
+    data = _encoded(_picture(), "JPEG", exif=_exif(1))
+    response = _post(
+        client, url_name, data[:data.index(b"\xff\xda")], "JPEG")
+    assert response.status_code == 400
+    assert "could not be removed" in response.json()["detail"]
+    assert not GenericFile.objects.exists()
+
+
 # ---------------------------------------------------------------------------
 # Memory
 # ---------------------------------------------------------------------------
@@ -416,8 +780,62 @@ def test_removal_never_turns_pixels_into_python_objects():
     data = _encoded(Image.new("RGB", (1000, 1000), RED), "JPEG", exif=_exif(6))
     tracemalloc.start()
     try:
-        remove_exif_data(BytesIO(data))
+        remove_metadata(BytesIO(data))
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
     assert peak < 1024 * 1024
+
+
+def _large(fmt, mebibytes):
+    """A 63 megapixel image whose encoded pixels take up `mebibytes`."""
+    size, filler = (9000, 7000), b"\x55" * (mebibytes * 1024 * 1024)
+    if fmt == "PNG":
+        plain = _declared(*size)
+        return _after(
+            plain, 33, _png_chunk(b"tEXt", b"a\0CameraMaker"),
+            _png_chunk(b"IDAT", filler))
+    if fmt == "JPEG":
+        plain = bytearray(_encoded(_picture(), "JPEG", xmp=XMP))
+        frame = plain.index(b"\xff\xc0")
+        plain[frame + 5:frame + 9] = struct.pack(">HH", *reversed(size))
+        return bytes(plain[:-2]) + filler + b"\xff\xd9"
+    if fmt == "GIF":
+        plain = _encoded(_picture(), "GIF", comment=b"CameraMaker")
+        plain = plain[:6] + struct.pack("<HH", *size) + plain[10:-2]
+        return plain + b"\xff" * (len(filler) // 256 * 256) + b"\0;"
+    # WebP: a lossless picture's size is in its first bytes.
+    header = b"\x2f" + struct.pack(
+        "<I", (size[0] - 1) | (size[1] - 1) << 14)
+    pixels = b"VP8L" + struct.pack("<I", len(filler) + 6) + header + filler
+    pixels += b"\0"
+    flags = b"VP8X" + struct.pack("<II", 10, 0x04)
+    flags += struct.pack("<I", size[0] - 1)[:3]
+    flags += struct.pack("<I", size[1] - 1)[:3]
+    xmp = b"XMP " + struct.pack("<I", len(XMP)) + XMP + bytes(len(XMP) & 1)
+    body = b"WEBP" + flags + pixels + xmp
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "GIF", "WEBP"])
+def test_a_copy_costs_the_same_memory_whatever_the_size(
+        fmt, settings, monkeypatch, no_decoding):
+    """No bitmap, and only a few blocks of the file at a time."""
+    from dj.apps.uploads import image_metadata
+
+    source = BytesIO(_large(fmt, 24))
+    # Opening a WebP reads the whole file; that is Pillow's, and not new.
+    output = image_metadata._new_file()
+    tracemalloc.start()
+    try:
+        image_metadata._COPIERS[fmt](source, output, 1)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert output.tell() > 24 * 1024 * 1024 or fmt == "WEBP"
+    output.seek(0)
+    assert b"CameraMaker" not in output.read()
+    assert peak < 8 * 1024 * 1024
+    # And the whole of it, which decides that a copy is what this needs.
+    if fmt != "WEBP":
+        assert b"CameraMaker" not in remove_metadata(source).read()

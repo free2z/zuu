@@ -139,8 +139,8 @@ export const PASSTHROUGH_COVER_TYPES: readonly string[] = [
  * `GET /api/uploads/limits/` publishes), so passing it through would
  * promise the creator a success and hand them a rejection. Above the free
  * paid tier the request ceiling is 250MiB (including multipart overhead), and
- * `remove_exif_data` reads the whole file into memory in the request process —
- * so "it fit in 2048px" is not a reason to forward an arbitrarily large file
+ * the API rewrites the whole file without its metadata before it answers — so
+ * "it fit in 2048px" is not a reason to forward an arbitrarily large file
  * either.
  *
  * 4MiB sits under the tightest of those ceilings with room for the multipart

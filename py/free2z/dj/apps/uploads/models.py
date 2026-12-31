@@ -36,7 +36,7 @@ IMAGE_MIME_TYPES = [
     # ['image/x-icon', 'image/x-icon'],
 ]
 
-EXIF_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+IMAGE_MIME_TYPE_VALUES = frozenset(pair[0] for pair in IMAGE_MIME_TYPES)
 
 # https://developer.mozilla.org/en-US/docs/Web/HTTP/Basics_of_HTTP/MIME_types#audio_and_video_types
 VIDEO_MIME_TYPES = [

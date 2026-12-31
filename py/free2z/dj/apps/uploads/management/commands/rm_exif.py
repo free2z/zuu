@@ -2,17 +2,17 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand
 
-from dj.apps.uploads.image_metadata import remove_exif_data
-from dj.apps.uploads.models import EXIF_TYPES, GenericFile
+from dj.apps.uploads.image_metadata import remove_metadata
+from dj.apps.uploads.models import IMAGE_MIME_TYPE_VALUES, GenericFile
 
 
 class Command(BaseCommand):
-    help = 'Removes EXIF data from all image files'
+    help = 'Removes embedded metadata from all image files'
 
     def handle(self, *args, **options):
-        self.stdout.write('Starting EXIF data removal process...')
+        self.stdout.write('Starting metadata removal process...')
         image_files = GenericFile.objects.filter(
-            mime_type__in=EXIF_TYPES,
+            mime_type__in=IMAGE_MIME_TYPE_VALUES,
             # owner__username="skylar"
         )
         count = image_files.count()
@@ -25,7 +25,7 @@ class Command(BaseCommand):
 
             try:
                 original_file = file_obj.file
-                altered_image = remove_exif_data(original_file)
+                altered_image = remove_metadata(original_file)
 
                 if altered_image:
                     # Get the relative path of the file in the storage
@@ -43,4 +43,4 @@ class Command(BaseCommand):
             except Exception as e:
                 self.stderr.write(f'Error processing file {file_obj.file.name}: {e}')
             print(f'{processed} / {count}')
-        self.stdout.write('EXIF data removal process completed.')
+        self.stdout.write('Metadata removal process completed.')

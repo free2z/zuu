@@ -852,7 +852,7 @@ def test_phone_photos_with_an_mpf_segment_upload_successfully(
     6.4% of a real 512-file JPEG corpus on the primary upload path.
 
     This goes through `single_public_upload_handle`, which also runs
-    `try_strip_metadata` -> `remove_exif_data` for image/jpeg, so it covers
+    `strip_metadata` -> `remove_metadata` for image/jpeg, so it covers
     the Pillow save/round-trip of an MPO as well as the accept decision.
     """
     creator = creator_factory(username="kevin")
