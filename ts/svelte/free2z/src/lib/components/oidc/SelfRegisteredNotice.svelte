@@ -3,11 +3,9 @@
    * The consent-screen notice for an app that registered itself through the
    * open registration endpoint: nobody has checked its name or developer, so
    * the page says so and shows where the access goes.
-   *
-   * `host` comes from the backend already written as a browser writes it
-   * (ASCII, lowercase) and is shown whole, never shortened.
    */
   import { tStore as t } from "$lib/i18n";
+  import RedirectDestination from "$lib/components/oidc/RedirectDestination.svelte";
 
   /** Omitted where approving sends nothing to the app directly. */
   export let host: string | null | undefined = undefined;
@@ -29,24 +27,7 @@
     )}
   </p>
   {#if host}
-    <p>
-      {kind === "https"
-        ? $t(
-            "oauth.selfRegistered.site",
-            "If you allow access, it is sent to this site:",
-          )
-        : $t(
-            "oauth.selfRegistered.device",
-            "If you allow access, it is sent to an app on this device:",
-          )}
-      <strong
-        class="block font-mono break-all"
-        dir="ltr"
-        data-testid="oauth-self-registered-host"
-      >
-        {host}
-      </strong>
-    </p>
+    <RedirectDestination {host} {kind} />
     <p>
       {$t(
         "oauth.selfRegistered.check",

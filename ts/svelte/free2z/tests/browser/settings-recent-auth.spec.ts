@@ -170,6 +170,126 @@ test("removing the recovery email asks for a fresh sign-in, then succeeds", asyn
   await expect(page).toHaveURL(SETTINGS);
 });
 
+test("turning MFA on asks for a fresh sign-in, and both ways say what was signed out", async ({
+  page,
+}) => {
+  let recent = false;
+  let enabled = false;
+  const removals: unknown[] = [];
+  const ended = { message: "ok", other_sessions_ended: true };
+  let resent = 0;
+  await page.route("**/api/emails/resend", (route) => {
+    resent += 1;
+    return resent === 1
+      ? route.fulfill({
+          status: 429,
+          json: { detail: "Please try again in a few minutes." },
+        })
+      : route.fulfill({ status: 204 });
+  });
+  await page.context().addCookies([
+    {
+      name: "sessionid",
+      value: "billing-fixture-session",
+      domain: "127.0.0.1",
+      path: "/",
+    },
+  ]);
+  await page.route("**/api/auth/login/", (route) => {
+    recent = true;
+    return route.fulfill({ json: { key: "session" } });
+  });
+  await page.route("**/api/auth/user/", (route) =>
+    route.fulfill({
+      json: { id: 8106, username: USER, full_name: "Fixture Owner" },
+    }),
+  );
+  await page.route("**/api/emails/password-is-set", (route) =>
+    route.fulfill({ json: { password_set: true } }),
+  );
+  await page.route("**/api/otp/status/", (route) =>
+    route.fulfill({ json: { enabled } }),
+  );
+  await page.route("**/api/otp/setup/", (route) =>
+    recent
+      ? route.fulfill({
+          status: 201,
+          json: {
+            otp_uri: "otpauth://totp/Free2Z:fixture?secret=FIXTURE",
+            secret: "FIXTURE",
+          },
+        })
+      : route.fulfill({ status: 401, json: CHALLENGE }),
+  );
+  await page.route("**/api/otp/enable/", (route) => {
+    enabled = true;
+    return route.fulfill({
+      json: { ...ended, email_confirmation_ended: true },
+    });
+  });
+  await page.route("**/api/otp/disable/", (route) => {
+    removals.push(route.request().postDataJSON());
+    enabled = false;
+    return route.fulfill({ json: ended });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const recoveryReads = await installSettingsAccountFixture(page);
+  await openHydratedSettings(page, SETTINGS, recoveryReads, "Security");
+
+  await page.getByRole("button", { name: "Activate MFA" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Turning on MFA needs a recent sign-in");
+  await dialog.locator("#username").fill(USER);
+  await dialog.locator("#password").fill("correct-password");
+  await dialog.getByRole("button", { name: "Log in", exact: true }).click();
+
+  // The sign-in carries straight on to the setup.
+  await expect(dialog.locator("#mfaSecret")).toHaveValue("FIXTURE");
+  await expect(dialog.getByTestId("mfa-signs-out-elsewhere")).toContainText(
+    "signs you out on your other devices",
+  );
+  await dialog.locator("#mfaToken").fill("123456");
+  const signedOut = page.locator("[data-sonner-toast]").filter({
+    hasText: "You were signed out on your other devices.",
+  });
+  await expect(signedOut.filter({ hasText: "MFA enabled." })).toContainText(
+    "Connected apps must ask for access again.",
+  );
+
+  // A pending email confirmation ended too, and a new link is one click away.
+  const emailLink = page.getByTestId("mfa-email-link-ended");
+  await expect(emailLink).toContainText("no longer works");
+  const resend = emailLink.getByRole("button", { name: "Resend Confirmation" });
+  await resend.click();
+  await expect(
+    page.getByText("Please try again in a few minutes."),
+  ).toBeVisible();
+  // Notices like these stay until they are closed, two at a time.
+  for (const text of ["MFA enabled.", "Please try again in a few minutes."]) {
+    await page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: text })
+      .getByRole("button", { name: "Close notification" })
+      .click();
+  }
+
+  await page.getByRole("button", { name: "Manage Settings" }).click();
+  const disable = dialog.getByRole("button", { name: "Disable MFA" });
+  await expect(disable).toBeDisabled();
+  await dialog
+    .getByRole("button", { name: "Use your password instead" })
+    .click();
+  await dialog.locator("#mfaPassword").fill("correct-password");
+  await disable.click();
+  await expect(signedOut.filter({ hasText: "MFA disabled." })).toBeVisible();
+  // The offer stays through a second change, until a new link is sent.
+  await expect(emailLink).toBeVisible();
+  await resend.click();
+  await expect(emailLink).toHaveCount(0);
+  expect(resent).toBe(2);
+  expect(removals).toEqual([{ password: "correct-password" }]);
+});
+
 for (const method of [
   "wallet",
   "google",

@@ -23,6 +23,21 @@ const MFAManager: React.FC = () => {
     const queryClient = useQueryClient();
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
 
+    const announce = (change: string, response: {
+        data?: { other_sessions_ended?: boolean, email_confirmation_ended?: boolean }
+    }) => setSnackbar({
+        open: true,
+        severity: 'success',
+        message: [
+            change,
+            response.data?.other_sessions_ended === true
+            && 'You were signed out on your other devices, and connected apps must ask for access again.',
+            response.data?.email_confirmation_ended === true
+            && 'The link mailed to confirm your email address no longer works; send a new one from your email settings.',
+        ].filter(Boolean).join(' '),
+        duration: 12000,
+    });
+
     const isXS = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
 
 
@@ -45,10 +60,11 @@ const MFAManager: React.FC = () => {
 
     // Verify MFA setup
     const { mutate: verifyMFA, isLoading: isVerifying, error: verifyError } = useMutation(() => axios.post('/api/otp/enable/', { token }), {
-        onSuccess: () => {
+        onSuccess: (response) => {
             setOpen(false);
             setToken('');
             queryClient.setQueryData('mfaStatus', { enabled: true });
+            announce('MFA enabled.', response);
         }
     });
 
@@ -65,7 +81,9 @@ const MFAManager: React.FC = () => {
     };
 
     const errorMessage = (error: unknown) => {
-        return (error as Error).message || 'An unknown error occurred';
+        // CreatorLoginModal's interceptor rejects with the response itself.
+        const refused = error as { data?: { detail?: string, message?: string }, message?: string } | undefined;
+        return refused?.data?.detail || refused?.data?.message || refused?.message || 'An unknown error occurred';
     };
 
 
@@ -127,6 +145,9 @@ const MFAManager: React.FC = () => {
                     <Button variant="contained" color="primary" onClick={handleSetupClick} disabled={isSettingUp}>
                         Setup MFA
                     </Button>
+                    {setupError && !open ? (
+                        <Alert severity="error">{errorMessage(setupError)}</Alert>
+                    ) : null}
                 </Stack>
             )
             }
@@ -224,6 +245,7 @@ const MFAManager: React.FC = () => {
             <DisableMFADialog
                 open={disableOpen}
                 onClose={() => setDisableOpen(false)}
+                onDisabled={(response) => announce('MFA disabled.', response)}
                 hasPassword={passwordIsSet !== false}
                 fullScreen={isXS}
             />

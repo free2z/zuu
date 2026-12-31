@@ -10,8 +10,9 @@ account.
 
 from __future__ import annotations
 
-from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
+
+from dj.apps.g12f.usernames import username_unavailable
 
 from . import policy
 from .reservation import SOURCE_CLAIMED, STATUS_BOUND, handle_taken
@@ -82,11 +83,7 @@ def claim(user, handle) -> str:
 
     if handle_taken(handle):
         raise ClaimRefused(CLAIM_TAKEN)
-    if (
-        get_user_model()._default_manager.filter(username__iexact=handle)
-        .exclude(pk=user.pk)
-        .exists()
-    ):
+    if username_unavailable(handle, account_id=user.pk):
         raise ClaimRefused(CLAIM_TAKEN)
 
     try:

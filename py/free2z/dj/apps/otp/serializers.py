@@ -18,15 +18,30 @@ class DisableOTPRequestSerializer(serializers.Serializer):
     )
 
 
-class OTPMessageSerializer(serializers.Serializer):
-    message = serializers.CharField()
-
-
 class OTPErrorSerializer(serializers.Serializer):
     """A refusal. The reason is in ``message`` or in ``detail``."""
 
     message = serializers.CharField(required=False)
     detail = serializers.CharField(required=False)
+
+
+class OTPChangedSerializer(serializers.Serializer):
+    """Two-factor authentication was turned on or off."""
+
+    message = serializers.CharField()
+    other_sessions_ended = serializers.BooleanField(
+        help_text=(
+            "The account was signed out everywhere except here, and its "
+            "connected apps must ask for access again. False when nothing "
+            "changed, such as abandoning a setup that was never confirmed."
+        ),
+    )
+    email_confirmation_ended = serializers.BooleanField(
+        help_text=(
+            "An address was waiting to be confirmed, and the link mailed for "
+            "it no longer works. `POST /api/emails/resend` sends a new one."
+        ),
+    )
 
 
 class PasswordTokenLoginSerializer(serializers.Serializer):

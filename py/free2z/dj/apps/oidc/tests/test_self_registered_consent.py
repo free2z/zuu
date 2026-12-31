@@ -15,7 +15,9 @@ from dj.apps.oidc.mcp import create_link_intent
 from dj.apps.oidc.models import F2ZApplication
 from dj.apps.oidc.scopes import mcp_resource
 
-from .conftest import LOOPBACK_REQUESTED, PRIVATE_SCHEME_REDIRECT, WEB_REDIRECT, Flow
+from .conftest import (
+    LOOPBACK_REQUESTED, PRIVATE_SCHEME_REDIRECT, WEB_REDIRECT, Flow, record_sign_in,
+)
 from .test_mcp_connections import SCOPES, issue
 
 pytestmark = pytest.mark.django_db
@@ -31,6 +33,7 @@ def register(redirect, **extra):
 def consent_for(client, user, app, redirect, scope=SCOPES, **params):
     if "mcp:" in scope:
         params["resource"] = mcp_resource()
+        record_sign_in(client, user)
     answer = Flow(client, user, app, redirect_uri=redirect, scope=scope).evaluate(**params)
     assert answer.status_code == 200, answer.content
     assert answer.json()["action"] == "consent", answer.json()

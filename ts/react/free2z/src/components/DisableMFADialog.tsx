@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import axios from 'axios';
+import axios, { AxiosResponse } from 'axios';
 import { useMutation, useQueryClient } from 'react-query';
 import {
     Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText,
@@ -40,13 +40,14 @@ function refusalMessage(response: any): string {
 interface DisableMFADialogProps {
     open: boolean;
     onClose: () => void;
+    onDisabled: (response: AxiosResponse) => void;
     /** Whether the account has a password to offer in place of a code. */
     hasPassword: boolean;
     fullScreen?: boolean;
 }
 
 const DisableMFADialog: React.FC<DisableMFADialogProps> = ({
-    open, onClose, hasPassword, fullScreen,
+    open, onClose, onDisabled, hasPassword, fullScreen,
 }) => {
     const [proof, setProof] = useState<Proof>('code');
     const [value, setValue] = useState('');
@@ -55,9 +56,9 @@ const DisableMFADialog: React.FC<DisableMFADialogProps> = ({
     const field = FIELDS[proof];
     const complete = proof === 'code' ? /^\d{6}$/.test(value) : value.length > 0;
 
-    const { mutate, reset, isLoading, error } = useMutation<void, Error>(async () => {
+    const { mutate, reset, isLoading, error } = useMutation<AxiosResponse, Error>(async () => {
         try {
-            await axios.delete('/api/otp/disable/', {
+            return await axios.delete('/api/otp/disable/', {
                 data: proof === 'code' ? { token: value } : { password: value },
                 timeout: 30000,
             });
@@ -66,9 +67,10 @@ const DisableMFADialog: React.FC<DisableMFADialogProps> = ({
             throw new Error(refusalMessage(failure?.response ?? failure));
         }
     }, {
-        onSuccess: () => {
+        onSuccess: (response) => {
             queryClient.setQueryData('mfaStatus', { enabled: false });
             close();
+            onDisabled(response);
         },
         onError: () => {
             setValue('');

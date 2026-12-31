@@ -2755,7 +2755,12 @@
       "usePasswordInstead": "Usar la contraseña",
       "vaultAccess": "Acceso a la bóveda",
       "vaultDescription": "Actualiza y administra las credenciales de tu cuenta.",
-      "reauthenticate": "Inicia sesión con un método existente antes de añadir una contraseña. Después vuelve a este formulario y guarda los cambios."
+      "reauthenticate": "Inicia sesión con un método existente antes de añadir una contraseña. Después vuelve a este formulario y guarda los cambios.",
+      "signedOutElsewhere": "Se cerró tu sesión en tus otros dispositivos.",
+      "appsDisconnected": "Las apps conectadas deben volver a pedir acceso.",
+      "reauthenticateMfa": "Para activar la MFA necesitas un inicio de sesión reciente. Vuelve a iniciar sesión para continuar.",
+      "mfaSignsOutElsewhere": "Al activar o desactivar la MFA se cierra tu sesión en tus otros dispositivos, y las apps conectadas deben volver a pedir acceso. Aquí tu sesión normalmente sigue abierta. Una transmisión en directo en curso termina.",
+      "emailLinkEnded": "El enlace que enviamos para confirmar tu correo ya no funciona. Envía uno nuevo para terminar."
     }
   },
   "stream": {
@@ -3009,7 +3014,8 @@
         "body": "La app que estás conectando te pide que vuelvas a iniciar sesión antes de continuar. Se cerrará tu sesión de Free2Z y volverás aquí después de iniciarla.",
         "button": "Iniciar sesión de nuevo",
         "loop": "Free2Z no pudo confirmar un inicio de sesión reciente para esta solicitud. Vuelve a la app e inténtalo más tarde.",
-        "logoutFailed": "Free2Z no pudo cerrar tu sesión para confirmar que eres tú. Inténtalo de nuevo."
+        "logoutFailed": "Free2Z no pudo cerrar tu sesión para confirmar que eres tú. Inténtalo de nuevo.",
+        "permissions": "Esta app pide gastar o mover tus 2Z, o borrar contenido. Para concederlo necesitas haber iniciado sesión en los últimos cinco minutos. Se cerrará tu sesión de Free2Z y volverás aquí después de iniciarla."
       },
       "title": "{app} quiere usar tu cuenta de Free2Z",
       "developer": "Creada por @{developer}",
@@ -3030,7 +3036,8 @@
       "revokeHint": "Puedes quitar el acceso de esta app en cualquier momento en Apps conectadas.",
       "firstParty": "Verificada: creada por Free2Z",
       "thirdParty": "Esta app no la ha creado Free2Z. Continúa solo si confías en quien la desarrolla.",
-      "childDirected": "Puede que niños usen esta app. Conectas tu propia cuenta como la persona adulta titular."
+      "childDirected": "Puede que niños usen esta app. Conectas tu propia cuenta como la persona adulta titular.",
+      "destinationUnknown": "Free2Z no puede mostrar la dirección a la que se envía este acceso. Continúa solo si iniciaste tú esta conexión."
     },
     "connectedApps": {
       "title": "Apps conectadas",

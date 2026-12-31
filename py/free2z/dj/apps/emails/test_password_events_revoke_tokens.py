@@ -399,3 +399,44 @@ def test_a_rejected_reset_token_revokes_nothing(creator_factory):
     assert response.status_code == 400, response.data
 
     assert not bearer_is_refused(token)
+
+
+# ------------------------------------------------------------- connected apps
+
+
+@pytest.mark.parametrize("route", ["settings", "account", "reset"])
+def test_a_new_password_makes_connected_apps_ask_again(creator_factory, route):
+    """An approval given before the change does not connect an app after it."""
+    from dj.apps.oidc import consent
+    from dj.apps.oidc.models import AppAuthorization, F2ZApplication
+
+    user = creator_factory(password=OLD_PASSWORD)
+    app = F2ZApplication.objects.create(
+        name="Fixture app", user=creator_factory(),
+        client_type=F2ZApplication.CLIENT_PUBLIC,
+        redirect_uris="https://app.example.com/callback",
+        allowed_scopes="openid profile",
+    )
+    consent.record_consent(
+        user, app, ["openid", "profile"], spend_cap_2z=None, cap_period="month")
+    assert consent.live_authorization(user, app) is not None
+
+    client = APIClient()
+    if route == "reset":
+        reset = PasswordResetToken.objects.create(email=confirmed_email(user))
+        changed = client.post(DO_RESET_URL, {
+            "token": str(reset.token), "password": NEW_PASSWORD}, format="json")
+    else:
+        client.force_login(user)
+        path, body = {
+            "settings": ("/api/emails/change-password", {
+                "old_password": OLD_PASSWORD, "new_password": NEW_PASSWORD}),
+            "account": ("/api/auth/password/change/", {
+                "old_password": OLD_PASSWORD,
+                "new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD}),
+        }[route]
+        changed = client.post(path, body, format="json")
+    assert changed.status_code == 200, changed.content
+    assert consent.live_authorization(user, app) is None
+    # The record of the last approval stays, revoked.
+    assert AppAuthorization.objects.get(user=user, application=app).revoked_at

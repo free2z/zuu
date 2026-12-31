@@ -2,6 +2,7 @@ import { createTheme, ThemeProvider } from "@mui/material";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
 import { QueryClient, QueryClientProvider, setLogger } from "react-query";
+import { getGlobalState } from "../state/global";
 import MFAManager from "./MFAManager";
 
 jest.mock("axios");
@@ -58,7 +59,9 @@ function type(field: HTMLInputElement, value: string) {
 test("a current code turns two-factor off", async () => {
   del.mockImplementation(async () => {
     enabled = false;
-    return { data: { message: "OTP deleted successfully." } };
+    return {
+      data: { message: "OTP deleted successfully.", other_sessions_ended: true },
+    };
   });
   const { code, submit } = await openDialog();
   expect(document.activeElement).toBe(code());
@@ -73,6 +76,9 @@ test("a current code turns two-factor off", async () => {
   expect(del.mock.calls).toEqual([
     ["/api/otp/disable/", { data: { token: "123456" }, timeout: 30000 }],
   ]);
+  expect(getGlobalState("snackbar")?.message).toBe(
+    "MFA disabled. You were signed out on your other devices, and connected apps must ask for access again."
+  );
 });
 
 test("the password works in place of a code, sent as typed", async () => {

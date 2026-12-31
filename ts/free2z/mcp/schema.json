@@ -10119,7 +10119,7 @@
             "description": ""
           },
           "401": {
-            "description": "Not signed in, or a spend-cap raise needs a recent authentication (RFC 9470)."
+            "description": "Not signed in, or a spend-cap raise or one of `mcp:transfer`, `mcp:spend`, `mcp:renew` and `mcp:delete` needs a recent authentication (RFC 9470, `insufficient_user_authentication`)."
           },
           "409": {
             "description": "The consenting account or app is no longer available."
@@ -10961,7 +10961,7 @@
     "/api/otp/disable/": {
       "delete": {
         "operationId": "otp_disable_destroy",
-        "description": "Turn two-factor authentication off. Send a current authenticator code as `token`, or the account password as `password`.",
+        "description": "Turn MFA off with a current code or the account password.\n\nSend the code as `token`, or the password as `password`. Every other\nsession of the account ends, and every token and connected app is revoked.\nThe session or token that made the request keeps working.",
         "tags": [
           "otp"
         ],
@@ -10987,7 +10987,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OTPMessage"
+                  "$ref": "#/components/schemas/OTPChanged"
                 }
               }
             },
@@ -11039,9 +11039,30 @@
     "/api/otp/enable/": {
       "post": {
         "operationId": "otp_enable_create",
+        "description": "Turn MFA on with a code from the authenticator that was just set up.\n\nEvery other session of the account ends, and every token and connected app\nis revoked: nothing issued before could have proved this factor. The\nsession or token that made the request keeps working.",
         "tags": [
           "otp"
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyOTP"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyOTP"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyOTP"
+              }
+            }
+          },
+          "required": true
+        },
         "security": [
           {
             "cookieAuth": []
@@ -11052,7 +11073,14 @@
         ],
         "responses": {
           "200": {
-            "description": "No response body"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OTPChanged"
+                }
+              }
+            },
+            "description": ""
           }
         }
       }
@@ -11060,7 +11088,7 @@
     "/api/otp/setup/": {
       "post": {
         "operationId": "otp_setup_create",
-        "description": "Begin MFA enrolment and return a new, unverified TOTP secret.\n\nRefuses with 409 when MFA is already enabled; an active secret is never\nreturned.",
+        "description": "Begin MFA enrolment and return a new, unverified TOTP secret.\n\nRefuses with 409 when MFA is already enabled; an active secret is never\nreturned. Needs a sign-in within the last five minutes, otherwise 401\n`insufficient_user_authentication`.",
         "tags": [
           "otp"
         ],
@@ -17651,7 +17679,7 @@
       },
       "AuthorizeResponse": {
         "type": "object",
-        "description": "The consent step's answer.\n\n``action`` decides what the page does: ``login`` (sign the user in, then\nrepeat the GET; ``reason`` says why), ``consent`` (show the screen and\nPOST the decision), ``approve`` (nothing to ask: POST ``allow: true``\nright away), ``redirect`` (navigate to ``redirect_to``; the response,\nsuccess or error, is already encoded in it).",
+        "description": "The consent step's answer.\n\n``action`` decides what the page does: ``login`` (sign the user in, then\nrepeat the GET; ``reason`` says why, and is\n``insufficient_user_authentication`` when a requested permission needs a\nrecent sign-in), ``consent`` (show the screen and\nPOST the decision), ``approve`` (nothing to ask: POST ``allow: true``\nright away), ``redirect`` (navigate to ``redirect_to``; the response,\nsuccess or error, is already encoded in it).",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/OidcAuthorizeActionEnum"
@@ -23333,6 +23361,28 @@
           "error"
         ]
       },
+      "OTPChanged": {
+        "type": "object",
+        "description": "Two-factor authentication was turned on or off.",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "other_sessions_ended": {
+            "type": "boolean",
+            "description": "The account was signed out everywhere except here, and its connected apps must ask for access again. False when nothing changed, such as abandoning a setup that was never confirmed."
+          },
+          "email_confirmation_ended": {
+            "type": "boolean",
+            "description": "An address was waiting to be confirmed, and the link mailed for it no longer works. `POST /api/emails/resend` sends a new one."
+          }
+        },
+        "required": [
+          "email_confirmation_ended",
+          "message",
+          "other_sessions_ended"
+        ]
+      },
       "OTPError": {
         "type": "object",
         "description": "A refusal. The reason is in ``message`` or in ``detail``.",
@@ -23344,17 +23394,6 @@
             "type": "string"
           }
         }
-      },
-      "OTPMessage": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "message"
-        ]
       },
       "OidcAuthorizeActionEnum": {
         "enum": [
@@ -28688,6 +28727,18 @@
         ],
         "type": "string",
         "description": "* `available` - available\n* `taken` - taken\n* `invalid` - invalid"
+      },
+      "VerifyOTP": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 10
+          }
+        },
+        "required": [
+          "token"
+        ]
       },
       "ZPageCreateIdempotencyError": {
         "type": "object",

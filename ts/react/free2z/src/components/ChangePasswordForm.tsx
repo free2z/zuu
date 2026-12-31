@@ -39,8 +39,8 @@ const ChangePasswordForm: React.FC<ChangePasswordFormProps> = () => {
             setSnackbar({
                 open: true,
                 severity: 'success',
-                message: passwordIsSet ? 'Password changed successfully!' : 'Password set successfully!',
-                duration: 6000
+                message: `${passwordIsSet ? 'Password changed successfully!' : 'Password set successfully!'} You were signed out on your other devices, and connected apps must ask for access again.`,
+                duration: 12000
             });
             // clear the passwordIsSet cache
             queryClient.invalidateQueries('passwordIsSet');

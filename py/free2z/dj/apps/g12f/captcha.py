@@ -26,6 +26,16 @@ CAPTCHA_TOKEN_LIFETIME_SECONDS = 120
 # Registration, login and up to eight second-factor attempts.
 CAPTCHA_GRANT_MAX_USES = 10
 DUPLICATE_ERROR_CODE = "timeout-or-duplicate"
+# Far above any token the provider issues. Longer input is refused unsent.
+CAPTCHA_TOKEN_MAX_LENGTH = 16 * 1024
+# The provider's documented answers about the token. Anything else is not
+# repeated in a log.
+PROVIDER_ERROR_CODES = frozenset({
+    "missing-input-response", "invalid-input-response", "bad-request",
+    DUPLICATE_ERROR_CODE,
+})
+# Its answers about this deployment's own key: the token was never judged.
+PROVIDER_KEY_ERROR_CODES = frozenset({"missing-input-secret", "invalid-input-secret"})
 CAPTCHA_UNAVAILABLE_MESSAGE = (
     "reCAPTCHA verification is temporarily unavailable. Please try again."
 )
@@ -48,6 +58,42 @@ def _unavailable(event, operation):
         separators=(",", ":"),
     ))
     return CaptchaUnavailable(CAPTCHA_UNAVAILABLE_MESSAGE)
+
+
+def _rejected(reason, errors=()):
+    """Record a token that was judged and refused, and return the refusal.
+
+    The caller answers the client with its usual 4xx. This is the client's
+    mistake, not an outage, so it never shares an event name with
+    :func:`_unavailable`, whose events page an operator.
+    """
+    logger.info(json.dumps(
+        {
+            "severity": "INFO",
+            "message": "reCAPTCHA answer rejected",
+            "event": "captcha_response_rejected",
+            "reason": reason,
+            "errors": sorted(
+                code for code in PROVIDER_ERROR_CODES if code in errors
+            ),
+        },
+        separators=(",", ":"),
+    ))
+    return False
+
+
+def _well_formed(token):
+    """Whether ``token`` could have come from the provider's widget.
+
+    Its tokens are short and ASCII. Anything else is refused as the client's
+    mistake, without asking the provider.
+    """
+    return (
+        isinstance(token, str)
+        and bool(token.strip())
+        and len(token) <= CAPTCHA_TOKEN_MAX_LENGTH
+        and token.isascii()
+    )
 
 
 def _grant_key(token, username, password):
@@ -150,8 +196,12 @@ def _charge_grant(key, *, ttl=None):
 
 
 def siteverify(token):
-    """Request a bounded verification and surface interruptions as 503s."""
-    if not isinstance(token, str) or not token.strip():
+    """Ask the provider about ``token``; ``None`` for one it cannot have issued.
+
+    Raises :class:`CaptchaUnavailable` only when the provider could not be
+    reached, gave no readable answer, or did not accept this deployment's key.
+    """
+    if not _well_formed(token):
         return None
     try:
         response = requests.post(
@@ -164,24 +214,35 @@ def siteverify(token):
         )
         if getattr(response, "status_code", None) != 200:
             raise requests.HTTPError
-        return response.json()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError
+        errors = payload.get("error-codes")
+        if isinstance(errors, list) and any(
+            code in errors for code in PROVIDER_KEY_ERROR_CODES
+        ):
+            raise ValueError
+        return payload
     except (requests.RequestException, ValueError):
         raise _unavailable("captcha_siteverify_unavailable", "verify") from None
 
 
 def verify_captcha_response(payload, token, *, username, password, allow_replay):
     """Return a verification decision or raise CaptchaUnavailable."""
-    if not isinstance(payload, dict) or not all(
-        isinstance(value, str) and value.strip() for value in (token, username, password)
+    if not isinstance(payload, dict) or not _well_formed(token) or not all(
+        isinstance(value, str) and value.strip() for value in (username, password)
     ):
-        return False
+        return _rejected("malformed")
 
     success = payload.get("success")
     errors = payload.get("error-codes", [])
     if success is True and errors == []:
         ttl = _grant_ttl(payload)
         if ttl > 0:
-            return _charge_grant(_grant_key(token, username, password), ttl=ttl)
-    elif allow_replay and success is False and errors == [DUPLICATE_ERROR_CODE]:
-        return _charge_grant(_grant_key(token, username, password))
-    return False
+            return _charge_grant(
+                _grant_key(token, username, password), ttl=ttl,
+            ) or _rejected("used")
+        return _rejected("expired")
+    if allow_replay and success is False and errors == [DUPLICATE_ERROR_CODE]:
+        return _charge_grant(_grant_key(token, username, password)) or _rejected("used")
+    return _rejected("provider", errors if isinstance(errors, list) else ())

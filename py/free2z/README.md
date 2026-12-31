@@ -114,6 +114,14 @@ backend tests check every value written to the local cache against that rule.
 `CACHE_FORMAT_VERSION` in that module is part of each key; change it whenever the
 stored format changes, so pods of two releases never read each other's values.
 
+A renamed account's old username stays reserved for that account. The optional
+`USERNAME_HOLD_DAYS` (default 90; 0 stops new holds) sets for how long, and
+`USERNAME_HOLD_MAX_PER_ACCOUNT` (default 10) how many names one account may hold
+before it must go back to one or wait. Meanwhile the name has no profile page
+and nobody else can register it, rename to it, or use it as a page address.
+Staff free a name early by deleting its row under **Username holds** in the
+admin.
+
 `PROJECT_ID` and `GS_BUCKET_NAME` select optional
 Google Cloud resources. `STATIC_ROOT` overrides the collected static-file
 location for production builds. Keep these values in the deployment environment.
@@ -385,8 +393,9 @@ is two counters not keyed on the caller's address
 ([`otp/password_admission.py`](dj/apps/otp/password_admission.py)): ten
 failed passwords per username per 15 minutes (429
 `password_attempts_exhausted`, the same for unknown names), and a global cap
-of `PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT` failed passwords per ten minutes,
-past which the route refuses every password attempt (503
+of `PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT` failed passwords (default 100) per
+`PASSWORD_TOKEN_GLOBAL_WINDOW_SECONDS` (default 600), both read from the
+environment, past which the route refuses every password attempt (503
 `temporarily_unavailable`, logged as `password_token_global_brake`). Both
 fail closed when the counter store is down. Either lock can be triggered on
 purpose; it pauses native password sign-in only, never the website, social,

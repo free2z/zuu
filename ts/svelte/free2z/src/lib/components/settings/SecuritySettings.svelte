@@ -158,10 +158,10 @@
       otpToken = "";
       passwordIsSet = true;
       operationNotice.success(
-        $t(
+        `${$t(
           "settings.security.passwordUpdated",
           "Password updated successfully.",
-        ),
+        )} ${signedOutElsewhere()}`,
       );
     } catch (error) {
       // A timeout  carries its own sentence; anything else did not
@@ -176,6 +176,82 @@
     } finally {
       passwordActionLoading = false;
     }
+  }
+
+  function signedOutElsewhere() {
+    return `${$t(
+      "settings.security.signedOutElsewhere",
+      "You were signed out on your other devices.",
+    )} ${$t(
+      "settings.security.appsDisconnected",
+      "Connected apps must ask for access again.",
+    )}`;
+  }
+
+  /** The change ended a pending email confirmation; offer a new link. */
+  let emailLinkEnded = false;
+  let emailLinkSending = false;
+
+  async function resendEmailLink() {
+    const operationNotice = captureAccountToast();
+    if (emailLinkSending) return;
+    emailLinkSending = true;
+    try {
+      const response = await apiFetch("/api/emails/resend", { method: "POST" });
+      if (!response.ok) {
+        // Soon after the last mail the server asks to wait a few minutes.
+        const failure = await readApiError(response);
+        operationNotice.error(
+          failure.message ||
+            $t(
+              "settings.account.errors.resendEmail",
+              "Failed to resend email.",
+            ),
+        );
+        return;
+      }
+      emailLinkEnded = false;
+      operationNotice.success(
+        $t(
+          "settings.account.confirmationResent",
+          "If this address can receive mail, a confirmation email has been requested.",
+        ),
+      );
+    } catch {
+      operationNotice.error(
+        $t("settings.account.errors.resendEmail", "Failed to resend email."),
+      );
+    } finally {
+      emailLinkSending = false;
+    }
+  }
+
+  /** What turning MFA on or off did besides that, when the server says so. */
+  async function mfaChangeNotice(response: Response, message: string) {
+    const data = await response.json().catch(() => null);
+    // Still true after a second change, until a new link is sent.
+    emailLinkEnded ||= data?.email_confirmation_ended === true;
+    if (data?.other_sessions_ended !== true) return message;
+    return `${message} ${signedOutElsewhere()}`;
+  }
+
+  function reauthenticateMfaSetup() {
+    const originalUsername = $currentUser?.username;
+    requestLogin({
+      reauthentication: true,
+      notice: $t(
+        "settings.security.reauthenticateMfa",
+        "Turning on MFA needs a recent sign-in. Sign in again to continue.",
+      ),
+      onSuccess: (creator) => {
+        if (creator?.username === originalUsername) {
+          void setupMfa();
+          return;
+        }
+        const href = profilePath(creator?.username, "dashboard/settings");
+        if (href) window.location.assign(href);
+      },
+    });
   }
 
   function reauthenticatePassword() {
@@ -280,6 +356,12 @@
         return;
       }
       if (!response.ok) {
+        const failure = await readApiError(response);
+        const refusal = failure.data as { code?: string } | null;
+        if (refusal?.code === "insufficient_user_authentication") {
+          reauthenticateMfaSetup();
+          return;
+        }
         operationNotice.error(
           $t(
             "settings.security.errors.startMfaSetup",
@@ -340,8 +422,11 @@
       }
       mfaEnabled = true;
       closeMfaDialog();
-      operationNotice.success(
-        $t("settings.security.mfaEnabled", "MFA enabled."),
+      operationNotice.acknowledge(
+        await mfaChangeNotice(
+          response,
+          $t("settings.security.mfaEnabled", "MFA enabled."),
+        ),
       );
     } catch {
       operationNotice.error(
@@ -405,14 +490,16 @@
       mfaStatus = { enabled: false };
       mfaToken = "";
       mfaPassword = "";
+      const notice = await mfaChangeNotice(
+        response,
+        $t("settings.security.mfaDisabled", "MFA disabled."),
+      );
       // Before closing: the button that takes the focus back is disabled while
       // the status loads.
       await fetchMfaStatus(MFA_RESYNC_TIMEOUT_MS);
       mfaDisableLoading = false;
       closeMfaDialog();
-      operationNotice.success(
-        $t("settings.security.mfaDisabled", "MFA disabled."),
-      );
+      operationNotice.acknowledge(notice);
     } catch (error) {
       await refuseMfaDisable(
         isApiTimeoutError(error)
@@ -572,6 +659,27 @@
       </Button>
     </div>
 
+    {#if emailLinkEnded}
+      <div
+        class="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm"
+        role="status"
+        data-testid="mfa-email-link-ended"
+      >
+        <p>
+          {$t(
+            "settings.security.emailLinkEnded",
+            "The link we mailed to confirm your email address no longer works. Send a new one to finish.",
+          )}
+        </p>
+        <Button
+          variant="outline"
+          onclick={resendEmailLink}
+          disabled={emailLinkSending}
+        >
+          {$t("settings.account.resendConfirmation", "Resend Confirmation")}
+        </Button>
+      </div>
+    {/if}
     {#if passwordIsSet === false && !mfaEnabled}
       <div class="text-sm font-medium text-orange-600 dark:text-orange-400">
         {$t(
@@ -839,6 +947,15 @@
           {/if}
         </form>
       {/if}
+      <p
+        class="text-sm text-muted-foreground"
+        data-testid="mfa-signs-out-elsewhere"
+      >
+        {$t(
+          "settings.security.mfaSignsOutElsewhere",
+          "Turning MFA on or off signs you out on your other devices, and connected apps must ask for access again. You usually stay signed in here. A livestream in progress ends.",
+        )}
+      </p>
       <Dialog.Footer class="pt-4">
         <Button variant="ghost" onclick={closeMfaDialog}>
           {$t("common.close", "Close")}

@@ -2,6 +2,7 @@ import urllib.parse
 
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
+from django.utils import timezone
 
 from rest_framework.parsers import JSONParser
 from rest_framework.views import APIView
@@ -22,14 +23,20 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 
 from .serializers import (
     DisableOTPRequestSerializer,
+    OTPChangedSerializer,
     OTPErrorSerializer,
-    OTPMessageSerializer,
     PasswordTokenErrorSerializer,
     PasswordTokenLoginSerializer,
     PasswordTokenResponseSerializer,
     VerifyOTPSerializer,
 )
-from dj.apps.identity.auth_context import AMR_PASSWORD, record_login
+from dj.apps.identity.auth_context import (
+    AMR_PASSWORD, RecentAuthenticationRequired, record_login, require_recent_auth,
+)
+from dj.apps.ktauth.credentials import end_other_credentials
+from dj.apps.ktauth.epoch import EVENT_TOTP_DISABLED, EVENT_TOTP_ENABLED
+
+from dj.apps.emails.models import Email
 
 from .utils import (
     INVALID_OTP_TOKEN_MESSAGE,
@@ -70,6 +77,20 @@ def _attempts_exhausted(message, retry_after):
     return response
 
 
+def _awaits_email_confirmation(user):
+    """Whether a confirmation link mailed for this account still works.
+
+    Turning two-factor on or off ends it with the session that asked for it:
+    the link proves the mailbox, and only that session proved the account
+    (``Email.token_epoch``). The answer lets the page say so and offer a new
+    one.
+    """
+    return Email.objects.filter(
+        user_id=user.pk, confirmed_at__isnull=True,
+        expires_at__gte=timezone.now(), token_epoch=user.kt_account_epoch,
+    ).exists()
+
+
 CODE_ATTEMPTS_EXHAUSTED_MESSAGE = (
     "Too many two-factor attempts. Wait a few minutes and try again."
 )
@@ -99,6 +120,11 @@ CODE_ATTEMPTS_EXHAUSTED_MESSAGE = (
 #     than the pending one being disclosed a second time, so one QR code
 #     belongs to exactly one enrolment attempt.
 #
+# Turning two-factor on also signs the account out everywhere else, so
+# starting it asks for a sign-in from the last five minutes. Asked here and not
+# in EnableOTPView: only this answer carries the seed a code can be made from,
+# and scanning it may take longer than five minutes.
+#
 # The read/compare/write runs under select_for_update because losing a race
 # with EnableOTPView would itself be a disclosure: read is_active=False, a
 # concurrent enable flips it True, and this view then writes and returns a
@@ -107,7 +133,8 @@ class SetupOTPView(APIView):
     """Begin MFA enrolment and return a new, unverified TOTP secret.
 
     Refuses with 409 when MFA is already enabled; an active secret is never
-    returned.
+    returned. Needs a sign-in within the last five minutes, otherwise 401
+    `insufficient_user_authentication`.
     """
 
     permission_classes = [IsAuthenticated]
@@ -116,7 +143,15 @@ class SetupOTPView(APIView):
         user = request.user
 
         with transaction.atomic():
-            lock_factor(user)
+            factor = lock_factor(user)
+            if factor is None or not factor.is_active:
+                try:
+                    require_recent_auth(
+                        request,
+                        detail="Sign in again before turning on two-factor authentication.",
+                    )
+                except RecentAuthenticationRequired as exc:
+                    return exc.response()
             otp_secret, created = (
                 OTPSecret.objects.select_for_update().get_or_create(
                     user=user,
@@ -163,9 +198,17 @@ class RetrieveOTPStatusView(APIView):
 
 
 class EnableOTPView(APIView):
+    """Turn MFA on with a code from the authenticator that was just set up.
+
+    Every other session of the account ends, and every token and connected app
+    is revoked: nothing issued before could have proved this factor. The
+    session or token that made the request keeps working.
+    """
+
     permission_classes = [IsAuthenticated]
     throttle_classes = [BruteRateThrottle]
 
+    @extend_schema(request=VerifyOTPSerializer, responses={200: OTPChangedSerializer})
     def post(self, request):
         serializer = VerifyOTPSerializer(data=request.data)
         if serializer.is_valid():
@@ -188,11 +231,21 @@ class EnableOTPView(APIView):
                     gate = check_locked_factor(
                         user, otp_secret, token, scope=TOTP_SETTINGS_SCOPE,
                     )
-                    if gate is TotpGate.VERIFIED:
+                    turned_on = (
+                        gate is TotpGate.VERIFIED and not otp_secret.is_active
+                    )
+                    confirmation_ended = False
+                    if turned_on:
                         otp_secret.is_active = True
                         otp_secret.save(update_fields=['is_active'])
+                        confirmation_ended = _awaits_email_confirmation(user)
+                        end_other_credentials(request, EVENT_TOTP_ENABLED)
                 if gate is TotpGate.VERIFIED:
-                    return Response({"message": "Verification successful."})
+                    return Response({
+                        "message": "Verification successful.",
+                        "other_sessions_ended": turned_on,
+                        "email_confirmation_ended": confirmation_ended,
+                    })
                 if gate is TotpGate.EXHAUSTED:
                     return _attempts_exhausted(
                         CODE_ATTEMPTS_EXHAUSTED_MESSAGE, TOTP_ATTEMPT_TTL_SECONDS,
@@ -221,18 +274,21 @@ class DeleteWithBodyAutoSchema(AutoSchema):
 
 
 class DisableOTPView(APIView):
+    """Turn MFA off with a current code or the account password.
+
+    Send the code as `token`, or the password as `password`. Every other
+    session of the account ends, and every token and connected app is revoked.
+    The session or token that made the request keeps working.
+    """
+
     permission_classes = [IsAuthenticated]
     throttle_classes = [BruteRateThrottle]
     schema = DeleteWithBodyAutoSchema()
 
     @extend_schema(
-        description=(
-            "Turn two-factor authentication off. Send a current authenticator "
-            "code as `token`, or the account password as `password`."
-        ),
         request={"application/json": DisableOTPRequestSerializer},
         responses={
-            200: OTPMessageSerializer,
+            200: OTPChangedSerializer,
             400: OpenApiResponse(
                 OTPErrorSerializer, "Two-factor authentication is not on.",
             ),
@@ -350,9 +406,20 @@ class DisableOTPView(APIView):
             if not authorized:
                 return refusal
 
+            # Abandoning a setup that was never confirmed changes nothing about
+            # how the account signs in.
+            turned_off = otp_secret.is_active
             otp_secret.delete()
+            confirmation_ended = False
+            if turned_off:
+                confirmation_ended = _awaits_email_confirmation(user)
+                end_other_credentials(request, EVENT_TOTP_DISABLED)
 
-        return Response({"message": "OTP deleted successfully."})
+        return Response({
+            "message": "OTP deleted successfully.",
+            "other_sessions_ended": turned_off,
+            "email_confirmation_ended": confirmation_ended,
+        })
 
 
 PASSWORD_TOKEN_MFA_ATTEMPT_LIMIT = 5
