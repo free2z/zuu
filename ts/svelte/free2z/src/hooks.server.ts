@@ -51,6 +51,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   const contentType = response.headers.get("content-type") || "";
   const isHtml = contentType.includes("text/html");
   const isPopupCallback = event.route.id === "/oauth/reauth-callback";
+  const isPrivateRoom = event.route.id === "/[username]/private/[secret]";
   const isPageData = event.url.pathname.endsWith("/__data.json");
   const isVersionMetadata = event.url.pathname === "/_app/version.json";
 
@@ -92,6 +93,9 @@ export const handle: Handle = async ({ event, resolve }) => {
   ) {
     response.headers.set("cache-control", "no-store");
     response.headers.set("referrer-policy", "no-referrer");
+  } else if (isPrivateRoom) {
+    // The page's own requests still carry the site's origin.
+    response.headers.set("referrer-policy", "strict-origin");
   }
 
   if (isHtml || isPageData) {

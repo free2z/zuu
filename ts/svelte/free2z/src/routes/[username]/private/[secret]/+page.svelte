@@ -515,6 +515,8 @@
 </script>
 
 <svelte:head>
+  <!-- Set by hooks.server.ts for a document request; this covers in-app navigation. -->
+  <meta name="referrer" content="strict-origin" />
   <title
     >{$t("privateCall.metaTitle", "Private call with {username} · Free2Z", {
       username: username || "",

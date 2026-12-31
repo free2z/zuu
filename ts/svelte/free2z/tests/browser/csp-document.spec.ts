@@ -71,6 +71,20 @@ test("password reset documents keep referrers and browser caching off", async ({
   }
 });
 
+test("the private room page sends only the site's origin as referrer", async ({
+  request,
+}) => {
+  const room = await request.get(
+    "/alice/private/0f8fad5b-d9cb-469f-a165-70867728950e",
+  );
+  expect(room.headers()["content-type"]).toContain("text/html");
+  expect(room.headers()["referrer-policy"]).toBe("strict-origin");
+  const ordinary = await request.get("/login");
+  expect(ordinary.headers()["referrer-policy"]).toBe(
+    "strict-origin-when-cross-origin",
+  );
+});
+
 test("only the popup callback preserves the returning window relationship", async ({
   request,
 }) => {
