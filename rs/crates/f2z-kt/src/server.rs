@@ -117,6 +117,10 @@ pub async fn build(config: &Config) -> Result<Arc<AppState>> {
         );
     }
 
+    if !config.trusted_proxies.is_empty() {
+        log::info!("rate limits also count each client, as trusted_proxies report it");
+    }
+
     let log = LogService::open(
         &config.data_dir,
         settings.clone(),

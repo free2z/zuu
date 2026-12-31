@@ -27,8 +27,8 @@
 //! # The address is counted and not stored
 //!
 //! As in the relay: a client is a keyed hash of its address, under a key this
-//! process draws at start and never shows, and it is forgotten as soon as its
-//! share is whole again.
+//! process draws at start and never shows. Once its share is whole again the
+//! next request the log answers drops it.
 
 use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
