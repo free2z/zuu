@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -206,7 +210,7 @@ export const createMyuploadsCreate = <TError = UploadCreateUnsupported,
 
 
       return customInstance<FeaturedImage>(
-      {url: `/api/myuploads/${id}/`, method: 'GET', signal
+      {url: `/api/myuploads/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -270,7 +274,7 @@ export const myuploadsUpdate = (
 
 
       return customInstance<FeaturedImage>(
-      {url: `/api/myuploads/${id}/`, method: 'PUT',
+      {url: `/api/myuploads/${apiPathSegment(id)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: featuredImage, signal
     },
@@ -332,7 +336,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<FeaturedImage>(
-      {url: `/api/myuploads/${id}/`, method: 'PATCH',
+      {url: `/api/myuploads/${apiPathSegment(id)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedFeaturedImage, signal
     },
@@ -398,7 +402,7 @@ export const myuploadsDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/myuploads/${id}/`, method: 'DELETE', signal
+      {url: `/api/myuploads/${apiPathSegment(id)}/`, method: 'DELETE', signal
     },
       options);
     }

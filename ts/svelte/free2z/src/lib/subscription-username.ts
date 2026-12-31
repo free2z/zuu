@@ -15,7 +15,7 @@
 // `..` are the two names the validator allows that a URL parser would resolve
 // as dot-segments (`/api/tuzis/subscribe/..` is `/api/tuzis/`), so they are
 // refused here even though Django could in principle hold them. Callers must
-// still `encodeURIComponent` it.
+// still put it in the path through `apiPathSegment`.
 export const SUBSCRIPTION_USERNAME_MAX_LENGTH = 150;
 
 const SUBSCRIPTION_USERNAME_PATTERN = /^[\p{L}\p{N}_.@+-]{1,150}$/u;

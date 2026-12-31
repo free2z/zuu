@@ -1,10 +1,36 @@
 import { defineConfig } from "orval";
+import type { GeneratorVerbOptions } from "@orval/core";
 import { existsSync } from "node:fs";
 
 const schemaTarget = "../../../py/free2z/dj/free2z/openapi/f2z.yaml";
 
 if (!existsSync(schemaTarget)) {
   throw new Error("Missing canonical Free2Z OpenAPI schema");
+}
+
+/**
+ * Send every path argument through the shared segment encoder. A request
+ * function then reads `/api/creator/${apiPathSegment(usernameIexact)}/`.
+ *
+ * Query keys keep the plain value on purpose: they are cache identities, not
+ * URLs, and are built for disabled queries whose argument is still empty.
+ */
+function encodePathArguments(verb: GeneratorVerbOptions): GeneratorVerbOptions {
+  return {
+    ...verb,
+    params: verb.params.map((param) => ({
+      ...param,
+      formatTypeEncoding: { encode: "apiPathSegment" },
+      imports: [
+        ...param.imports,
+        {
+          name: "apiPathSegment",
+          importPath: "$lib/api/path-segment.js",
+          values: true,
+        },
+      ],
+    })),
+  };
 }
 
 export default defineConfig({
@@ -32,6 +58,7 @@ export default defineConfig({
       httpClient: "axios",
       mode: "tags-split",
       override: {
+        transformer: encodePathArguments,
         // Private self reads use direct fetches. A URL-only shared query key
         // would retain another account's earnings or legal identity in an SPA.
         // Consumers that add caching must supply an actor-scoped lifecycle.

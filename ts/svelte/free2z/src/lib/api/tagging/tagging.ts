@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -119,7 +123,7 @@ export const taggingHubRetrieve = (
 
 
       return customInstance<TagHub>(
-      {url: `/api/tagging/hub/${slug}`, method: 'GET', signal
+      {url: `/api/tagging/hub/${apiPathSegment(slug)}`, method: 'GET', signal
     },
       options);
     }
@@ -194,7 +198,7 @@ export const taggingZpageSuggestionsList = (
 
 
       return customInstance<ZPageTagSuggestion[]>(
-      {url: `/api/tagging/zpage/${free2zaddr}/suggestions`, method: 'GET', signal
+      {url: `/api/tagging/zpage/${apiPathSegment(free2zaddr)}/suggestions`, method: 'GET', signal
     },
       options);
     }
@@ -273,7 +277,7 @@ export const taggingZpageSuggestionsDecideCreate = (
 
 
       return customInstance<ZPageTagDecisionResult>(
-      {url: `/api/tagging/zpage/${free2zaddr}/suggestions/decide`, method: 'POST',
+      {url: `/api/tagging/zpage/${apiPathSegment(free2zaddr)}/suggestions/decide`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: zPageTagDecision,
         params, signal

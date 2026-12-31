@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher, onDestroy } from "svelte";
   import { authStore, currentUser } from "$lib/stores/auth";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { requestLogin } from "$lib/stores/auth-modal";
   import { loginDestination } from "$lib/login-destination";
   import { page } from "$lib/kit-stores";
@@ -192,9 +193,9 @@
 
     let url = "";
     if (object_type && object_uuid) {
-      url = `/api/comments/${object_type}/${object_uuid}/`;
+      url = `/api/comments/${apiPathSegment(object_type)}/${apiPathSegment(object_uuid)}/`;
     } else if (parent) {
-      url = `/api/comments/${parent}/replies/`;
+      url = `/api/comments/${apiPathSegment(parent)}/replies/`;
     } else {
       url = "/api/comments/";
     }

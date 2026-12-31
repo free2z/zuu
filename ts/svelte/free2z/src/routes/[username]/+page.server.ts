@@ -2,6 +2,7 @@ import type { PageServerLoad } from "./$types";
 import { error, redirect } from "@sveltejs/kit";
 import * as env from "$app/env/private";
 import type { TagSuggestion } from "$lib/api/f2z.schemas";
+import { routeApiSegment } from "$lib/route-api-segment";
 import { createAbortSignalWithTimeout } from "$lib/abort-signal.js";
 import {
   historicRootAdmission,
@@ -46,11 +47,13 @@ async function loadProfileOrHistoricRoot(
 ) {
   const { params, fetch, cookies, url, locals, setHeaders } = event;
   const apiBase = env.PRIVATE_API_BASE_URL || "http://localhost:8000";
-  // SvelteKit route params are decoded. Re-encode once before any path or
-  // query interpolation so an outer segment such as
-  // `/..%2Fget-type%2Fscanner%3Fx` cannot normalize the initial creator read
-  // into a different credentialed/backend endpoint before admission runs.
-  const encodedUsername = encodeURIComponent(params.username);
+  // SvelteKit route params are decoded. Encode once, as a single segment,
+  // before any path or query interpolation; a value that is not one segment
+  // is a 404 here, before the creator read and before admission runs.
+  const encodedUsername = routeApiSegment(
+    params.username,
+    "errors.creator.notFound",
+  );
   const backendFetch = (
     input: Parameters<typeof fetch>[0],
     init?: Parameters<typeof fetch>[1],

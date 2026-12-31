@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { apiFetch } from "$lib/api/config";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   let status = "Completing sign-in…";
   let otp = "";
   let pending: {
@@ -68,16 +69,19 @@
         throw new Error(
           "This sign-in attempt expired. Close this window and start again from settings.",
         );
-      const response = await apiFetch(`/api/auth/social/${attempt.provider}/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: proof,
-          state: attempt.state,
-          redirect_uri: attempt.redirect,
-          otp_token: otp,
-        }),
-      });
+      const response = await apiFetch(
+        `/api/auth/social/${apiPathSegment(attempt.provider)}/`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: proof,
+            state: attempt.state,
+            redirect_uri: attempt.redirect,
+            otp_token: otp,
+          }),
+        },
+      );
       otp = "";
       // Do not persist or relay the bearer token returned by this native API.
       if (!response.ok)

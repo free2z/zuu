@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -241,7 +245,7 @@ export const oidcAppTransferResolve = (
 
 
       return customInstance<TransferOffer>(
-      {url: `/api/oauth/app-transfers/${transferId}/${action}/`, method: 'POST',
+      {url: `/api/oauth/app-transfers/${apiPathSegment(transferId)}/${apiPathSegment(action)}/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: transferResolveInput, signal
     },
@@ -447,7 +451,7 @@ export const oidcDeveloperAppRetrieve = (
 
 
       return customInstance<DeveloperApp>(
-      {url: `/api/oauth/apps/${appId}/`, method: 'GET', signal
+      {url: `/api/oauth/apps/${apiPathSegment(appId)}/`, method: 'GET', signal
     },
       options);
     }
@@ -519,7 +523,7 @@ export const oidcDeveloperAppUpdate = (
 
 
       return customInstance<DeveloperApp>(
-      {url: `/api/oauth/apps/${appId}/`, method: 'PATCH',
+      {url: `/api/oauth/apps/${apiPathSegment(appId)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedDeveloperApp, signal
     },
@@ -588,7 +592,7 @@ export const oidcDeveloperAppDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/oauth/apps/${appId}/`, method: 'DELETE', signal
+      {url: `/api/oauth/apps/${apiPathSegment(appId)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -659,7 +663,7 @@ export const oidcDeveloperAppReportsList = (
 
 
       return customInstance<DeveloperReportList>(
-      {url: `/api/oauth/apps/${appId}/reports/`, method: 'GET', signal
+      {url: `/api/oauth/apps/${apiPathSegment(appId)}/reports/`, method: 'GET', signal
     },
       options);
     }
@@ -734,7 +738,7 @@ export const oidcDeveloperAppRotateSecret = (
 
 
       return customInstance<ClientSecret>(
-      {url: `/api/oauth/apps/${appId}/rotate-secret/`, method: 'POST', signal
+      {url: `/api/oauth/apps/${apiPathSegment(appId)}/rotate-secret/`, method: 'POST', signal
     },
       options);
     }
@@ -801,7 +805,7 @@ export const oidcAppTransferCreate = (
 
 
       return customInstance<TransferOffer>(
-      {url: `/api/oauth/apps/${appId}/transfer/`, method: 'POST',
+      {url: `/api/oauth/apps/${apiPathSegment(appId)}/transfer/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: transferOfferInput, signal
     },
@@ -1085,7 +1089,7 @@ export const oidcGrantRevoke = (
 
 
       return customInstance<void>(
-      {url: `/api/oauth/grants/${applicationId}/`, method: 'DELETE', signal
+      {url: `/api/oauth/grants/${apiPathSegment(applicationId)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -1153,7 +1157,7 @@ export const oidcGrantCapUpdate = (
 
 
       return customInstance<Grant>(
-      {url: `/api/oauth/grants/${applicationId}/cap/`, method: 'PUT',
+      {url: `/api/oauth/grants/${apiPathSegment(applicationId)}/cap/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: grantCapUpdate, signal
     },
@@ -1230,7 +1234,7 @@ export const oidcInternalEpoch = (
 
 
       return customInstance<InternalEpoch>(
-      {url: `/api/oauth/internal/epoch/${subject}/`, method: 'GET', signal
+      {url: `/api/oauth/internal/epoch/${apiPathSegment(subject)}/`, method: 'GET', signal
     },
       options);
     }
@@ -1515,7 +1519,7 @@ export const mcpConnectionRevoke = (
 
 
       return customInstance<void>(
-      {url: `/api/oauth/mcp/connections/${connectionId}/`, method: 'DELETE', signal
+      {url: `/api/oauth/mcp/connections/${apiPathSegment(connectionId)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -1578,7 +1582,7 @@ export const mcpConnectionLink = (
 
 
       return customInstance<MCPLinkIntentResult>(
-      {url: `/api/oauth/mcp/connections/${connectionId}/link/`, method: 'POST',
+      {url: `/api/oauth/mcp/connections/${apiPathSegment(connectionId)}/link/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: mCPBrowserLink, signal
     },
@@ -1640,7 +1644,7 @@ export const createMcpConnectionLink = <TError = unknown,
 
 
       return customInstance<void>(
-      {url: `/api/oauth/mcp/grants/${grantId}/`, method: 'DELETE', signal
+      {url: `/api/oauth/mcp/grants/${apiPathSegment(grantId)}/`, method: 'DELETE', signal
     },
       options);
     }

@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -440,7 +444,7 @@ export const createEventsMentionPreferencePartialUpdate = <TError = unknown,
 
 
       return customInstance<void>(
-      {url: `/api/events/read/${eventId}/`, method: 'POST', signal
+      {url: `/api/events/read/${apiPathSegment(eventId)}/`, method: 'POST', signal
     },
       options);
     }

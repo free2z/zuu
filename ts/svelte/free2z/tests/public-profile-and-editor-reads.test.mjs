@@ -38,7 +38,7 @@ test("editor private reads explicitly opt into draft visibility", () => {
   );
   assert.match(
     routeLoader,
-    /variants\/\$\{encodeURIComponent\(language\)\}\/\?mine=true/,
+    /variants\/\$\{apiPathSegment\(language\)\}\/\?mine=true/,
   );
   assert.match(svelteEditor, /apiFetch\(`\$\{resourceUrl\}\?mine=true`\)/);
 });

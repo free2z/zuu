@@ -5,6 +5,8 @@
  * Free2z is a tool for content and peer-2-peer giving that does not compromise on privacy. This is the Django REST Framework API contract and the source of the generated clients. It does not cover the non-API surfaces of the same deployment (server-rendered pages, RSS feeds, storage auth subrequests, health probes, the Stripe webhook), nor a short, enumerated backlog of hand-written JSON endpoints not yet ported to DRF.
  * OpenAPI spec version: 0.1.0
  */
+import { apiPathSegment } from "$lib/api/path-segment.js";
+
 import { createMutation, createQuery } from "@tanstack/svelte-query";
 import type {
   CreateMutationOptions,
@@ -596,7 +598,11 @@ export const stripeTransactionsRetrieve = (
   signal?: AbortSignal,
 ) => {
   return customInstance<Transaction>(
-    { url: `/api/stripe/transactions/${id}/`, method: "GET", signal },
+    {
+      url: `/api/stripe/transactions/${apiPathSegment(id)}/`,
+      method: "GET",
+      signal,
+    },
     options,
   );
 };

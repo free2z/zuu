@@ -1,5 +1,6 @@
 <script lang="ts">
   import { apiFetch } from "$lib/api/config";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import type { RecordingStatus } from "$lib/utils/recording-controls";
   import { tStore as t } from "$lib/i18n";
   import { Button } from "$lib/components/ui/button";
@@ -32,7 +33,7 @@
     const handle = recordingControls(
       async (action, signal) => {
         if (secret) {
-          const path = `/api/dyte/${encodeURIComponent(owner)}/private/${encodeURIComponent(secret)}/recording${action === "stop" ? "/stop" : ""}`;
+          const path = `/api/dyte/${apiPathSegment(owner)}/private/${apiPathSegment(secret)}/recording${action === "stop" ? "/stop" : ""}`;
           const response = await apiFetch(path, {
             method: action === "status" ? "GET" : "POST",
             signal,

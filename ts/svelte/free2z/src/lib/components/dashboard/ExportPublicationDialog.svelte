@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { tStore as t } from "$lib/i18n";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import * as Dialog from "$lib/components/ui/dialog";
   import { Button } from "$lib/components/ui/button";
   import {
@@ -187,7 +188,7 @@
 
   function triggerDownload() {
     if (!job || !job.id) return;
-    const downloadUrl = `/api/exports/publications/${job.id}/download/`;
+    const downloadUrl = `/api/exports/publications/${apiPathSegment(job.id)}/download/`;
     const link = document.createElement("a");
     link.href = downloadUrl;
     link.setAttribute("download", job.file_name || "publication-export.zip");

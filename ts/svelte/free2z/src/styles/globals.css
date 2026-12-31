@@ -402,7 +402,48 @@ body {
   margin: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  contain: paint;
   padding: 0.25rem 0;
+}
+
+/*
+ * An inline formula paints inside the block of text that holds it, and a
+ * formula wider than that block scrolls sideways in it, as display math does.
+ *
+ * On the block, not on the formula: a formula stays part of its line, wraps at
+ * its operators and keeps its baseline. Not on `.markdown-content` either: list
+ * numbers and focus rings reach outside the column.
+ *
+ * A tight list item holds its text directly. The list scrolls and not the
+ * item, whose marker is drawn outside it. A scrolling list no longer collapses
+ * its margins with its first and last items', so those are dropped.
+ */
+.markdown-content :is(p, h1, h2, h3, h4, h5, h6):has(.math-inline),
+.markdown-content
+  :is(ul, ol):has(
+    > li > .math-inline,
+    > li > :not(p, ul, ol, blockquote, div, pre) .math-inline
+  ) {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.markdown-content
+  :is(ul, ol):has(
+    > li > .math-inline,
+    > li > :not(p, ul, ol, blockquote, div, pre) .math-inline
+  )
+  > li:first-child {
+  margin-top: 0;
+}
+
+.markdown-content
+  :is(ul, ol):has(
+    > li > .math-inline,
+    > li > :not(p, ul, ol, blockquote, div, pre) .math-inline
+  )
+  > li:last-child {
+  margin-bottom: 0;
 }
 
 .markdown-content .mermaid-diagram {

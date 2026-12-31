@@ -163,7 +163,7 @@ test("ExportPublicationDialog handles reactive i18n, polling, download trigger, 
   // Download trigger and metrics
   assert.match(
     content,
-    /\/api\/exports\/publications\/\$\{job\.id\}\/download\//,
+    /\/api\/exports\/publications\/\$\{apiPathSegment\(job\.id\)\}\/download\//,
     "Must link to authorized download endpoint",
   );
   assert.match(content, /article_count/, "Must display article count");

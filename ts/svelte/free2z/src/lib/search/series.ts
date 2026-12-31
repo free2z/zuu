@@ -1,6 +1,7 @@
 import type { ZPageList } from "$lib/api/f2z.schemas";
 import type { PublicSeries } from "$lib/types/search";
 import { createAbortSignalWithTimeout } from "$lib/abort-signal.js";
+import { apiPathSegment } from "$lib/api/path-segment.js";
 
 export interface SeriesLookupResult {
   results: PublicSeries[];
@@ -36,7 +37,7 @@ export async function findSeriesForPages(
       );
       try {
         const response = await fetch(
-          `/api/g12f/zpage/${encodeURIComponent(String(address))}/series/${language ? `?lang=${encodeURIComponent(language)}` : ""}`,
+          `/api/g12f/zpage/${apiPathSegment(address)}/series/${language ? `?lang=${encodeURIComponent(language)}` : ""}`,
           { signal: requestSignal.signal },
         );
         if (response.status === 404) return { series: null, failed: false };

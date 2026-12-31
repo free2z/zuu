@@ -2,6 +2,7 @@
   import { onMount, onDestroy, createEventDispatcher } from "svelte";
   import { get } from "svelte/store";
   import { apiFetch } from "$lib/api/config";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { authStore, currentUser } from "$lib/stores/auth";
   import { fetchTwitterAuthorizeUrl } from "$lib/twitter-authorize";
   import { Button } from "$lib/components/ui/button";
@@ -149,7 +150,7 @@
       } else {
         const redirect = `${window.location.origin}/oauth/reauth-callback`;
         const start = await json(
-          `/api/auth/social/${provider}/start?redirect_uri=${encodeURIComponent(redirect)}`,
+          `/api/auth/social/${apiPathSegment(provider)}/start?redirect_uri=${encodeURIComponent(redirect)}`,
         );
         if (stopped || popup !== opened) return;
         opened.sessionStorage.setItem(

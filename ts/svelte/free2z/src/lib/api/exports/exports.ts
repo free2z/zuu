@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -112,7 +116,7 @@ export const accountDataExportRetrieve = (
 
 
       return customInstance<AccountExport>(
-      {url: `/api/exports/account/${id}/`, method: 'GET', signal
+      {url: `/api/exports/account/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -180,7 +184,7 @@ export const accountDataExportDownload = (
 
 
       return customInstance<Blob>(
-      {url: `/api/exports/account/${id}/download/`, method: 'GET',
+      {url: `/api/exports/account/${apiPathSegment(id)}/download/`, method: 'GET',
         responseType: 'blob', signal
     },
       options);
@@ -461,7 +465,7 @@ export const publicationExportsRetrieve = (
 
 
       return customInstance<PublicationExportJob>(
-      {url: `/api/exports/publications/${id}/`, method: 'GET', signal
+      {url: `/api/exports/publications/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -532,7 +536,7 @@ export const publicationExportsDownload = (
 
 
       return customInstance<Blob>(
-      {url: `/api/exports/publications/${id}/download/`, method: 'GET',
+      {url: `/api/exports/publications/${apiPathSegment(id)}/download/`, method: 'GET',
         responseType: 'blob', signal
     },
       options);

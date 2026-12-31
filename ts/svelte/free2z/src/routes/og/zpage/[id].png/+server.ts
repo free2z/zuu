@@ -1,4 +1,5 @@
 import * as env from "$app/env/private";
+import { apiPathSegment } from "$lib/api/path-segment.js";
 import { explicitArticleLanguage } from "$lib/zpage-language.js";
 import { encodeSocialPng } from "$lib/server/og-output";
 import { historicRootClientKey } from "$lib/server/historic-root-admission";
@@ -304,6 +305,12 @@ export const GET: RequestHandler = async ({
   if (!id || id.length > 160) {
     return noStoreError(400, "Invalid ZPage identifier");
   }
+  let idSegment: string;
+  try {
+    idSegment = apiPathSegment(id);
+  } catch {
+    return noStoreError(400, "Invalid ZPage identifier");
+  }
 
   const apiBase = env.PRIVATE_API_BASE_URL?.replace(/\/$/, "") || url.origin;
   // `credentials: 'omit'` is load-bearing, not tidiness. The PNG below is
@@ -330,7 +337,7 @@ export const GET: RequestHandler = async ({
   if (rawLanguage !== null && (!language || language !== rawLanguage)) {
     return noStoreError(400, "Invalid content language");
   }
-  const articleUrl = new URL(`${apiBase}/api/zpage/${encodeURIComponent(id)}/`);
+  const articleUrl = new URL(`${apiBase}/api/zpage/${idSegment}/`);
   if (language) articleUrl.searchParams.set("lang", language);
 
   // Bound every Django article lookup before it reaches the shared backend.

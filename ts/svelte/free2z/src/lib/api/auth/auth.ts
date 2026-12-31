@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -684,7 +688,7 @@ export const authSocialCreate = (
 
 
       return customInstance<SocialOAuthLoginResponse>(
-      {url: `/api/auth/social/${provider}/`, method: 'POST',
+      {url: `/api/auth/social/${apiPathSegment(provider)}/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: socialOAuthLoginRequest, signal
     },
@@ -759,7 +763,7 @@ export const authSocialDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/auth/social/${provider}/${uid}/`, method: 'DELETE', signal
+      {url: `/api/auth/social/${apiPathSegment(provider)}/${apiPathSegment(uid)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -827,7 +831,7 @@ export const authSocialStartRetrieve = (
 
 
       return customInstance<SocialOAuthStartResponse>(
-      {url: `/api/auth/social/${provider}/start`, method: 'GET',
+      {url: `/api/auth/social/${apiPathSegment(provider)}/start`, method: 'GET',
         params, signal
     },
       options);

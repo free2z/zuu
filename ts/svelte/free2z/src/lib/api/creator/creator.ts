@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -114,7 +118,7 @@ export const creatorRetrieve = (
 
 
       return customInstance<CreatorDetail>(
-      {url: `/api/creator/${usernameIexact}/`, method: 'GET', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/`, method: 'GET', signal
     },
       options);
     }
@@ -181,7 +185,7 @@ export const creatorBlockRetrieve = (
 
 
       return customInstance<CreatorRelationshipState>(
-      {url: `/api/creator/${usernameIexact}/block/`, method: 'GET', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/block/`, method: 'GET', signal
     },
       options);
     }
@@ -249,7 +253,7 @@ export const creatorBlockUpdate = (
 
 
       return customInstance<CreatorRelationshipState>(
-      {url: `/api/creator/${usernameIexact}/block/`, method: 'PUT', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/block/`, method: 'PUT', signal
     },
       options);
     }
@@ -316,7 +320,7 @@ export const creatorBlockDestroy = (
 
 
       return customInstance<CreatorRelationshipState>(
-      {url: `/api/creator/${usernameIexact}/block/`, method: 'DELETE', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/block/`, method: 'DELETE', signal
     },
       options);
     }
@@ -383,7 +387,7 @@ export const creatorFollowRetrieve = (
 
 
       return customInstance<CreatorFollowState>(
-      {url: `/api/creator/${usernameIexact}/follow/`, method: 'GET', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/follow/`, method: 'GET', signal
     },
       options);
     }
@@ -454,7 +458,7 @@ export const creatorFollowUpdate = (
 
 
       return customInstance<CreatorFollowState>(
-      {url: `/api/creator/${usernameIexact}/follow/`, method: 'PUT', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/follow/`, method: 'PUT', signal
     },
       options);
     }
@@ -521,7 +525,7 @@ export const creatorFollowDestroy = (
 
 
       return customInstance<CreatorFollowState>(
-      {url: `/api/creator/${usernameIexact}/follow/`, method: 'DELETE', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/follow/`, method: 'DELETE', signal
     },
       options);
     }
@@ -587,7 +591,7 @@ export const creatorMuteRetrieve = (
 
 
       return customInstance<CreatorRelationshipState>(
-      {url: `/api/creator/${usernameIexact}/mute/`, method: 'GET', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/mute/`, method: 'GET', signal
     },
       options);
     }
@@ -654,7 +658,7 @@ export const creatorMuteUpdate = (
 
 
       return customInstance<CreatorRelationshipState>(
-      {url: `/api/creator/${usernameIexact}/mute/`, method: 'PUT', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/mute/`, method: 'PUT', signal
     },
       options);
     }
@@ -717,7 +721,7 @@ export const creatorMuteDestroy = (
 
 
       return customInstance<CreatorRelationshipState>(
-      {url: `/api/creator/${usernameIexact}/mute/`, method: 'DELETE', signal
+      {url: `/api/creator/${apiPathSegment(usernameIexact)}/mute/`, method: 'DELETE', signal
     },
       options);
     }

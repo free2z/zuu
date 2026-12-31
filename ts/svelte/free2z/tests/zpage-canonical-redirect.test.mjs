@@ -619,13 +619,11 @@ test("missing sidecar identity reaches the resolver without synthetic XFF", asyn
   );
 });
 
-test("decoded root parameters stay inside every backend URL segment", async () => {
+test("a decoded root parameter fills one backend URL segment or is a 404 here", async () => {
   const requests = [];
-  const decodedUsername = "../get-type/scanner-proof?x";
-  const encodedUsername = encodeURIComponent(decodedUsername);
-  const event = {
-    params: { username: decodedUsername },
-    url: new URL("https://free2z.cash/..%2Fget-type%2Fscanner-proof%3Fx"),
+  const eventFor = (username) => ({
+    params: { username },
+    url: new URL(`https://free2z.cash/${encodeURIComponent(username)}`),
     cookies: { get: () => undefined },
     request: {
       signal: new AbortController().signal,
@@ -639,20 +637,26 @@ test("decoded root parameters stay inside every backend URL segment", async () =
       requests.push(String(input));
       return new Response(null, { status: 404 });
     },
-  };
+  });
 
   await assert.rejects(
-    () => profileOrRootLoad(event),
+    () => profileOrRootLoad(eventFor("scanner.proof?x%")),
     (thrown) => thrown.status === 404,
   );
   assert.deepEqual(requests, [
-    `https://api.free2z.test/api/creator/${encodedUsername}/`,
-    `https://api.free2z.test/api/get-type/${encodedUsername}`,
+    "https://api.free2z.test/api/creator/scanner.proof%3Fx%25/",
+    "https://api.free2z.test/api/get-type/scanner.proof%3Fx%25",
   ]);
-  assert.equal(
-    requests.some((request) => request.includes("/api/get-type/scanner-proof")),
-    false,
-    "the initial creator read must not normalize into the resolver before admission",
+
+  requests.length = 0;
+  await assert.rejects(
+    () => profileOrRootLoad(eventFor("../get-type/scanner-proof?x")),
+    (thrown) => thrown.status === 404,
+  );
+  assert.deepEqual(
+    requests,
+    [],
+    "a parameter that is not one segment is answered before any backend read",
   );
 });
 

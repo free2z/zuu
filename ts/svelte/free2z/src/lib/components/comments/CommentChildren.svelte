@@ -10,6 +10,7 @@
     tStore as t,
   } from "$lib/i18n";
   import { CANONICAL_CONTENT_URL_HEADERS } from "$lib/api/canonical-content-url";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
 
   export let comment: CommentData;
   export let object_type: "zpage" | "ai_conversation" | undefined = undefined;
@@ -67,7 +68,7 @@
 
     if (knownChildCount > 0 || reload > 0) {
       fetchChildren(
-        `/api/comments/${comment.uuid}/replies/`,
+        `/api/comments/${apiPathSegment(comment.uuid)}/replies/`,
         new Set<string>(),
         revision,
       );

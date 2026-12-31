@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -244,7 +248,7 @@ export const zpageTranslationJobs = (
 
 
       return customInstance<TranslationJobList>(
-      {url: `/api/zpage/${free2zaddr}/translations/`, method: 'GET', signal
+      {url: `/api/zpage/${apiPathSegment(free2zaddr)}/translations/`, method: 'GET', signal
     },
       options);
     }
@@ -326,7 +330,7 @@ export const zpageTranslationBatchPurchase = (
 
 
       return customInstance<TranslationBatchJobs>(
-      {url: `/api/zpage/${free2zaddr}/translations/`, method: 'POST',
+      {url: `/api/zpage/${apiPathSegment(free2zaddr)}/translations/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: translationBatchPurchase, signal
     },
@@ -406,7 +410,7 @@ export const zpageTranslationBatchQuote = (
 
 
       return customInstance<TranslationBatchQuote>(
-      {url: `/api/zpage/${free2zaddr}/translations/quote/`, method: 'GET',
+      {url: `/api/zpage/${apiPathSegment(free2zaddr)}/translations/quote/`, method: 'GET',
         params, signal
     },
       options);
@@ -488,7 +492,7 @@ export const zpageTranslationStatus = (
 
 
       return customInstance<TranslationJob>(
-      {url: `/api/zpage/${free2zaddr}/variants/${language}/translate/`, method: 'GET', signal
+      {url: `/api/zpage/${apiPathSegment(free2zaddr)}/variants/${apiPathSegment(language)}/translate/`, method: 'GET', signal
     },
       options);
     }
@@ -580,7 +584,7 @@ export const zpageTranslationPurchase = (
 
 
       return customInstance<TranslationJob>(
-      {url: `/api/zpage/${free2zaddr}/variants/${language}/translate/`, method: 'POST',
+      {url: `/api/zpage/${apiPathSegment(free2zaddr)}/variants/${apiPathSegment(language)}/translate/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: translationPurchase, signal
     },
@@ -668,7 +672,7 @@ export const zpageTranslationQuote = (
 
 
       return customInstance<TranslationQuote>(
-      {url: `/api/zpage/${free2zaddr}/variants/${language}/translate/quote/`, method: 'GET', signal
+      {url: `/api/zpage/${apiPathSegment(free2zaddr)}/variants/${apiPathSegment(language)}/translate/quote/`, method: 'GET', signal
     },
       options);
     }
@@ -744,7 +748,7 @@ export const zpageVoteCreate = (
 
 
       return customInstance<ZpageVoteCreate200>(
-      {url: `/api/zpage/${free2zaddr}/vote/`, method: 'POST',
+      {url: `/api/zpage/${apiPathSegment(free2zaddr)}/vote/`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: zpageVoteCreateBody, signal
     },
@@ -809,7 +813,7 @@ export const zpageRetrieve = (
 
 
       return customInstance<ZPageDetail>(
-      {url: `/api/zpage/${id}/`, method: 'GET',
+      {url: `/api/zpage/${apiPathSegment(id)}/`, method: 'GET',
         params, signal
     },
       options);
@@ -884,7 +888,7 @@ export const zpageUpdate = (
 
 
       return customInstance<ZPageDetail>(
-      {url: `/api/zpage/${id}/`, method: 'PUT',
+      {url: `/api/zpage/${apiPathSegment(id)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: zPageUpdate,
         params, signal
@@ -956,7 +960,7 @@ export const zpagePartialUpdate = (
 
 
       return customInstance<ZPageDetail>(
-      {url: `/api/zpage/${id}/`, method: 'PATCH',
+      {url: `/api/zpage/${apiPathSegment(id)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedzPageUpdate,
         params, signal
@@ -1026,7 +1030,7 @@ export const zpageDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/zpage/${id}/`, method: 'DELETE', signal
+      {url: `/api/zpage/${apiPathSegment(id)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -1096,7 +1100,7 @@ export const zpageRelatedList = (
 
 
       return customInstance<ZPageList[]>(
-      {url: `/api/zpage/${id}/related/`, method: 'GET',
+      {url: `/api/zpage/${apiPathSegment(id)}/related/`, method: 'GET',
         params, signal
     },
       options);
@@ -1170,7 +1174,7 @@ export const zpageTranslationsUpdate = (
 
 
       return customInstance<ZPageDetail>(
-      {url: `/api/zpage/${id}/translations/${language}/`, method: 'PUT',
+      {url: `/api/zpage/${apiPathSegment(id)}/translations/${apiPathSegment(language)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: zPageUpdate, signal
     },
@@ -1240,7 +1244,7 @@ export const zpageTranslationsDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/zpage/${id}/translations/${language}/`, method: 'DELETE', signal
+      {url: `/api/zpage/${apiPathSegment(id)}/translations/${apiPathSegment(language)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -1307,7 +1311,7 @@ export const zpageVariantsList = (
 
 
       return customInstance<ZPageVariantSummary[]>(
-      {url: `/api/zpage/${id}/variants/`, method: 'GET',
+      {url: `/api/zpage/${apiPathSegment(id)}/variants/`, method: 'GET',
         params, signal
     },
       options);
@@ -1380,7 +1384,7 @@ export const zpageVariantsRetrieve = (
 
 
       return customInstance<ZPageDetail>(
-      {url: `/api/zpage/${id}/variants/${language}/`, method: 'GET',
+      {url: `/api/zpage/${apiPathSegment(id)}/variants/${apiPathSegment(language)}/`, method: 'GET',
         params, signal
     },
       options);
@@ -1456,7 +1460,7 @@ export const zpageVariantsUpdate = (
 
 
       return customInstance<ZPageDetail>(
-      {url: `/api/zpage/${id}/variants/${language}/`, method: 'PUT',
+      {url: `/api/zpage/${apiPathSegment(id)}/variants/${apiPathSegment(language)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: zPageUpdate, signal
     },
@@ -1523,7 +1527,7 @@ export const zpageVariantsPartialUpdate = (
 
 
       return customInstance<ZPageDetail>(
-      {url: `/api/zpage/${id}/variants/${language}/`, method: 'PATCH',
+      {url: `/api/zpage/${apiPathSegment(id)}/variants/${apiPathSegment(language)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedzPageUpdate, signal
     },
@@ -1589,7 +1593,7 @@ export const zpageVariantsDestroy = (
 
 
       return customInstance<void>(
-      {url: `/api/zpage/${id}/variants/${language}/`, method: 'DELETE', signal
+      {url: `/api/zpage/${apiPathSegment(id)}/variants/${apiPathSegment(language)}/`, method: 'DELETE', signal
     },
       options);
     }

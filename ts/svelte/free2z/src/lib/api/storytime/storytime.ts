@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -72,7 +76,7 @@ export const storytimeRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/storytime/${creator}/${slug}`, method: 'GET', signal
+      {url: `/api/storytime/${apiPathSegment(creator)}/${apiPathSegment(slug)}`, method: 'GET', signal
     },
       options);
     }
@@ -138,7 +142,7 @@ export const storytimeImageCreate = (
 
 
       return customInstance<Page>(
-      {url: `/api/storytime/${slug}/image`, method: 'POST', signal
+      {url: `/api/storytime/${apiPathSegment(slug)}/image`, method: 'POST', signal
     },
       options);
     }
@@ -197,7 +201,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<Page>(
-      {url: `/api/storytime/${slug}/text`, method: 'POST', signal
+      {url: `/api/storytime/${apiPathSegment(slug)}/text`, method: 'POST', signal
     },
       options);
     }
@@ -327,7 +331,7 @@ export const storytimeMystoriesRetrieve = (
 
 
       return customInstance<StoryFull>(
-      {url: `/api/storytime/mystories/${slug}`, method: 'GET', signal
+      {url: `/api/storytime/mystories/${apiPathSegment(slug)}`, method: 'GET', signal
     },
       options);
     }
@@ -395,7 +399,7 @@ export const storytimeMystoriesPartialUpdate = (
 
 
       return customInstance<StoryFull>(
-      {url: `/api/storytime/mystories/${slug}`, method: 'PATCH',
+      {url: `/api/storytime/mystories/${apiPathSegment(slug)}`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedStoryFull, signal
     },

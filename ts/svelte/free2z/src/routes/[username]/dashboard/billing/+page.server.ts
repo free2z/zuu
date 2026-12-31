@@ -1,6 +1,7 @@
 import type { Actions, PageServerLoad } from "./$types";
 import { error, fail, redirect } from "@sveltejs/kit";
 import { loginDestination } from "$lib/login-destination";
+import { apiPathSegment } from "$lib/api/path-segment.js";
 import { fetchPricing } from "$lib/pricing";
 import { ACCOUNT_BALANCE_DEPENDENCY } from "$lib/account-balance";
 import { isSubscriptionUsername } from "$lib/subscription-username";
@@ -662,7 +663,7 @@ export const actions: Actions = {
         cookies,
         requestDestinationOrigin: url.origin,
         initiatingOrigin: request.headers.get("origin") || "",
-        path: `/api/tuzis/subscribe/${encodeURIComponent(starUsername)}`,
+        path: `/api/tuzis/subscribe/${apiPathSegment(starUsername)}`,
         method: "PATCH",
         json: { max_price: String(maxPrice) },
       });
@@ -761,7 +762,7 @@ export const actions: Actions = {
         cookies,
         requestDestinationOrigin: url.origin,
         initiatingOrigin: request.headers.get("origin") || "",
-        path: `/api/tuzis/subscribe/${encodeURIComponent(starUsername)}`,
+        path: `/api/tuzis/subscribe/${apiPathSegment(starUsername)}`,
         method: "DELETE",
       });
 

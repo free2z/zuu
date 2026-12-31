@@ -3,10 +3,11 @@ import { spawn } from "node:child_process";
 import { createServer, request } from "node:http";
 import { once } from "node:events";
 
+// A root parameter that decodes to several segments is the app's own 404. One
+// that is a single segment reaches the API encoded, exactly once.
 const OUTER_PATH = "/..%2Fget-type%2Fscanner-proof%3Fx";
-const DECODED_USERNAME = "../get-type/scanner-proof?x";
-const ENCODED_USERNAME = encodeURIComponent(DECODED_USERNAME);
-const UNSAFE_NORMALIZED_TARGET = "/api/get-type/scanner-proof?x/";
+const SEGMENT_PATH = "/scanner.proof%3Fx%25";
+const ENCODED_USERNAME = encodeURIComponent("scanner.proof?x%");
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -85,23 +86,18 @@ adapter.stderr.on("data", (chunk) => {
 
 try {
   await waitForAdapter(appPort, adapter);
-  const status = await rawRequest(appPort, OUTER_PATH, {
+  const headers = {
     "x-forwarded-for": "203.0.113.9, 34.102.196.190",
     "x-free2z-originating-client": "attacker-chosen-bucket",
-  });
-  assert.equal(status, 404);
+  };
+  assert.equal(await rawRequest(appPort, OUTER_PATH, headers), 404);
+  assert.deepEqual(
+    observed,
+    [],
+    `outer ${OUTER_PATH} reached the API: ${JSON.stringify(observed)}`,
+  );
 
-  const unsafeTarget = (entry) => entry.url === UNSAFE_NORMALIZED_TARGET;
-  assert.equal(
-    unsafeTarget({ url: UNSAFE_NORMALIZED_TARGET }),
-    true,
-    "negative-control oracle must recognize the pre-fix escaped target",
-  );
-  assert.equal(
-    observed.some(unsafeTarget),
-    false,
-    `outer ${OUTER_PATH} escaped its creator segment: ${JSON.stringify(observed)}`,
-  );
+  assert.equal(await rawRequest(appPort, SEGMENT_PATH, headers), 404);
   assert.deepEqual(
     observed.map(({ method, url }) => ({ method, url })),
     [

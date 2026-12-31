@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -61,7 +65,7 @@ export const dyteRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/dyte/${username}/${type}`, method: 'GET', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/${apiPathSegment(type)}`, method: 'GET', signal
     },
       options);
     }
@@ -133,7 +137,7 @@ export const dyteCreate = (
 
 
       return customInstance<MeetingJoinResponse>(
-      {url: `/api/dyte/${username}/${type}`, method: 'POST',
+      {url: `/api/dyte/${apiPathSegment(username)}/${apiPathSegment(type)}`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: meetingJoinRequestSchema, signal
     },
@@ -198,7 +202,7 @@ export const dyteBroadcastUsageRetrieve = (
 
 
       return customInstance<HostUsage>(
-      {url: `/api/dyte/${username}/broadcast-usage`, method: 'GET', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/broadcast-usage`, method: 'GET', signal
     },
       options);
     }
@@ -265,7 +269,7 @@ export const dyteHostSessionRetrieve = (
 
 
       return customInstance<HostSessionStatus>(
-      {url: `/api/dyte/${username}/host-session`, method: 'GET', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/host-session`, method: 'GET', signal
     },
       options);
     }
@@ -333,7 +337,7 @@ export const dyteHostSessionCreate = (
 
 
       return customInstance<HostSessionStatus>(
-      {url: `/api/dyte/${username}/host-session`, method: 'POST',
+      {url: `/api/dyte/${apiPathSegment(username)}/host-session`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: hostSessionAction, signal
     },
@@ -395,7 +399,7 @@ export const createDyteHostSessionCreate = <TError = HostSeatConflict,
 
 
       return customInstance<void>(
-      {url: `/api/dyte/${username}/live-status`, method: 'GET', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/live-status`, method: 'GET', signal
     },
       options);
     }
@@ -468,7 +472,7 @@ export const dytePrivateRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/dyte/${username}/private`, method: 'GET', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/private`, method: 'GET', signal
     },
       options);
     }
@@ -551,7 +555,7 @@ export const dytePrivateCreate = (
 
 
       return customInstance<void>(
-      {url: `/api/dyte/${username}/private`, method: 'POST', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/private`, method: 'POST', signal
     },
       options);
     }
@@ -627,7 +631,7 @@ export const dytePrivateCreate2 = (
 
 
       return customInstance<void>(
-      {url: `/api/dyte/${username}/private/${secret}`, method: 'POST', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/private/${apiPathSegment(secret)}`, method: 'POST', signal
     },
       options);
     }
@@ -700,7 +704,7 @@ export const dytePrivateRecordingRetrieve = (
 
 
       return customInstance<RecordingStatus>(
-      {url: `/api/dyte/${username}/private/${secret}/recording`, method: 'GET', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/private/${apiPathSegment(secret)}/recording`, method: 'GET', signal
     },
       options);
     }
@@ -781,7 +785,7 @@ export const dytePrivateRecordingCreate = (
 
 
       return customInstance<RecordingStatus>(
-      {url: `/api/dyte/${username}/private/${secret}/recording`, method: 'POST', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/private/${apiPathSegment(secret)}/recording`, method: 'POST', signal
     },
       options);
     }
@@ -855,7 +859,7 @@ export const dytePrivateRecordingVisibilityRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/dyte/${username}/private/${secret}/recording-visibility`, method: 'GET', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/private/${apiPathSegment(secret)}/recording-visibility`, method: 'GET', signal
     },
       options);
     }
@@ -936,7 +940,7 @@ export const dytePrivateRecordingStopCreate = (
 
 
       return customInstance<RecordingStatus>(
-      {url: `/api/dyte/${username}/private/${secret}/recording/stop`, method: 'POST', signal
+      {url: `/api/dyte/${apiPathSegment(username)}/private/${apiPathSegment(secret)}/recording/stop`, method: 'POST', signal
     },
       options);
     }
@@ -1003,7 +1007,7 @@ export const createDytePrivateRecordingStopCreate = <TError = unknown,
 
 
       return customInstance<RecordingStatus>(
-      {url: `/api/dyte/${username}/recording`, method: 'GET',
+      {url: `/api/dyte/${apiPathSegment(username)}/recording`, method: 'GET',
         params, signal
     },
       options);
@@ -1071,7 +1075,7 @@ export const dyteRecordingCreate = (
 
 
       return customInstance<RecordingStatus>(
-      {url: `/api/dyte/${username}/recording`, method: 'POST',
+      {url: `/api/dyte/${apiPathSegment(username)}/recording`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: recordingRequest, signal
     },
@@ -1133,7 +1137,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<RecordingStatus>(
-      {url: `/api/dyte/${username}/recording/stop`, method: 'POST',
+      {url: `/api/dyte/${apiPathSegment(username)}/recording/stop`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: recordingRequest, signal
     },
@@ -1268,7 +1272,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<ProducerStatus>(
-      {url: `/api/dyte/producer/v1/${streamId}`, method: 'GET', signal
+      {url: `/api/dyte/producer/v1/${apiPathSegment(streamId)}`, method: 'GET', signal
     },
       options);
     }
@@ -1282,7 +1286,7 @@ export const dyteProducerV1Action = (
 
 
       return customInstance<ProducerResult>(
-      {url: `/api/dyte/producer/v1/${streamId}`, method: 'POST',
+      {url: `/api/dyte/producer/v1/${apiPathSegment(streamId)}`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: producerInstruction, signal
     },
@@ -1420,7 +1424,7 @@ export const dytePublicRetrieve = (
 
 
       return customInstance<CreatorMeeting>(
-      {url: `/api/dyte/public/${meetingId}/`, method: 'GET', signal
+      {url: `/api/dyte/public/${apiPathSegment(meetingId)}/`, method: 'GET', signal
     },
       options);
     }

@@ -1,6 +1,8 @@
 import type { PageLoad } from "./$types";
 import { error, redirect } from "@sveltejs/kit";
 import { t } from "$lib/i18n";
+import { routeApiSegment } from "$lib/route-api-segment";
+import { apiPathSegment } from "$lib/api/path-segment.js";
 import { normalizeContentLanguage } from "$lib/zpage-language.js";
 import type { ZPage } from "$lib/types/zpage";
 import { loginDestination } from "$lib/login-destination";
@@ -41,8 +43,12 @@ async function fetchOwnedZPage(
 ) {
   const params = new URLSearchParams({ mine: "true" });
   if (language) params.set("lang", language);
+  const segment = routeApiSegment(
+    identifier,
+    t("editor.articleNotFound", "Article not found."),
+  );
   const response = await fetchFn(
-    `/api/zpage/${encodeURIComponent(identifier)}/?${params.toString()}`,
+    `/api/zpage/${segment}/?${params.toString()}`,
     {
       credentials: "include",
     },
@@ -110,8 +116,12 @@ async function fetchOwnedVariant(
   language: string,
   returnTo: string,
 ): Promise<{ zpage: ZPage; etag: string | null } | null> {
+  const segment = routeApiSegment(
+    identifier,
+    t("editor.articleNotFound", "Article not found."),
+  );
   const response = await fetchFn(
-    `/api/zpage/${encodeURIComponent(identifier)}/variants/${encodeURIComponent(language)}/?mine=true`,
+    `/api/zpage/${segment}/variants/${apiPathSegment(language)}/?mine=true`,
     { credentials: "include" },
   );
   if (response.status === 401 || response.status === 403)

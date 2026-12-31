@@ -2,6 +2,7 @@
   import { createEventDispatcher, onDestroy, onMount } from "svelte";
   import * as env from "$app/env/public";
   import { page } from "$lib/kit-stores";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { authStatus, authStore, currentUser } from "$lib/stores/auth";
   import { requestLogin } from "$lib/stores/auth-modal";
   import { loginDestination } from "$lib/login-destination";
@@ -178,7 +179,7 @@
 
     try {
       const response = await apiFetch(
-        `${apiBase}/api/comments/${encodeURIComponent(parent)}/`,
+        `${apiBase}/api/comments/${apiPathSegment(parent)}/`,
         {
           signal: controller.signal,
           timeoutMs: THREAD_MEDIA_ACCESS_TIMEOUT_MS,
@@ -563,7 +564,7 @@
         },
       });
       const url = parent
-        ? `/api/comments/${parent}/replies/`
+        ? `/api/comments/${apiPathSegment(parent)}/replies/`
         : "/api/comments/";
       const requestIdentity = {
         actor: $currentUser.username,

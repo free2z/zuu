@@ -2,6 +2,8 @@ import { error, isHttpError } from "@sveltejs/kit";
 import * as env from "$app/env/private";
 import type { PageServerLoad } from "./$types";
 import { CANONICAL_CONTENT_URL_HEADERS } from "$lib/api/canonical-content-url";
+import { apiPathSegment } from "$lib/api/path-segment.js";
+import { routeApiSegment } from "$lib/route-api-segment";
 import { loadFirstPartyCardSeed } from "$lib/server/first-party-embed-cards";
 import { forwardableRetryAfter } from "$lib/server/upstream-status";
 import { createAbortSignalWithTimeout } from "$lib/abort-signal.js";
@@ -56,9 +58,10 @@ export const load: PageServerLoad = async ({
       }
     };
 
-    const response = await fetch(`${apiBase}/api/comments/${uuid}/`, {
-      headers,
-    });
+    const response = await fetch(
+      `${apiBase}/api/comments/${routeApiSegment(uuid, "errors.conversation.notFound")}/`,
+      { headers },
+    );
 
     if (!response.ok) {
       // Only an answer ABOUT the post is a 404. A throttle (429) or a backend
@@ -106,7 +109,7 @@ export const load: PageServerLoad = async ({
         const parentUuid = comment.parent;
         const hop = (async () => {
           const upstream = await fetch(
-            `${apiBase}/api/comments/${parentUuid}/`,
+            `${apiBase}/api/comments/${apiPathSegment(parentUuid)}/`,
             {
               headers,
               signal: walk.signal,

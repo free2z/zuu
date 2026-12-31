@@ -1,6 +1,7 @@
 import { error, redirect } from "@sveltejs/kit";
 import * as env from "$app/env/private";
 import { createAbortSignalWithTimeout } from "$lib/abort-signal.js";
+import { routeApiSegment } from "$lib/route-api-segment";
 import {
   historicRootAdmission,
   historicRootClientKey,
@@ -33,6 +34,7 @@ export const load: PageServerLoad = async ({
   if (isNullishSlug(params.slug)) {
     throw error(404, "errors.article.notFound", { code: 404 });
   }
+  const slugSegment = routeApiSegment(params.slug, "errors.article.notFound");
 
   // The redirect is permanent but its vanity can be renamed or reused, and
   // lookup failures must not become sticky CDN/browser answers either.
@@ -65,13 +67,10 @@ export const load: PageServerLoad = async ({
   let response: Response;
   try {
     const cookie = request.headers.get("cookie");
-    response = await fetch(
-      `${apiBase}/api/zpage/${encodeURIComponent(params.slug)}/`,
-      {
-        headers: cookie ? { cookie } : undefined,
-        signal: lookupAbort.signal,
-      },
-    );
+    response = await fetch(`${apiBase}/api/zpage/${slugSegment}/`, {
+      headers: cookie ? { cookie } : undefined,
+      signal: lookupAbort.signal,
+    });
   } catch (cause) {
     lookupAbort.cleanup();
     console.error("Failed to resolve legacy article URL", cause);

@@ -51,6 +51,7 @@ import {
   type FirstPartyEmbed,
 } from "./first-party-embed";
 import * as env from "$app/env/public";
+import { apiPathSegment } from "$lib/api/path-segment.js";
 import { zpageCanonicalPath } from "$lib/zpage-path";
 import {
   explicitArticleLanguage,
@@ -224,9 +225,9 @@ export function firstPartyContentKey(embed: FirstPartyContentEmbed): string {
  */
 export function firstPartyCardApiPath(embed: FirstPartyContentEmbed): string {
   if (embed.kind === "converse") {
-    return `/api/comments/${encodeURIComponent(embed.uuid.toLowerCase())}/`;
+    return `/api/comments/${apiPathSegment(embed.uuid.toLowerCase())}/`;
   }
-  return `/api/zpage/${encodeURIComponent(embed.identifier)}/`;
+  return `/api/zpage/${apiPathSegment(embed.identifier)}/`;
 }
 
 /**

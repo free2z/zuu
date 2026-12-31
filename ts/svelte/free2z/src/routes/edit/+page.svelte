@@ -20,6 +20,7 @@
   import { beforeNavigate, goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { authStore, currentUser } from "$lib/stores/auth";
+  import { apiPathSegment } from "$lib/api/path-segment.js";
   import { requestLogin } from "$lib/stores/auth-modal";
   import { onDestroy, untrack } from "svelte";
   import type { PageData } from "./$types";
@@ -378,7 +379,7 @@
     tagDecisionBusy = true;
     try {
       const response = await apiFetch(
-        `/api/tagging/zpage/${encodeURIComponent(id)}/suggestions/decide${variantQuery}`,
+        `/api/tagging/zpage/${apiPathSegment(id)}/suggestions/decide${variantQuery}`,
         {
           method: "POST",
           headers: {
@@ -1719,7 +1720,7 @@
    * tab made. One key per RESOURCE, not per route. (codex adversarial review.)
    */
   function variantResourceUrl(identifier: string, language: string) {
-    return `/api/zpage/${encodeURIComponent(identifier)}/variants/${encodeURIComponent(language)}/`;
+    return `/api/zpage/${apiPathSegment(identifier)}/variants/${apiPathSegment(language)}/`;
   }
 
   /**
@@ -1746,7 +1747,7 @@
 
   /** Registry key for the canonical article. */
   function canonicalEtagKey(identifier: string) {
-    return `/api/zpage/${encodeURIComponent(identifier)}/`;
+    return `/api/zpage/${apiPathSegment(identifier)}/`;
   }
 
   /** Which validator a save to `saveUrl` should carry, and record itself under. */
@@ -1757,7 +1758,7 @@
   ): string | null {
     if (!identifier) return null;
     return isCanonical
-      ? `/api/zpage/${encodeURIComponent(identifier)}/`
+      ? `/api/zpage/${apiPathSegment(identifier)}/`
       : variantResourceUrl(identifier, language);
   }
 
@@ -2418,7 +2419,7 @@
     }
 
     etags.remember(
-      `/api/zpage/${encodeURIComponent(result.free2zaddr)}/`,
+      `/api/zpage/${apiPathSegment(result.free2zaddr)}/`,
       response,
     );
     // The body replayed is an OLDER draft than the one on screen, so nothing
@@ -2676,7 +2677,7 @@
       );
       const saveUrl = currentIdentifier
         ? isCanonicalSave
-          ? `/api/zpage/${encodeURIComponent(currentIdentifier)}/`
+          ? `/api/zpage/${apiPathSegment(currentIdentifier)}/`
           : translationVariantUrl(currentIdentifier, languageAtSaveStart)
         : "/api/zpage/";
       //this save STARTS a translation the editor opened blank, so it
@@ -2955,7 +2956,7 @@
       // of a translation, whose validator has no other source in the editor.
       etags.remember(
         isCreate
-          ? `/api/zpage/${encodeURIComponent(result.free2zaddr)}/`
+          ? `/api/zpage/${apiPathSegment(result.free2zaddr)}/`
           : (preconditionKey as string),
         response,
       );

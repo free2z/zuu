@@ -33,6 +33,7 @@ import {
   intentIdempotencySnapshot,
 } from "../src/lib/subscribe-idempotency.js";
 import { readApiError } from "../src/lib/api/api-errors.js";
+import { apiPathSegment } from "../src/lib/api/path-segment.js";
 import { requestTimeoutMessage } from "../src/lib/api/request-timeout.js";
 
 const root = new URL("../", import.meta.url);
@@ -182,6 +183,7 @@ test("CommentVote sends the same Idempotency-Key for the unhydrated click and th
       isIdempotencyStorageCleanupFailure,
       isIdempotencyStorageUnavailable,
       intentIdempotencyKey,
+      apiPathSegment,
       readApiError,
       requestTimeoutMessage,
       // The vote goes through `apiFetch`; CSRF is apiFetch's job.
@@ -271,6 +273,7 @@ test("CommentVote never POSTs, and never mints, when authentication does not res
       isIdempotencyStorageCleanupFailure,
       isIdempotencyStorageUnavailable,
       intentIdempotencyKey,
+      apiPathSegment,
       readApiError,
       requestTimeoutMessage,
       // The vote goes through `apiFetch`; CSRF is apiFetch's job.

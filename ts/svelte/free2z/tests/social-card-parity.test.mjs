@@ -530,6 +530,61 @@ test("the OG image guard rejects oversized pixels before creating a data URI", a
   assert.equal(readImageDimensions(safe, "image/gif"), null);
 });
 
+test("a cover is one anonymous request to our own media origin", async () => {
+  const base = new URL("https://free2z.cash/");
+  const requests = [];
+  const answer = (response) => async (input, init) => {
+    requests.push({ url: String(input), init });
+    return response;
+  };
+
+  const cover = await fetchCoverImage(
+    answer(imageResponse(pngHeader(800, 630))),
+    "/uploadz/public/a/cover.png",
+    base,
+  );
+  assert.equal(cover.outcome, "ok");
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0].url,
+    "https://free2z.cash/uploadz/public/a/cover.png",
+  );
+  assert.equal(requests[0].init.redirect, "manual");
+  assert.equal(requests[0].init.credentials, "omit");
+  assert.ok(requests[0].init.signal instanceof AbortSignal);
+
+  // A redirect is an answer without an image, wherever it points.
+  requests.length = 0;
+  assert.deepEqual(
+    await fetchCoverImage(
+      answer(
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://media.example/cover.png" },
+        }),
+      ),
+      "/uploadz/public/a/cover.png",
+      base,
+    ),
+    { dataUri: null, outcome: "permanent", reason: "http_error", status: 302 },
+  );
+  assert.equal(requests.length, 1);
+
+  // A source on another origin is not requested.
+  requests.length = 0;
+  for (const source of [
+    "https://media.example/cover.png",
+    "//media.example/cover.png",
+    "http://free2z.cash/cover.png",
+    "https://free2z.cash:8443/cover.png",
+  ]) {
+    const refused = await fetchCoverImage(answer(null), source, base);
+    assert.equal(refused.outcome, "permanent", source);
+    assert.equal(refused.reason, "foreign_origin", source);
+  }
+  assert.deepEqual(requests, []);
+});
+
 test("a short transfer of an oversized image is classified by its delivery, not its pixels", async () => {
   // Deliberate precedence: Content-Length disagreement means the TRANSFER is
   // broken and a retry may deliver intact bytes, so it wins over every

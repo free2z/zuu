@@ -1,5 +1,6 @@
 import { createAbortSignalWithTimeout } from "../abort-signal.js";
 import { fetchWithAbort } from "../abortable-fetch.js";
+import { apiPathSegment } from "../api/path-segment.js";
 import { ARTICLE_ENRICHMENT_TIMEOUT_MS } from "../article-ssr-deadlines.js";
 import type { ZPageDetail, ZPageList } from "$lib/api/f2z.schemas";
 
@@ -101,7 +102,7 @@ async function loadRelatedArticles(
       () =>
         eventFetch(
           buildApiUrl(
-            `/api/zpage/${encodeURIComponent(article.free2zaddr)}/related/`,
+            `/api/zpage/${apiPathSegment(article.free2zaddr)}/related/`,
             { lang: locale },
           ),
           { credentials: "omit", signal: abort.signal },
@@ -163,7 +164,7 @@ async function loadSeriesContext(
       () =>
         eventFetch(
           buildApiUrl(
-            `/api/g12f/zpage/${encodeURIComponent(article.free2zaddr)}/series/`,
+            `/api/g12f/zpage/${apiPathSegment(article.free2zaddr)}/series/`,
             { lang: locale },
           ),
           { credentials: "omit", signal: abort.signal },

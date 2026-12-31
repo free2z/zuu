@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  apiPathSegment
+} from '$lib/api/path-segment.js';
+
+import {
   createMutation,
   createQuery
 } from '@tanstack/svelte-query';
@@ -293,7 +297,7 @@ export const g12fSeriesClearZpageDestroy = (
 
 
       return customInstance<SeriesClearZPage>(
-      {url: `/api/g12f/series/clear-zpage/${free2zaddr}/`, method: 'DELETE', signal
+      {url: `/api/g12f/series/clear-zpage/${apiPathSegment(free2zaddr)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -481,7 +485,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<SeriesEdit>(
-      {url: `/api/g12f/series/mine/${id}/`, method: 'GET', signal
+      {url: `/api/g12f/series/mine/${apiPathSegment(id)}/`, method: 'GET', signal
     },
       options);
     }
@@ -545,7 +549,7 @@ export const g12fSeriesMineUpdate = (
 
 
       return customInstance<SeriesEdit>(
-      {url: `/api/g12f/series/mine/${id}/`, method: 'PUT',
+      {url: `/api/g12f/series/mine/${apiPathSegment(id)}/`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: seriesEdit, signal
     },
@@ -607,7 +611,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<SeriesEdit>(
-      {url: `/api/g12f/series/mine/${id}/`, method: 'PATCH',
+      {url: `/api/g12f/series/mine/${apiPathSegment(id)}/`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: patchedSeriesEdit, signal
     },
@@ -668,7 +672,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       return customInstance<void>(
-      {url: `/api/g12f/series/mine/${id}/`, method: 'DELETE', signal
+      {url: `/api/g12f/series/mine/${apiPathSegment(id)}/`, method: 'DELETE', signal
     },
       options);
     }
@@ -730,7 +734,7 @@ export const g12fZpageSeriesRetrieve = (
 
 
       return customInstance<void>(
-      {url: `/api/g12f/zpage/${free2zaddr}/series/`, method: 'GET', signal
+      {url: `/api/g12f/zpage/${apiPathSegment(free2zaddr)}/series/`, method: 'GET', signal
     },
       options);
     }
