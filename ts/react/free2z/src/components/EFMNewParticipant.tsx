@@ -48,13 +48,11 @@ const EFMNewParticipant: React.FC<EFMNewParticipantProps> = ({ UUID, dispatch })
             });
 
             const { participant_uuid, registration_challenge } = response.data;
-            console.log("register participant", UUID, participant_uuid, registration_challenge);
 
             // Step 2: Use WebAuthn to register the participant
             const credential = await webauthn.create({
                 publicKey: JSON.parse(registration_challenge),
             });
-            console.log("cred", credential);
 
             // Step 3: Register WebAuthn credential with the backend
             const registerResponse = await axios.post<RegisterWebAuthnResponse>('/api/efm/register-webauthn', {
@@ -62,8 +60,6 @@ const EFMNewParticipant: React.FC<EFMNewParticipantProps> = ({ UUID, dispatch })
                 participant_uuid,
                 registration_response: credential,
             });
-
-            console.log("reg", registerResponse);
 
             // Step 4: Check if registration was successful and update state
             if (registerResponse.status === 200) {
@@ -84,7 +80,7 @@ const EFMNewParticipant: React.FC<EFMNewParticipantProps> = ({ UUID, dispatch })
                 console.error('Registration failed');
             }
         } catch (error: unknown) {
-            console.error('Error registering participant:', error);
+            console.error('Error registering participant');
             const e = error as ErrorResponse;
             const msg = e?.data?.error;
             if (msg) {

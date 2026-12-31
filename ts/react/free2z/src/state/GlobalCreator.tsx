@@ -31,7 +31,7 @@ export default function GlobalCreator() {
 
   useEffect(() => {
     if (isError) {
-      // The application's Axios interceptor rejects a response directly, and
+      // The application's Axios interceptor rejects with the answer alone, and
       // rejects undefined on a network failure. Query status is authoritative.
       const response =
         (error as { response?: unknown } | undefined)?.response ?? error;

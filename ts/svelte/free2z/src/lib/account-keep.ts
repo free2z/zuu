@@ -52,8 +52,8 @@ export function currentNextPath(): string | null {
     return getSafeNextPath(
       new URL(window.location.href).searchParams.get("next"),
     );
-  } catch (error) {
-    console.error("account-keep: unreadable location", error);
+  } catch {
+    console.error("account-keep: unreadable location");
     return null;
   }
 }

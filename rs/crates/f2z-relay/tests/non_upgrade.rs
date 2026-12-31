@@ -377,8 +377,21 @@ async fn behind_a_trusted_proxy_the_per_source_limit_counts_the_reported_client(
             // The same client again, whatever it wrote to the left.
             ("203.0.113.10,198.51.100.5", REFUSED),
             ("192.0.2.1, 203.0.113.10,198.51.100.5", REFUSED),
+            // Several header lines are one list.
+            (
+                "192.0.2.1\r\nX-Forwarded-For: 203.0.113.10,198.51.100.5",
+                REFUSED,
+            ),
+            (
+                "192.0.2.1\r\nX-Forwarded-For: 192.0.2.2, 192.0.2.3\r\nX-Forwarded-For: 203.0.113.10,198.51.100.5",
+                REFUSED,
+            ),
             // Another client, over the same proxy, is its own source.
             ("203.0.113.11,198.51.100.5", UPGRADED),
+            (
+                "192.0.2.1\r\nX-Forwarded-For: 203.0.113.13,198.51.100.5",
+                UPGRADED,
+            ),
             // An IPv6 client is its /64.
             ("2001:db8:1:2::1,198.51.100.5", UPGRADED),
             ("2001:db8:1:2:a:b:c:d,198.51.100.5", REFUSED),
@@ -524,7 +537,8 @@ async fn a_peer_that_is_not_a_trusted_proxy_is_counted_as_itself() {
         let mut second = connect().await;
         let response = checked_http_exchange_until_eof(
             &mut second,
-            "GET / HTTP/1.1\r\nX-Forwarded-For: 203.0.113.11,198.51.100.5\r\n\r\n",
+            "GET / HTTP/1.1\r\nX-Forwarded-For: 192.0.2.1\r\n\
+             X-Forwarded-For: 203.0.113.11,198.51.100.5\r\n\r\n",
         )
         .await;
         assert!(response.starts_with(REFUSED.as_bytes()), "{response:?}");

@@ -10,8 +10,8 @@ export default function TwitterOAuthButton() {
         setLoading(true)
         axios.post('/api/twitter/v1/request-token', {}).then((res) => {
             window.location.href = `https://api.twitter.com/oauth/authenticate?oauth_token=${res.data}`
-        }).catch((res) => {
-            console.error(res)
+        }).catch(() => {
+            console.error('X sign-in could not start')
             setLoading(false)
         })
     };

@@ -56,11 +56,11 @@
           : Number(creator.member_price) === 0 && creator.member_price != null
             ? "free"
             : "cancelled";
-    } catch (error) {
+    } catch {
       if (!operationNotice.isCurrent()) return;
       // Membership itself comes from the freshly loaded auth user, so the
       // dialog still opens — it just says it cannot tell, and offers a retry.
-      console.error("Failed to load subscription details:", error);
+      console.error("Failed to load subscription details");
       renewal = "unknown";
     }
   }
@@ -92,7 +92,7 @@
         ),
       );
     } catch (error: any) {
-      console.error(error);
+      console.error("Unsubscribe failed", error?.status);
       // The server's reason when it gave one, a timeout's own
       // sentence, else our copy.
       operationNotice.error(

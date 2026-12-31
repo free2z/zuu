@@ -769,6 +769,11 @@ struct HeadScan {
     /// Those values, as ranges of the buffer. Meaningful once `ended`; see
     /// [`Self::forwarded_for`].
     forwarded_for: Vec<Range<usize>>,
+    /// A `whole` head has a line that `httparse` will not read as a field: one
+    /// that continues the line before it, or an `X-Forwarded-For` with space
+    /// before its colon. The two readings of such a head could differ, so
+    /// [`Self::forwarded_for`] takes nothing from it.
+    irregular: bool,
 }
 
 impl HeadScan {
@@ -817,13 +822,20 @@ impl HeadScan {
             if is_upgrade_field(complete) {
                 self.upgrade = true;
             }
-            if self.whole
-                && let Some((name, value)) = split_field(complete)
+            if !self.whole {
+                continue;
+            }
+            if matches!(complete.first(), Some(b' ' | b'\t')) {
+                self.irregular = true;
+            } else if let Some((name, value)) = split_field(complete)
                 && name.eq_ignore_ascii_case(HEADER_FORWARDED_FOR)
             {
                 let end = start.saturating_add(complete.len());
-                self.forwarded_for
-                    .push(end.saturating_sub(value.len())..end);
+                let value = end.saturating_sub(value.len())..end;
+                // `split_field` drops space around the name; here there is none.
+                let colon = start.saturating_add(name.len());
+                self.irregular |= value.start != colon.saturating_add(1);
+                self.forwarded_for.push(value);
             }
         }
 
@@ -840,11 +852,12 @@ impl HeadScan {
 
     /// The value of each `X-Forwarded-For` line in `buffer`, which must be the
     /// buffer [`Self::feed`] was given. Empty unless the whole head was read: a
-    /// head cut short may be missing a line, so nothing is taken from it.
+    /// head cut short may be missing a line, so nothing is taken from it. Empty
+    /// for an irregular head too.
     fn forwarded_for<'a>(&'a self, buffer: &'a [u8]) -> impl Iterator<Item = &'a [u8]> {
         self.forwarded_for
             .iter()
-            .filter(|_| self.ended)
+            .filter(|_| self.ended && !self.irregular)
             .filter_map(|value| buffer.get(value.clone()))
     }
 }
@@ -1197,7 +1210,7 @@ mod tests {
         let field = "x-forwarded-for: 203.0.113.10,198.51.100.5";
         let upgrade = HANDSHAKE.replace("\r\n\r\n", &format!("\r\n{field}\r\n\r\n"));
         let plain = format!(
-            "POST / HTTP/1.1\r\nX-FORWARDED-FOR : one\r\n{field}\r\nHost: x\r\n\r\nX-Forwarded-For: body\r\n\r\n"
+            "POST / HTTP/1.1\r\nX-FORWARDED-FOR: one\r\n{field}\r\nHost: x\r\n\r\nX-Forwarded-For: body\r\n\r\n"
         );
         let wanted = b" 203.0.113.10,198.51.100.5".to_vec();
         for chunk in [1usize, 2, 3, 7, 64, 4096] {
@@ -1213,6 +1226,30 @@ mod tests {
                 forwarded_in_chunks(HANDSHAKE.as_bytes(), chunk),
                 (Sniff::HandOver, vec![])
             );
+        }
+    }
+
+    #[test]
+    fn nothing_is_taken_from_a_head_with_a_line_that_is_not_a_field() {
+        let field = "X-Forwarded-For: 203.0.113.10,198.51.100.5";
+        for line in [
+            " X-Forwarded-For: 192.0.2.1, 192.0.2.2",
+            "\tX-Forwarded-For: 192.0.2.1, 192.0.2.2",
+            " more of the line before",
+            "X-Forwarded-For : 192.0.2.1, 192.0.2.2",
+            "x-forwarded-for\t: 192.0.2.1",
+        ] {
+            for head in [format!("{line}\r\n{field}"), format!("{field}\r\n{line}")] {
+                let request =
+                    HANDSHAKE.replace("\r\n\r\n", &format!("\r\nX-Other: x\r\n{head}\r\n\r\n"));
+                for chunk in [1usize, 7, 4096] {
+                    assert_eq!(
+                        forwarded_in_chunks(request.as_bytes(), chunk),
+                        (Sniff::HandOver, vec![]),
+                        "{head:?}"
+                    );
+                }
+            }
         }
     }
 

@@ -276,7 +276,10 @@ test("turning MFA on asks for a fresh sign-in, and both ways say what was signed
   await page.getByRole("button", { name: "Manage Settings" }).click();
   const disable = dialog.getByRole("button", { name: "Disable MFA" });
   await expect(disable).toBeDisabled();
-  await dialog.locator("#mfaDisablePassword").fill("correct-password");
+  await dialog
+    .getByRole("button", { name: "Use your password instead" })
+    .click();
+  await dialog.locator("#mfaPassword").fill("correct-password");
   await disable.click();
   await expect(signedOut.filter({ hasText: "MFA disabled." })).toBeVisible();
   // The offer stays through a second change, until a new link is sent.

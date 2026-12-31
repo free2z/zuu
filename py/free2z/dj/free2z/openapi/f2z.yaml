@@ -4311,7 +4311,7 @@ paths:
         '303':
           description: Confirmed; redirect to /profile.
         '400':
-          description: No token supplied.
+          description: No token supplied, or the body is not an object.
         '404':
           description: 'HTML page: the token is unknown or expired.'
   /api/emails/delete:
@@ -4449,6 +4449,8 @@ paths:
         '303':
           description: 'Browser flow: unsubscribed, redirect back to the landing page
             so a reload does not re-submit.'
+        '400':
+          description: The body is not an object.
         '404':
           description: 'HTML page: no address matches this token.'
   /api/emails/password-is-set:
@@ -6992,10 +6994,16 @@ paths:
       description: |-
         Turn MFA off with a current code or the account password.
 
-        Every other session of the account ends, and every token and connected app
-        is revoked. The session or token that made the request keeps working.
+        Send the code as `token`, or the password as `password`. Every other
+        session of the account ends, and every token and connected app is revoked.
+        The session or token that made the request keeps working.
       tags:
       - otp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisableOTPRequest'
       security:
       - cookieAuth: []
       - knoxApiToken: []
@@ -7006,6 +7014,31 @@ paths:
               schema:
                 $ref: '#/components/schemas/OTPChanged'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: Two-factor authentication is not on, or the body is not an
+            object.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: No current code or correct password was sent.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: Too many attempts. `Retry-After` gives the wait in seconds.
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OTPError'
+          description: Temporarily unavailable.
   /api/otp/enable/:
     post:
       operationId: otp_enable_create
@@ -14864,6 +14897,19 @@ components:
       description: |-
         * `ltr` - ltr
         * `rtl` - rtl
+    DisableOTPRequest:
+      type: object
+      description: 'Proof for turning two-factor off: either field is enough.'
+      properties:
+        token:
+          type: string
+          writeOnly: true
+          description: The current six-digit code from the authenticator.
+          maxLength: 10
+        password:
+          type: string
+          writeOnly: true
+          description: The account password, in place of a code.
     DonationRequest:
       type: object
       description: A donation of 2Z to the creator in the path.
@@ -16763,6 +16809,14 @@ components:
       - email_confirmation_ended
       - message
       - other_sessions_ended
+    OTPError:
+      type: object
+      description: A refusal. The reason is in ``message`` or in ``detail``.
+      properties:
+        message:
+          type: string
+        detail:
+          type: string
     OidcAuthorizeActionEnum:
       enum:
       - login

@@ -20,11 +20,10 @@ export default function EmailToggleNotifications(props: EmailTogglePublicProps) 
         }
         const postData = async () => {
             try {
-                const response = await axios.post('/api/emails/notifications', { value: checked });
-                console.log('Post successful:', response.data);
+                await axios.post('/api/emails/notifications', { value: checked });
                 setSnackbar({ open: true, message: 'Email notifications updated', severity: 'success', duration: 3000 });
-            } catch (error) {
-                console.error('Error posting data:', error);
+            } catch {
+                console.error('Error posting data');
                 setSnackbar({ open: true, message: 'Error updating notifications', severity: 'error', duration: null });
             }
         };

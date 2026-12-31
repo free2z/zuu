@@ -5,6 +5,7 @@ import Visibility from '@mui/icons-material/Visibility';
 import { useMutation, useQuery, useQueryClient } from 'react-query';
 import axios from 'axios';
 import { useGlobalState } from '../state/global';
+import { rejectWithAnswer } from '../utils/answerOnly';
 
 type ChangePasswordFormProps = {
     // Any props if required
@@ -30,7 +31,7 @@ const ChangePasswordForm: React.FC<ChangePasswordFormProps> = () => {
             new_password: newPassword,
         } : { new_password: newPassword };
         if (otpToken.trim()) payload.otp_token = otpToken.trim();
-        return axios.post('/api/emails/change-password', payload);
+        return axios.post('/api/emails/change-password', payload).catch(rejectWithAnswer);
     }, {
         onSuccess: () => {
             setOldPassword('');
@@ -46,7 +47,7 @@ const ChangePasswordForm: React.FC<ChangePasswordFormProps> = () => {
             queryClient.invalidateQueries('passwordIsSet');
         },
         onError: (error: any) => {
-            let message = error.data?.new_password || 'An error occurred while setting the password.';
+            let message = error?.data?.new_password || 'An error occurred while setting the password.';
             setSnackbar({
                 open: true,
                 severity: 'error',
