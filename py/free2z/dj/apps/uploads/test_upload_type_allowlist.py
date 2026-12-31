@@ -31,6 +31,7 @@ from django.core.management import call_command
 from django.urls import reverse
 
 from dj.apps.uploads.models import GenericFile, get_upload_path
+from dj.apps.uploads.test_heif_metadata import heic_file, heic_sequence
 from dj.apps.uploads.validation import (
     ACTIVE_MIME_TYPES,
     ALLOWED_TYPE_EXTENSIONS,
@@ -747,15 +748,6 @@ def test_uploads_handle_rejects_active_documents(
     ("clip.mp4", MP4, "video/mp4", "video/mp4"),
     ("song.mp3", MP3, "audio/mpeg", "audio/mpeg"),
     ("form.pdf", PDF, "application/pdf", "application/pdf"),
-    #a phone photo whose client derived `image/heif` from the system
-    # MIME database rather than saying `image/heic` like Safari does.
-    ("IMG_0042.heif", HEIC, "image/heif", "image/heic"),
-    ("IMG_0042.heic", HEIC, "image/heic", "image/heic"),
-    #a HEIF image sequence, all the way through the real view. Used to
-    # be a 400 on the extension alone.
-    ("IMG_0043.heics", HEIC_SEQUENCE, "image/heic-sequence", "image/heic"),
-    ("IMG_0043.heifs", HEIF_SEQUENCE, "image/heif-sequence", "image/heic"),
-    ("IMG_0043.avifs", AVIF_SEQUENCE, "image/avif-sequence", "image/avif"),
 ])
 def test_uploads_handle_still_accepts_legitimate_media(
         client, creator_factory, name, payload, declared, expected):
@@ -776,6 +768,42 @@ def test_uploads_handle_still_accepts_legitimate_media(
     stored = GenericFile.objects.get(id=payload_json[0]["id"])
     assert stored.mime_type == expected
     assert stored.file.name.startswith("kevin/")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("name,brand,declared,expected", [
+    #a phone photo whose client derived `image/heif` from the system
+    # MIME database rather than saying `image/heic` like Safari does.
+    ("IMG_0042.heif", b"heic", "image/heif", "image/heic"),
+    ("IMG_0042.heic", b"heic", "image/heic", "image/heic"),
+    ("IMG_0042.avif", b"avif", "image/avif", "image/avif"),
+    #a HEIF image sequence, all the way through the real view. Used to
+    # be a 400 on the extension alone.
+    ("IMG_0043.heics", b"hevc", "image/heic-sequence", "image/heic"),
+    ("IMG_0043.heifs", b"msf1", "image/heif-sequence", "image/heic"),
+    ("IMG_0043.avifs", b"avis", "image/avif-sequence", "image/avif"),
+])
+def test_uploads_handle_accepts_phone_pictures(
+        client, creator_factory, name, brand, declared, expected):
+    """
+    With a picture in them, unlike the bare headers above: the view stores
+    these without their metadata, and has to find the picture to do it.
+    """
+    build = heic_sequence if name.endswith("s") else heic_file
+    client.force_login(creator_factory(username="kevin"))
+
+    response = client.post(
+        reverse("uploads_handle"),
+        {
+            "body": '[{"title": "x", "access": "public"}]',
+            "files": _upload(name, build(brand=brand), declared),
+        },
+    )
+
+    assert response.status_code == 201, response.content
+    stored = GenericFile.objects.get(id=response.json()[0]["id"])
+    assert response.json()[0]["mime_type"] == stored.mime_type == expected
+    assert stored.file.name == f"kevin/{name.lower()}"
 
 
 @pytest.mark.django_db(transaction=True)
@@ -852,7 +880,7 @@ def test_phone_photos_with_an_mpf_segment_upload_successfully(
     6.4% of a real 512-file JPEG corpus on the primary upload path.
 
     This goes through `single_public_upload_handle`, which also runs
-    `try_strip_metadata` -> `remove_exif_data` for image/jpeg, so it covers
+    `strip_metadata` -> `remove_metadata` for image/jpeg, so it covers
     the Pillow save/round-trip of an MPO as well as the accept decision.
     """
     creator = creator_factory(username="kevin")

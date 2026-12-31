@@ -36,7 +36,7 @@ IMAGE_MIME_TYPES = [
     # ['image/x-icon', 'image/x-icon'],
 ]
 
-EXIF_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+IMAGE_MIME_TYPE_VALUES = frozenset(pair[0] for pair in IMAGE_MIME_TYPES)
 
 # https://developer.mozilla.org/en-US/docs/Web/HTTP/Basics_of_HTTP/MIME_types#audio_and_video_types
 VIDEO_MIME_TYPES = [
@@ -103,7 +103,7 @@ def _unreferenced_storage_key(instance, name):
     `Storage.get_available_name` only asks the bucket whether a key exists.
     A key can be absent from the bucket while a row still points at it -- the
     object was deleted out from under the row (pre-outbox `file.delete()`,
-    `rm_exif`'s delete-then-save), or never finished writing -- and the next
+    an earlier `rm_exif`), or never finished writing -- and the next
     upload with the same name then reuses the key: two rows, one object.
     That is exactly how both duplicate groups in prod were made
     (`XOZOKDIP/IMG_1628.JPG`, `XOZOKDIP/IMG_9127.JPG`: in each case the
