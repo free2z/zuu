@@ -82,6 +82,9 @@ async fn each_client_behind_a_listed_proxy_has_its_own_share_of_every_endpoint()
     let server = start("client-limits", "trusted_proxies = 127.0.0.1").await;
     let (busy, other) = (via("203.0.113.10"), via("203.0.113.11"));
     let disguised = format!("192.0.2.77, {busy}");
+    // Several header lines are one list.
+    let repeated =
+        format!("192.0.2.77\r\nX-Forwarded-For: 192.0.2.78, 192.0.2.79\r\nX-Forwarded-For: {busy}");
     // The burst of each, and room for what comes back while this runs.
     for (request, burst) in [
         ("GET /kt/v1/audit?from=0&to=1", 2),
@@ -94,8 +97,13 @@ async fn each_client_behind_a_listed_proxy_has_its_own_share_of_every_endpoint()
         assert!(refused(&statuses) > 0, "{request}: {statuses:?}");
 
         // Whatever that client writes in front, it is the same client.
-        let statuses = send(server.addr(), request, &vec![&*disguised; burst]).await;
-        assert!(refused(&statuses) > 0, "{request}: {statuses:?}");
+        for same_client in [&*disguised, &*repeated] {
+            let statuses = send(server.addr(), request, &vec![same_client; burst]).await;
+            assert!(
+                refused(&statuses) > 0,
+                "{request} {same_client:?}: {statuses:?}"
+            );
+        }
 
         let statuses = send(server.addr(), request, &vec![&*other; burst]).await;
         assert_eq!(refused(&statuses), 0, "{request}: {statuses:?}");
@@ -126,7 +134,12 @@ async fn clients_on_one_connection_are_told_apart() {
 async fn a_peer_that_is_not_listed_is_one_client_whatever_its_header_says() {
     let server = start("client-limits-unlisted", "trusted_proxies = 192.0.2.0/24").await;
     let headers: Vec<_> = (1..=16)
-        .map(|last| via(&format!("203.0.113.{last}")))
+        .map(|last| {
+            format!(
+                "192.0.2.77\r\nX-Forwarded-For: {}",
+                via(&format!("203.0.113.{last}"))
+            )
+        })
         .collect();
     let headers: Vec<_> = headers.iter().map(String::as_str).collect();
     let statuses = send(server.addr(), "POST /kt/v1/submit", &headers).await;
