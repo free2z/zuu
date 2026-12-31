@@ -108,6 +108,9 @@
       "postcss-selector-parser": "^6.1.5"
     },
     "runed": "0.38.0",
+    "orval": {
+      "js-yaml": "4.3.3"
+    },
     "snarkjs": {
       "underscore": "1.13.8"
     }
