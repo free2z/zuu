@@ -236,10 +236,22 @@ class Command(BaseCommand):
         if not self.write_changes:
             self.stdout.write('Report only: nothing is changed.')
         finished = self._run(work, process, options)
+        sweep_error = None
         if finished and self.write_changes and not (
                 options['restore'] or options['names']):
-            self._discard_orphans()
+            try:
+                self._discard_orphans()
+            except Exception as exc:
+                # Not before the report, which says what has been changed.
+                sweep_error = exc
+                self.stderr.write(
+                    f'Leftover {TEMPORARY_SUFFIX} files were not all looked '
+                    f'for: {type(exc).__name__}: {exc}')
         self._summarize(finished, options)
+        if sweep_error:
+            raise CommandError(
+                'every image was done, but not the leftover files. Run it '
+                'again.') from sweep_error
 
     # -- setup ------------------------------------------------------------
     def _bucket(self, named):

@@ -243,6 +243,9 @@ def _read_orientation(image, fileobj) -> int | None:
         if 'exif' in image.info:
             value = _exif_orientation(image.info['exif'])
         else:
+            # Hex in a text chunk. Without XMP, see `_exif_orientation`.
+            for key in ('xmp', 'XML:com.adobe.xmp'):
+                image.info.pop(key, None)
             value = image.getexif().get(_ORIENTATION)
     except Exception:
         # Unreadable EXIF is still EXIF: drop it, and rotate nothing.

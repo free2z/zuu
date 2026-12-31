@@ -487,6 +487,18 @@ def test_a_finished_run_deletes_leftovers_of_deleted_uploads(bucket, upload):
 
 
 @pytest.mark.django_db
+def test_the_report_does_not_depend_on_the_leftovers(bucket, upload, mocker):
+    upload()
+    mocker.patch.object(
+        bucket, 'list_blobs', side_effect=ServiceUnavailable('503'))
+    with pytest.raises(CommandError, match='not the leftover files'):
+        _write()
+    assert '1 cleaned' in _run.output
+    assert f'metadata-backup/{TODAY}/' in _run.output
+    assert 'not all looked for: ServiceUnavailable' in _run.output
+
+
+@pytest.mark.django_db
 def test_it_keeps_to_its_pace(bucket, upload, mocker):
     for index in range(3):
         upload(f'kevin/{index}.jpg')

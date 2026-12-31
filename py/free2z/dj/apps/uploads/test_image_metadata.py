@@ -187,6 +187,28 @@ def test_an_orientation_is_not_taken_from_xmp(fmt):
         assert image.size == (32, 16)
 
 
+@pytest.mark.parametrize("orientation,size", [(None, (32, 16)), (6, (16, 32))])
+def test_a_png_with_its_exif_in_text_is_turned_by_that_alone(
+        orientation, size):
+    """ImageMagick writes it that way."""
+    exif = Image.Exif()
+    exif[ExifTags.Base.Make] = "CameraMaker"
+    if orientation:
+        exif[ORIENTATION] = orientation
+    data = exif.tobytes()
+    text = PngInfo()
+    text.add_text(
+        "Raw profile type exif", f"\nexif\n{len(data):8}\n{data.hex()}\n")
+    text.add_itxt("XML:com.adobe.xmp", '<x tiff:Orientation="3"/>')
+    stored = _strip(_encoded(_picture(), "PNG", pnginfo=text))
+    _assert_no_metadata(stored)
+    with Image.open(BytesIO(stored)) as image:
+        assert image.size == size
+        # Not turned round either.
+        assert image.getpixel((0, 0)) == (
+            _picture().getpixel((0, 15) if orientation else (0, 0)))
+
+
 @pytest.mark.parametrize("orientation", [1, 6])
 @pytest.mark.parametrize("fmt", ["PNG", "WEBP"])
 def test_an_animation_keeps_every_frame(fmt, orientation):
