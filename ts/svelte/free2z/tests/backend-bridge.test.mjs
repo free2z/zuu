@@ -12,8 +12,8 @@ import {
 
 const API_BASE = "http://localhost:8080";
 const PUBLIC_ORIGIN = "https://free2z.cash";
-const NEW_UI_ORIGIN = "https://new.free2z.cash";
-const TRUSTED_ORIGINS = `${PUBLIC_ORIGIN},https://test.free2z.cash,${NEW_UI_ORIGIN},https://new.free2z.com,https://new.free2give.xyz`;
+const STAGE_ORIGIN = "https://stage.free2z.cash";
+const TRUSTED_ORIGINS = `${PUBLIC_ORIGIN},https://test.free2z.cash,${STAGE_ORIGIN},https://free2z.com,https://free2give.xyz`;
 const billingSource = readFileSync(
   new URL(
     "../src/routes/[username]/dashboard/billing/+page.server.ts",
@@ -115,17 +115,18 @@ test("only exact configured public origins are trusted", () => {
   );
   assert.equal(
     assertTrustedRequestOrigin(
-      NEW_UI_ORIGIN,
-      NEW_UI_ORIGIN,
+      STAGE_ORIGIN,
+      STAGE_ORIGIN,
       TRUSTED_ORIGINS,
       API_BASE,
     ),
-    NEW_UI_ORIGIN,
+    STAGE_ORIGIN,
   );
   for (const origin of [
     "https://evil.example",
     "https://free2z.cash.evil.example",
     "https://sub.free2z.cash",
+    "https://new.free2z.cash",
     "null",
   ]) {
     assert.throws(

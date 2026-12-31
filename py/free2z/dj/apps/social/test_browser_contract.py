@@ -14,10 +14,10 @@ from dj.apps.social.views import (
     is_allowed_redirect_uri,
 )
 from dj.apps.twitter.views import twitter_oauth1_callback_url
-from dj.free2z.browser_origins import deployed_callbacks, development_callbacks
+from dj.free2z.browser_origins import deployed_callbacks, development_callbacks, public_origins
 
 
-@pytest.mark.parametrize("prefix", ["", "stage.", "test.", "new."])
+@pytest.mark.parametrize("prefix", ["", "stage.", "test."])
 def test_deployment_uses_only_the_selected_public_site(monkeypatch, prefix):
     aliases = [
         f"https://{prefix}{domain}"
@@ -34,6 +34,14 @@ def test_deployment_uses_only_the_selected_public_site(monkeypatch, prefix):
     assert config["CSRF_COOKIE_PATH"] == "/"
     assert config["CSRF_COOKIE_SECURE"] is True
     assert config["SOCIAL_REDIRECT_URI_ALLOWLIST"] == [aliases[0] + "/oauth/reauth-callback"]
+
+
+@pytest.mark.parametrize("domain", ["free2z.cash", "free2z.com", "free2give.xyz"])
+def test_names_outside_the_served_sites_have_no_public_origins(domain):
+    origin = f"https://new.{domain}"
+    assert public_origins(origin) == []
+    for prefix in ("", "stage.", "test."):
+        assert origin not in public_origins(f"https://{prefix}{domain}")
 
 
 def test_optional_callback_aliases_require_complete_urls_for_the_same_site():

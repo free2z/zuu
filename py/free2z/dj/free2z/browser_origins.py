@@ -6,7 +6,7 @@ _WEB_CALLBACK = "/oauth/reauth-callback"
 
 def public_origins(canonical_origin):
     """Select the aliases of one public site. Unknown sites trust no aliases."""
-    for prefix in ("", "stage.", "test.", "new."):
+    for prefix in ("", "stage.", "test."):
         aliases = [f"https://{prefix}{domain}" for domain in _SITE_DOMAINS]
         if canonical_origin in aliases:
             return aliases

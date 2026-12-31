@@ -112,7 +112,7 @@ fn the_free2z_api_and_media_hosts_are_reachable() {
         "https://free2z.cash/api/token/login/",
         "https://free2z.cash/uploadz/public/cover.webp",
         "https://stage.free2z.cash/api/articles/",
-        "https://new.free2z.cash/api/auth/social/providers/",
+        "https://test.free2z.cash/api/auth/social/providers/",
         "https://free2z.com/api/articles/",
         "https://www.free2z.com/uploadz/public/cover.webp",
     ] {

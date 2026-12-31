@@ -89,6 +89,7 @@ describe("validateAuthorizationStart", () => {
     "http://free2z.cash/api/auth/social/mobile/callback",
     "https://evil.example/api/auth/social/mobile/callback",
     "https://api.free2z.cash/api/auth/social/mobile/callback",
+    "https://new.free2z.cash/api/auth/social/mobile/callback",
     "https://free2z.cash/api/auth/social/mobile/callback?next=evil",
     "https://free2z.cash/other",
   ])("rejects unsafe provider relay %s", (relay) => {

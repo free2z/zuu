@@ -35,7 +35,7 @@ The scope admits four origins and nothing else:
 | Origin | Why |
 | --- | --- |
 | `https://free2z.cash/*` | production API and `/uploadz` media |
-| `https://*.free2z.cash/*` | `stage.` / `new.` / `test.`, the deployments this client is pointed at |
+| `https://*.free2z.cash/*` | `stage.` / `test.`, the deployments this client is pointed at |
 | `https://free2z.com/*` | the `.com` apex, which `connect-src` already admits |
 | `https://*.free2z.com/*` | its subdomains, same reason |
 

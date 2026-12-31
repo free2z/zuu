@@ -38,7 +38,6 @@ ZUULI_MOBILE_RELAY_HOSTS = frozenset({
     "free2z.cash",
     "stage.free2z.cash",
     "test.free2z.cash",
-    "new.free2z.cash",
 })
 ZUULI_MOBILE_RELAY_PATH = "/api/auth/social/mobile/callback"
 
