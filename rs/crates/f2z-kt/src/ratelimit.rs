@@ -415,7 +415,7 @@ mod tests {
         for class in Class::ALL {
             let limiter = behind_a_proxy();
             let busy = via(&limiter, "203.0.113.10");
-            let burst = class.share().burst.try_into().unwrap();
+            let burst: usize = class.share().burst.try_into().unwrap();
             assert_eq!(spend(&limiter, class, busy, 1_000), burst, "{class:?}");
             // Refusals cost the others nothing.
             assert_eq!(spend(&limiter, class, busy, 1_000), 0, "{class:?}");
