@@ -55,6 +55,7 @@ from django.core.cache.backends.dummy import DummyCache
 from django.core.cache.backends.locmem import LocMemCache
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
+from django_redis.serializers.pickle import PickleSerializer
 
 from .validation import is_valid_zcash_login_address
 
@@ -175,10 +176,25 @@ def _compatibility_cache_backend():
         return backend
     if not all(
         hasattr(getattr(backend, "client", None), attribute)
-        for attribute in ("encode", "get_client", "set")
+        for attribute in ("get_client", "make_key")
     ):
         raise ChallengeCompatibilityUnavailable
     return backend
+
+
+def _shared_legacy_slot(backend, address: str, challenge: str) -> tuple[str, bytes]:
+    """v1's Redis key for ``address`` and v1's encoding of ``challenge``.
+
+    v1 stored through django-redis's defaults: key version 1 and the pickle
+    serializer. This slot keeps both, whatever the cache's own version and
+    serializer now are, so pods of every release share one mirror. The bytes are
+    only ever built here, from a string this process already holds, and compared
+    inside Redis. Nothing decodes what the slot contains.
+    """
+    return (
+        backend.make_key(_legacy_challenge_key(address), version=1),
+        PickleSerializer(options={}).dumps(challenge),
+    )
 
 
 def store_legacy_compatible_challenge(address: str, challenge: str) -> None:
@@ -200,12 +216,11 @@ def store_legacy_compatible_challenge(address: str, challenge: str) -> None:
                 backend.set(key, challenge, timeout=CHALLENGE_TTL_SECONDS)
                 acknowledged = backend.get(key) == challenge
         else:
-            # Bypass RedisCache's IGNORE_EXCEPTIONS wrapper: a swallowed write
-            # would return a challenge that an old pod cannot consume.
-            acknowledged = backend.client.set(
-                key,
-                challenge,
-                timeout=CHALLENGE_TTL_SECONDS,
+            # Use the raw client, not RedisCache's IGNORE_EXCEPTIONS wrapper: a
+            # swallowed write would return a challenge that no pod can consume.
+            raw_key, stored = _shared_legacy_slot(backend, address, challenge)
+            acknowledged = backend.client.get_client(write=True).set(
+                raw_key, stored, ex=CHALLENGE_TTL_SECONDS,
             )
         if acknowledged is not True:
             raise RuntimeError("legacy-compatible challenge write was not acknowledged")
@@ -219,9 +234,9 @@ def store_legacy_compatible_challenge(address: str, challenge: str) -> None:
 def _consume_legacy_compatible_slot(address: str, challenge: str) -> bool:
     """Atomically compare/delete one exact serialized compatibility entry.
 
-    Misses and mismatches perform only a GET.  Shared-cache comparison uses
-    django-redis's own key transformation and value encoder so it matches bytes
-    written by the old ``cache.set`` implementation, including pickle settings.
+    Misses and mismatches perform only a GET.  Shared-cache comparison uses v1's
+    key and encoding (:func:`_shared_legacy_slot`), so it matches bytes written
+    by the old ``cache.set`` implementation.
     """
     key = _legacy_challenge_key(address)
     try:
@@ -235,12 +250,10 @@ def _consume_legacy_compatible_slot(address: str, challenge: str) -> bool:
                 return True
 
         raw_client = backend.client.get_client(write=True)
+        raw_key, expected = _shared_legacy_slot(backend, address, challenge)
         result = int(
             raw_client.eval(
-                _LEGACY_COMPARE_AND_DELETE_SCRIPT,
-                1,
-                backend.make_key(key),
-                backend.client.encode(challenge),
+                _LEGACY_COMPARE_AND_DELETE_SCRIPT, 1, raw_key, expected,
             )
         )
         if result not in (0, 1):

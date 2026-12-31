@@ -100,8 +100,21 @@ credentials and signing keys; generated test keys are not production keys.
 Deployment, infrastructure configuration, and secret provisioning are maintained
 separately. Application images contain no production credentials.
 
-`CHANNEL_REDIS_HOST` and `CHANNEL_REDIS_PORT` configure Redis; the development
-defaults are localhost and 6379. `PROJECT_ID` and `GS_BUCKET_NAME` select optional
+`CHANNEL_REDIS_HOST` and `CHANNEL_REDIS_PORT` configure Redis for the caches and
+the WebSocket channel layer; the development defaults are localhost and 6379.
+Three optional variables apply to the same connections. `CHANNEL_REDIS_PASSWORD`
+is sent with `AUTH`. `CHANNEL_REDIS_TLS=true` connects with TLS and verifies both
+the server's certificate chain and that it names `CHANNEL_REDIS_HOST`.
+`CHANNEL_REDIS_TLS_CA` holds the CA certificates to trust as PEM text. Unset or
+empty leaves each one off.
+
+The Redis caches store JSON (`dj/free2z/cache_values.py`), so a cached value must
+be a string, number, bool, `None`, or a list or string-keyed dict of those. The
+backend tests check every value written to the local cache against that rule.
+`CACHE_FORMAT_VERSION` in that module is part of each key; change it whenever the
+stored format changes, so pods of two releases never read each other's values.
+
+`PROJECT_ID` and `GS_BUCKET_NAME` select optional
 Google Cloud resources. `STATIC_ROOT` overrides the collected static-file
 location for production builds. Keep these values in the deployment environment.
 

@@ -135,14 +135,10 @@ _MAX_LOGGED_FIELD_CHARS = 200
 #``IGNORE_EXCEPTIONS`` is False or absent (a misconfiguration this exists
 #to survive).
 #* ``CompressorError`` — django_redis failed to decompress a cached payload.
-#* ``pickle.UnpicklingError`` / ``EOFError`` — the value under the key is
-#corrupt or was written by something else. django_redis wraps the *transport*
-#only; deserialization happens after that guard, so these arrive raw. This
-#is still a counter-store fault, and the alternative is a 500 for every
-#caller sharing that key until it expires — a fail-*closed* regression the
-#old catch-all did not have. A hostile pickle payload can technically raise
-#anything at all; those residual types 500, which is the right answer for
-#something that is no longer "the cache misbehaved".
+#* ``pickle.UnpicklingError`` / ``EOFError`` — a cache that pickles its values
+#(``LocMemCache``) could not read one back. The shared Redis caches store
+#JSON, and their client answers an unreadable value as a miss
+#(``dj.free2z.cache_values``), so neither type comes from them.
 #* ``redis.RedisError`` — the whole redis-py family. django_redis's
 #``omit_exception`` re-raises ``e.__cause__`` rather than its own wrapper
 #when exceptions are not ignored, so the *raw* ``redis.exceptions.*``
