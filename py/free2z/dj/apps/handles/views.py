@@ -7,7 +7,6 @@ Nothing here reads a handle from the URL: the status is the caller's own, and
 the one handle a caller can name travels in the claim's body.
 """
 
-from django.contrib.auth import get_user_model
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -15,6 +14,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from dj.apps.g12f.usernames import username_unavailable
 from dj.apps.ktauth import signing
 from dj.apps.ktauth.serializers import AuthorityUnavailableSerializer
 from dj.free2z.throttling import HANDLE_CLAIM_THROTTLES
@@ -44,9 +44,7 @@ def handle_status(user) -> dict:
             reason = policy.REASON_RESERVED
         elif (row is None or row["handle"] != candidate) and (
             handle_taken(candidate)
-            or get_user_model()._default_manager.filter(
-                username__iexact=candidate
-            ).exclude(pk=user.pk).exists()
+            or username_unavailable(candidate, account_id=user.pk)
         ):
             reason = policy.REASON_TAKEN
 

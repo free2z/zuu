@@ -88,7 +88,8 @@ account with `application.self_registered: true`. Every consent answer also
 carries `redirect_kind` (`https`, `loopback` or `private_scheme`) and
 `redirect_host`: the host, with any non-default port, that the authorization
 code goes to, or the scheme for `private_scheme`. The consent page shows the
-marker and the destination for these clients. Their redirect hosts must be
+destination for every app Free2Z did not make, and the marker for clients that
+registered themselves. Those clients' redirect hosts must be
 plain ASCII, written as a browser writes them, so that what is shown is where
 the browser goes.
 
@@ -649,6 +650,17 @@ provider sign-in and `urn:f2z:amr:zcash-signature`.
 The IdP **fails closed**: an operation that requires recent authentication
 refuses when `auth_time` is absent from the session rather than assuming it
 is recent.
+
+The consent step itself uses the rule: granting `mcp:transfer`, `mcp:spend`,
+`mcp:renew` or `mcp:delete` needs a sign-in within the last five minutes. The
+consent page asks for it before it shows the permissions, so a client does
+nothing for this. `prompt=none` never reaches it, because these scopes always
+show the screen (`interaction_required`).
+
+Changing the password, or turning two-factor authentication on or off, ends the
+account's app grants:
+refresh tokens and access tokens are refused, and the app asks for consent
+again.
 
 ## 11. Client checklist
 

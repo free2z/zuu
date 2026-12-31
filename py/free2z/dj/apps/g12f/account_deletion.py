@@ -187,6 +187,7 @@ POLICY: dict[str, tuple[str, str]] = {
     "dyte.RecordingDelivery.creator": (UNLINK, "unlinked so a pending recording retry terminalizes instead of re-uploading"),
     "dyte.RecordingDeliveryTarget.creator": (UNLINK, "unlinked, as a real delete's SET_NULL would; keeps creator_id_snapshot"),
     "admin.LogEntry.user": (RETAIN, "staff audit log"),
+    "g12f.UsernameHold.creator": (RETAIN, "an earlier username stays reserved like the current one, for at most USERNAME_RESERVATION after the deletion; the row is then deleted"),
     "g12f.AccountDeletionEvent.creator": (RETAIN, "the deletion's own audit trail; timestamps and codes only"),
     # -- money, accounting, tax: kept ----------------------------------------
     "ledger.Account.owner": (RETAIN, "2Z ledger account and remaining balance"),
@@ -586,7 +587,7 @@ def _delete_unused_apps(creator, report) -> None:
     from dj.apps.oidc.models import AppAuthorization, F2ZApplication
 
     # Lock order: the Creator row (taken by delete_account) -> these app rows.
-    # Consent takes KEY SHARE on the consenting Creator before the app, so
+    # Consent locks the consenting Creator before the app, so
     # even a self-owned app cannot form the inverse app -> Creator cycle at
     # deferred-FK commit. If consent holds the Creator first, its grant
     # commits before deletion checks; the re-check below then blocks deletion.
@@ -613,28 +614,8 @@ def _delete_unused_apps(creator, report) -> None:
 
 def _revoke_connected_apps(creator, report) -> None:
     from dj.apps.oidc import consent
-    from dj.apps.oidc.models import (
-        AccessToken, AppAuthorization, AuthorizationCode, DeviceGrant, IDToken,
-        RefreshToken,
-    )
 
-    for authorization in (
-        AppAuthorization.objects.live().filter(user_id=creator.pk)
-        .select_related("application")
-    ):
-        consent.revoke_authorization(creator, authorization.application)
-        report.add("grants_revoked", 1)
-    # Anything a grant row did not account for: tokens of an app whose grant
-    # was already revoked, a device flow in progress. Nothing may survive.
-    AuthorizationCode.objects.filter(user_id=creator.pk).delete()
-    for family in set(
-        RefreshToken.objects.filter(user_id=creator.pk, revoked__isnull=True)
-        .values_list("token_family", flat=True)
-    ):
-        RefreshToken.revoke_family(family)
-    AccessToken.objects.filter(user_id=creator.pk).delete()
-    IDToken.objects.filter(user_id=creator.pk).delete()
-    DeviceGrant.objects.filter(user_id=creator.pk).delete()
+    report.add("grants_revoked", consent.revoke_all_grants(creator))
 
 
 def _delete_credentials(creator, report) -> None:
@@ -935,8 +916,11 @@ def _scrub_profile(creator, *, keep_public_profile: bool = False) -> None:
     # The username is NOT changed here: on this row it stays reserved for
     # USERNAME_RESERVATION, so nobody can register it and inherit old profile
     # links, @mentions or a job queued under the name.
-    # ``release_deleted_usernames`` frees it afterwards.
+    # ``release_deleted_usernames`` frees it afterwards. Names it renamed away
+    # from are kept no longer than that either.
     creator.deleted_at = timezone.now()
+    limit = creator.deleted_at + USERNAME_RESERVATION
+    creator.username_holds.filter(held_until__gt=limit).update(held_until=limit)
     # A real save (not.update()) so the deactivation receiver drops the
     # account's search vectors.
     creator.save(update_fields=[
@@ -1129,69 +1113,6 @@ def _record_event(creator, kind: str, *, at=None, **detail) -> None:
         creator_id=creator.pk, kind=kind, at=at or timezone.now(), detail=detail)
 
 
-def _login_identity_querysets(creator_pk):
-    from dj.apps.identity.models import WebAuthnCredential
-    from dj.apps.social.models import SocialIdentity
-    from dj.apps.twitter.models import TwitterProfile
-    from dj.apps.zauth.models import ZcashIdentity
-
-    return [
-        model.objects.filter(creator_id=creator_pk)
-        for model in (SocialIdentity, TwitterProfile, ZcashIdentity, WebAuthnCredential)
-    ]
-
-
-def _usable_login_identities(creator_pk):
-    """Snapshot, before an epoch bump, every sign-in identity not rejected
-    as a fallback: ``[(queryset, [(pk, linked_at_epoch),...]),...]``."""
-    return [
-        (qs, list(qs.filter(fallback_rejected_at_epoch__isnull=True)
-                  .values_list("pk", "linked_at_epoch")))
-        for qs in _login_identity_querysets(creator_pk)
-    ]
-
-
-def _carry_login_identities(snapshot, old_epoch: int, new_epoch: int) -> None:
-    """Carry the account's sign-in identities across a grace-period epoch bump.
-
-    Requesting deletion and keeping the account are ownership events because
-    they must end every credential already HANDED OUT (sessions, Knox tokens,
-    the keep token). They change nothing about WHO may sign in: the holder's
-    X, wallet, social and passkey identities are exactly as trustworthy after
-    the request as before it -- and signing in with one is how the holder
-    keeps the account. Left alone, the bump would make every identity linked
-    at the old epoch stale (``ktauth.credentials``), so an account with a
-    password could keep only by password, and a passwordless one only through
-    its oldest identity. So each identity that could sign in before the bump
-    can sign in after it, and no other: current ones are restamped to the new
-    epoch, and the bump's own fallback marking is undone for a stale one that
-    was the account's surviving fallback. Rows the bump did not see as usable
-    stay as they were.
-    """
-    for qs, rows in snapshot:
-        current = [pk for pk, linked in rows if linked == old_epoch]
-        fallback = [pk for pk, linked in rows if linked < old_epoch]
-        if current:
-            qs.filter(pk__in=current).update(
-                linked_at_epoch=new_epoch, fallback_rejected_at_epoch=None)
-        if fallback:
-            qs.filter(pk__in=fallback, fallback_rejected_at_epoch=new_epoch).update(
-                fallback_rejected_at_epoch=None)
-
-
-def _bump_carrying_identities(creator, event: str) -> None:
-    """``bump_account_epoch`` for the grace-period events, with the sign-in
-    identities carried across (:func:`_carry_login_identities`). ``creator``
-    is the row-locked instance; its epoch is refreshed."""
-    from dj.apps.ktauth.epoch import bump_account_epoch
-
-    old_epoch = creator.kt_account_epoch
-    snapshot = _usable_login_identities(creator.pk)
-    bump_account_epoch(creator.pk, event=event)
-    creator.refresh_from_db(fields=["kt_account_epoch"])
-    _carry_login_identities(snapshot, old_epoch, creator.kt_account_epoch)
-
-
 def banned_while_pending(creator) -> bool:
     """A moderation ban landed after this deletion request. Such an account
     still purges on schedule, but a sign-in can no longer keep it: keeping
@@ -1238,6 +1159,7 @@ def schedule_deletion(creator, *, confirm_username: str, auth_epoch: int):
     app grant is revoked; the password and sign-in identities stay, so the
     holder can come back and keep the account. Returns ``purge_after``.
     """
+    from dj.apps.ktauth.credentials import bump_carrying_identities
     from dj.apps.ktauth.epoch import EVENT_ACCOUNT_DELETION_SCHEDULED
 
     from .models import Creator
@@ -1280,7 +1202,7 @@ def schedule_deletion(creator, *, confirm_username: str, auth_epoch: int):
         ])
         from dj.apps.dyte.producer import revoke_producers
         revoke_producers(creator.pk)
-        _bump_carrying_identities(creator, EVENT_ACCOUNT_DELETION_SCHEDULED)
+        bump_carrying_identities(creator, EVENT_ACCOUNT_DELETION_SCHEDULED)
         _record_event(creator, "scheduled", purge_after=creator.purge_after.isoformat())
     logger.info(
         "account deletion scheduled: user=%s purge_after=%s",
@@ -1395,6 +1317,7 @@ def keep_account(keep_token: str, *, browser_nonce: str | None = None):
     the token is bound to moves, and the account is no longer pending.
     App grants stay revoked; apps ask to connect again.
     """
+    from dj.apps.ktauth.credentials import bump_carrying_identities
     from dj.apps.ktauth.epoch import EVENT_ACCOUNT_DELETION_CANCELLED
 
     from .models import Creator
@@ -1423,7 +1346,7 @@ def keep_account(keep_token: str, *, browser_nonce: str | None = None):
             "is_active", "deletion_requested_at", "purge_after",
             "deletion_cancelled_at", "updated_at",
         ])
-        _bump_carrying_identities(creator, EVENT_ACCOUNT_DELETION_CANCELLED)
+        bump_carrying_identities(creator, EVENT_ACCOUNT_DELETION_CANCELLED)
         _record_event(creator, "cancelled", requested_at=requested.isoformat(),
                       purge_after=purge_after.isoformat())
         # One job, in this transaction: it commits with the keep or not at

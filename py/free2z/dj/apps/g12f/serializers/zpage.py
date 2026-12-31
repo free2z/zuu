@@ -20,6 +20,7 @@ from dj.apps.g12f.embedded_media import (
 from dj.apps.g12f.models.comment import PageComment
 
 from dj.apps.g12f.models import zPage, Creator, ZPageTranslation, ZPageVariant
+from dj.apps.g12f.usernames import username_held, username_taken
 from dj.apps.g12f.localization import (
     normalize_zpage_language, resolve_zpage_variant, variant_provenance,
 )
@@ -899,6 +900,12 @@ class zPageUpdateSerializer(
         )
         return instance
 
+    def _page_owner_id(self):
+        if self.instance is not None:
+            return self.instance.creator_id
+        request = self.context.get("request")
+        return getattr(getattr(request, "user", None), "pk", None)
+
     def validate_vanity(self, value):
         # empty is a choice
         if not value:
@@ -964,7 +971,11 @@ class zPageUpdateSerializer(
                 "Vanity cannot match another page's free2zaddr!"
             )
 
-        if Creator.objects.filter(username__iexact=value).exists():
+        # A name in use shadows the page, even the owner's own. A held name
+        # is refused to everybody but the account it is held for.
+        if username_taken(value) or username_held(
+            value, account_id=self._page_owner_id(),
+        ):
             raise serializers.ValidationError("Vanity can not be username")
 
         # TODO: general model validation?

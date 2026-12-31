@@ -139,7 +139,7 @@ export default function MyAttributes() {
                     id="name"
                     label="Username"
                     type="text"
-                    helperText="This is your login name and identifier"
+                    helperText="This is your login name and identifier. If you change it, links to the old name stop working. The old name stays reserved for you for a while, so you can go back to it."
                     fullWidth
                     variant="standard"
                     value={creator.username || ""}

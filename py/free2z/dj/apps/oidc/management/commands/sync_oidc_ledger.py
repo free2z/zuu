@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from dj.apps.oidc import ledger_projection
+from dj.apps.oidc.consent import lock_account
 from dj.apps.oidc.models import AppAuthorization, F2ZApplication
 
 
@@ -29,8 +30,9 @@ class Command(BaseCommand):
                 if app is not None:
                     ledger_projection.sync_application(app)
                     apps += 1
-        for pk in AppAuthorization.objects.order_by('pk').values_list('pk', flat=True).iterator():
+        for pk, user_id in AppAuthorization.objects.order_by('pk').values_list('pk', 'user_id').iterator():
             with transaction.atomic():
+                lock_account(user_id)
                 grant = AppAuthorization.objects.select_for_update().filter(pk=pk).first()
                 if grant is not None:
                     ledger_projection.sync_grant(grant)

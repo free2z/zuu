@@ -244,15 +244,17 @@ def _admin_save(user, changed_data, **attrs):
     )
 
 
-def test_an_admin_password_edit_is_an_ownership_event(creator_factory):
+def test_an_admin_password_edit_is_an_ownership_event(creator_factory, mocker):
     """The literal "the account changed hands" path, done by a third party."""
     user = creator_factory(password="old-password")
     before = epoch_of(user)
 
     user.set_password("an-admin-chosen-password")
+    revoked = mocker.patch("dj.apps.g12f.admin.revoke_all_grants")
     _admin_save(user, ["password"])
 
     assert epoch_of(user) == before + 1
+    revoked.assert_called_once_with(user)
 
 
 def test_an_admin_username_edit_is_not_an_ownership_event(creator_factory):
@@ -697,6 +699,8 @@ def test_the_changepassword_command_counts(creator_factory, mocker):
     """`manage.py changepassword` is the path an operator reaches for."""
     from django.core.management import call_command
 
+    from dj.apps.ktauth.management.commands import changepassword
+
     user = creator_factory(username="cliuser", password="old-password")
     before = epoch_of(user)
 
@@ -705,8 +709,10 @@ def test_the_changepassword_command_counts(creator_factory, mocker):
         "Command._get_pass",
         return_value="a-long-enough-cli-password",
     )
+    revoked = mocker.spy(changepassword, "revoke_all_grants")
     call_command("changepassword", "cliuser", verbosity=0)
 
+    assert [call.args[0].pk for call in revoked.call_args_list] == [user.pk]
     assert Creator.objects.get(pk=user.pk).check_password(
         "a-long-enough-cli-password"
     )

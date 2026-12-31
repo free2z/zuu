@@ -212,6 +212,30 @@ def record_login(request, user, *, methods, second_factor=None, token=None,
     )
 
 
+def carry_context(request, user, context, *, token=None):
+    """Re-record ``context`` for a credential kept through an ownership event.
+
+    The event left every recorded context behind the account's epoch, so the
+    credential that survived it (``ktauth.credentials.end_other_credentials``)
+    needs its own written again. Nothing about the sign-in changed: the time,
+    methods and factor stay, and a credential that had no context still has
+    none. In particular a session that turned two-factor on did not sign in
+    with it, so the credential exchanges still ask for that.
+    """
+    if context is None:
+        return None
+    if token is not None:
+        kind, key, expires = AuthContext.Kind.KNOX, token.digest, token.expiry
+    else:
+        kind, key = AuthContext.Kind.SESSION, request.session.session_key
+        expires = request.session.get_expiry_date()
+    return AuthContext.objects.record(
+        user, kind=kind, key=key, auth_time=context.auth_time, amr=context.amr,
+        acr=context.acr, otp_binding=context.otp_binding,
+        account_epoch=user.kt_account_epoch, credential_expires_at=expires,
+    )
+
+
 def forget_request_credentials(request) -> int:
     """Delete the context of every credential ``request`` presented."""
     forgotten = 0

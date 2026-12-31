@@ -338,6 +338,124 @@ PASSWORDLESS_LAST_IDENTITY_DETAIL = (
 )
 
 
+def _login_identity_querysets(creator_pk):
+    from dj.apps.identity.models import WebAuthnCredential
+    from dj.apps.social.models import SocialIdentity
+    from dj.apps.twitter.models import TwitterProfile
+    from dj.apps.zauth.models import ZcashIdentity
+
+    return [
+        model.objects.filter(creator_id=creator_pk)
+        for model in (SocialIdentity, TwitterProfile, ZcashIdentity, WebAuthnCredential)
+    ]
+
+
+def _usable_login_identities(creator_pk):
+    """Snapshot, before an epoch bump, every sign-in identity not rejected
+    as a fallback: ``[(queryset, [(pk, linked_at_epoch),...]),...]``."""
+    return [
+        (qs, list(qs.filter(fallback_rejected_at_epoch__isnull=True)
+                  .values_list("pk", "linked_at_epoch")))
+        for qs in _login_identity_querysets(creator_pk)
+    ]
+
+
+def _carry_login_identities(snapshot, old_epoch: int, new_epoch: int) -> None:
+    """Carry the account's sign-in identities across an epoch bump.
+
+    Some ownership events end every credential already HANDED OUT (sessions,
+    Knox tokens, app grants) and change nothing about WHO may sign in: asking
+    for the account's deletion, keeping it, and turning two-factor
+    authentication on or off. The holder's X, wallet, social and passkey
+    identities are exactly as trustworthy after them as before. Left alone,
+    the bump would make every identity linked at the old epoch stale, so an
+    account with a password could sign in only by password, and a passwordless
+    one only through its oldest identity.
+    So each identity that could sign in before the bump
+    can sign in after it, and no other: current ones are restamped to the new
+    epoch, and the bump's own fallback marking is undone for a stale one that
+    was the account's surviving fallback. Rows the bump did not see as usable
+    stay as they were.
+    """
+    for qs, rows in snapshot:
+        current = [pk for pk, linked in rows if linked == old_epoch]
+        fallback = [pk for pk, linked in rows if linked < old_epoch]
+        if current:
+            qs.filter(pk__in=current).update(
+                linked_at_epoch=new_epoch, fallback_rejected_at_epoch=None)
+        if fallback:
+            qs.filter(pk__in=fallback, fallback_rejected_at_epoch=new_epoch).update(
+                fallback_rejected_at_epoch=None)
+
+
+def bump_carrying_identities(creator, event: str, *, keep_token=None) -> None:
+    """:func:`~dj.apps.ktauth.epoch.bump_account_epoch` for an event that
+    changes nothing about who may sign in: the sign-in identities are carried
+    across (:func:`_carry_login_identities`). ``creator`` is the row-locked
+    instance; its epoch is refreshed."""
+    from .epoch import bump_account_epoch
+
+    old_epoch = creator.kt_account_epoch
+    snapshot = _usable_login_identities(creator.pk)
+    bump_account_epoch(creator.pk, event=event, keep_token=keep_token)
+    creator.refresh_from_db(fields=["kt_account_epoch"])
+    _carry_login_identities(snapshot, old_epoch, creator.kt_account_epoch)
+
+
+def end_all_credentials(account, event: str, *, keep_token=None) -> None:
+    """Raise ``event`` for ``account`` and revoke the apps it authorized.
+
+    Every session, Knox token, app connection, account link and unspent reset
+    link ends. Sign-in identities are carried across, for an event that changes
+    nothing about who may sign in. ``account`` is the row-locked instance.
+    """
+    from dj.apps.oidc.consent import revoke_all_grants
+
+    bump_carrying_identities(account, event, keep_token=keep_token)
+    revoke_all_grants(account)
+
+
+def end_other_credentials(request, event: str) -> None:
+    """:func:`end_all_credentials` for the caller's account, but keep what asked.
+
+    The browser session or Knox token that made this request goes on working,
+    because the caller has just proved a code or the password with it.
+
+    Call inside the transaction that writes the change. Refuses, by raising,
+    when the account has moved on since this request authenticated: that
+    credential was ended by somebody else's event and must not be kept.
+    """
+    from django.contrib.auth import (
+        SESSION_KEY, get_user_model, update_session_auth_hash,
+    )
+    from knox.models import AuthToken
+
+    from dj.apps.identity.auth_context import (
+        RecentAuthenticationRequired, carry_context, current_auth_context,
+    )
+
+    user = request.user
+    account = get_user_model()._default_manager.select_for_update().get(pk=user.pk)
+    if account.kt_account_epoch != user.kt_account_epoch:
+        raise RecentAuthenticationRequired("Sign in again to continue.")
+
+    # Read first: once the epoch moves, no recorded context is current.
+    context = current_auth_context(request)
+    token = request.auth if isinstance(request.auth, AuthToken) else None
+    end_all_credentials(account, event, keep_token=token)
+    user.refresh_from_db(fields=["kt_account_epoch"])
+    if token is not None:
+        stamp_issued_token(token, user.kt_account_epoch)
+    elif request.session.get(SESSION_KEY) == str(user.pk):
+        # A new session key, with the hash of the new epoch. Written now, so
+        # the row is right before the sweep of the old ones can read it.
+        update_session_auth_hash(request, user)
+        request.session.save()
+    else:
+        return
+    carry_context(request, user, context, token=token)
+
+
 def account_epoch_of(user_id, using=None) -> "int | None":
     """The account's current ``kt_account_epoch``, read from the row.
 

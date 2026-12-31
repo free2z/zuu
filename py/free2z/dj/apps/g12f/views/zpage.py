@@ -59,6 +59,7 @@ from dj.apps.g12f.models import (
     ZPageMutationActor,
 )
 from dj.apps.g12f.blocks import exclude_blocked
+from dj.apps.g12f.usernames import username_unavailable
 from dj.apps.g12f.translation.actors import record_authenticated_write
 from dj.apps.g12f.variants import content_digest, translation_digest
 from dj.apps.g12f.identifiers import resolve_zpage_pk
@@ -285,7 +286,7 @@ def _fallback_zpage_vanity(title, free2zaddr):
             zPage.objects.filter(
                 Q(vanity__iexact=candidate) | Q(free2zaddr__iexact=candidate)
             ).exclude(free2zaddr=str(free2zaddr)).exists()
-            or Creator.objects.filter(username__iexact=candidate).exists()
+            or username_unavailable(candidate)
         )
 
     short_id = str(free2zaddr).replace("-", "").lower()

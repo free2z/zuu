@@ -58,13 +58,13 @@ def worker(fn, pid, started):
 @pytest.mark.parametrize('initial', ['absent', 'pending'])
 @pytest.mark.parametrize('issuer', ['exchange', 'password', 'native'])
 def test_issuance_waits_for_enrollment_and_fails_closed(
-    creator_factory, mocker, initial, issuer,
+    creator_factory, mocker, initial, issuer, recent_login,
 ):
     user = creator_factory(password=PASSWORD)
     if initial == 'pending':
         OTPSecret.objects.create(user=user, secret=SECRET)
     enroller = APIClient()
-    enroller.force_login(user)
+    recent_login(enroller, user)
     client = APIClient()
     if issuer == 'exchange':
         client.force_login(user)
@@ -110,12 +110,14 @@ def test_issuance_waits_for_enrollment_and_fails_closed(
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize('initial', ['absent', 'pending'])
-def test_password_gate_holds_no_factor_snapshot_until_issuance_ends(creator_factory, initial):
+def test_password_gate_holds_no_factor_snapshot_until_issuance_ends(
+    creator_factory, initial, recent_login,
+):
     user = creator_factory(password=PASSWORD)
     if initial == 'pending':
         OTPSecret.objects.create(user=user, secret=SECRET)
     enroller = APIClient()
-    enroller.force_login(user)
+    recent_login(enroller, user)
     gate_done, release, started = Event(), Event(), Event()
     pid = []
 
@@ -169,10 +171,11 @@ def test_old_factor_context_cannot_exchange_after_reenrollment(api_client, creat
     cache.clear()
     code = pyotp.TOTP(setup.json()['secret']).at(VERIFICATION_TIME)
     assert api_client.post('/api/otp/enable/', {'token': code}, format='json').status_code == 200
-    # Enrolment does not upgrade the old session or the inherited old bearer.
+    # Enrolment keeps this session without upgrading it, and ended the bearer.
+    assert api_client.get('/api/auth/user/').status_code == 200
     assert api_client.post('/api/token/login/').status_code == 403
     assert token_client.post('/api/token/login/').status_code == 403
-    assert AuthToken.objects.filter(user=user).count() == 1
+    assert not AuthToken.objects.filter(user=user).exists()
 
 
 @pytest.mark.django_db(transaction=True)

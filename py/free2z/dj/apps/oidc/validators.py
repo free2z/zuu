@@ -153,11 +153,14 @@ class F2ZOAuth2Validator(OAuth2Validator):
                 request=request,
             )
         try:
-            account_epoch = account_epoch_for(request.user.pk)
+            account_epoch_for(request.user.pk)
         except AuthorityUnavailable:
             raise errors.TemporarilyUnavailableError(
                 description="account epoch unavailable", status_code=503, request=request,
             ) from None
+        # The epoch the consenting session was validated under, not a fresh
+        # read: a code from before an ownership event is refused at redemption.
+        account_epoch = request.user.kt_account_epoch
         context = getattr(request, "f2z_auth_context", None) or {}
         connection = None
         if set(request.scopes).intersection(MCP_SCOPES):

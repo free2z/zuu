@@ -30,7 +30,7 @@ from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiTypes
 
 
 from dj.apps.g12f.models import Creator
-from dj.apps.g12f.usernames import username_status
+from dj.apps.g12f.usernames import username_status, username_unavailable
 from dj.apps.g12f.account_deletion import (
     DeletionPending,
     InactiveAccount,
@@ -171,7 +171,10 @@ def username_for_address(address: str) -> str:
     del address
     adjectives = ("amber", "bright", "calm", "gentle", "golden", "quiet", "silver", "sunny")
     nouns = ("badger", "cedar", "falcon", "forest", "otter", "river", "sparrow", "willow")
-    return f"{secrets.choice(adjectives)}-{secrets.choice(nouns)}-{secrets.randbelow(1000000):06d}"
+    while True:
+        name = f"{secrets.choice(adjectives)}-{secrets.choice(nouns)}-{secrets.randbelow(1000000):06d}"
+        if not username_unavailable(name):
+            return name
 
 
 class UsernameChoiceRequired(Exception):

@@ -226,7 +226,7 @@ def test_native_account_locks_allow_concurrent_consent(
     monkeypatch,
     operation,
 ):
-    """Native account locks must allow consent's KEY SHARE while it waits for the app."""
+    """An action's account locks and a consent that waits for it never cross."""
     import time
     from dj.apps.oidc.consent import record_consent
     from dj.apps.oidc.tests.test_mcp_connections import SCOPES

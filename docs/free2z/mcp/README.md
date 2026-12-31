@@ -10,6 +10,8 @@ Add your deployment's `/api/mcp` URL as a **Streamable HTTP** MCP server with OA
 
 MCP clients register themselves, so Free2Z cannot vouch for the name they choose. The consent page marks such a client **Unverified app** and shows where the access is sent: a site's host, or an app on your device such as `127.0.0.1:49152` for a terminal client. Continue only if you started the connection and recognize the destination.
 
+Granting `mcp:spend`, `mcp:transfer`, `mcp:renew` or `mcp:delete` needs a sign-in within the last five minutes. If you signed in earlier, the page asks you to sign in again before it shows the permissions, then brings you back to the same request.
+
 ### Codex
 
 ```sh

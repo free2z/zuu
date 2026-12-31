@@ -894,11 +894,25 @@ ZCASH_AUTH_ADMISSION_NAMESPACE = os.environ.get("DBNAME", "free2z")
 # once on each side; old keys are never read by new pods and expire on their
 # own TTL (five minutes for login scopes, one day for a password-reset link).
 TOTP_ATTEMPT_NAMESPACE = os.environ.get("DBNAME", "free2z")
+# A renamed account's old username stays reserved for it this long; nobody else
+# can register it or rename to it meanwhile. 0 stops new holds. An account that
+# already holds the maximum number of names goes back to one, or waits.
+# Policy: dj/apps/g12f/usernames.py.
+USERNAME_HOLD_DAYS = _int_env("USERNAME_HOLD_DAYS", 90)
+USERNAME_HOLD_MAX_PER_ACCOUNT = _int_env(
+    "USERNAME_HOLD_MAX_PER_ACCOUNT", 10, minimum=1,
+)
 # Native password login (/api/token/password/) has no captcha, so failed
-# passwords across ALL accounts are capped per ten-minute window; past the
-# cap the route refuses every password attempt until the window expires.
+# passwords across ALL accounts are capped per window; past the cap the route
+# refuses every password attempt until the window expires. Both numbers are
+# environment settings so operations can change them without a release.
 # Policy and trade-offs: dj/apps/otp/password_admission.py.
-PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = 100
+PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT = _int_env(
+    "PASSWORD_TOKEN_GLOBAL_FAILURE_LIMIT", 100, minimum=1,
+)
+PASSWORD_TOKEN_GLOBAL_WINDOW_SECONDS = _int_env(
+    "PASSWORD_TOKEN_GLOBAL_WINDOW_SECONDS", 10 * 60, minimum=1,
+)
 # The cache backend is a declared part of this deployment's topology, not an
 # implicit default.  Leaving CACHES unset makes Django synthesize a
 # LocMemCache -- the right backend for this module, arrived at the wrong way,
