@@ -49,7 +49,7 @@ test("tweet iframe stays CSP-safe, resizes safely, and unmounts on revocation", 
   await expect(tweetFrame).toHaveAttribute("src", TWEET_FRAME);
   await expect(tweetFrame).toHaveAttribute(
     "sandbox",
-    "allow-scripts allow-popups allow-popups-to-escape-sandbox",
+    "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-same-origin",
   );
   await expect(
     tweetFrame.contentFrame().getByText("Tweet fixture body"),
@@ -245,3 +245,47 @@ test("a no_results message from outside the frame does not hide the tweet", asyn
   await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
   await expect(tweetFrame).toHaveCount(1);
 });
+
+for (const [step, response] of [
+  [
+    "a redirect",
+    (url: string) => ({ status: 302, headers: { location: url } }),
+  ],
+  [
+    "later navigation",
+    (url: string) => ({
+      status: 200,
+      contentType: "text/html",
+      body: `<!doctype html><script>location.href = ${JSON.stringify(url)}</script>`,
+    }),
+  ],
+] as const) {
+  test(`the document policy keeps a player frame on provider pages after ${step}`, async ({
+    page,
+    baseURL,
+  }) => {
+    const refused: string[] = [];
+    page.on("console", (message) => {
+      const text = message.text();
+      if (text.includes("frame-src") && text.includes(baseURL!))
+        refused.push(text);
+    });
+    await page.route(`${TWEET_FRAME}*`, (route) =>
+      route.fulfill(response(`${baseURL}/docs`)),
+    );
+
+    await page.goto(ARTICLE);
+    await page.getByRole("button", { name: "Always allow this site" }).click();
+    await expect.poll(() => refused.length).toBeGreaterThan(0);
+    expect(
+      await page
+        .locator("iframe.tweet-embed-frame")
+        .evaluate((frame: HTMLIFrameElement) => frame.contentDocument),
+    ).toBeNull();
+    expect(
+      page
+        .frames()
+        .filter((frame) => frame.url().startsWith(`${baseURL}/docs`)),
+    ).toEqual([]);
+  });
+}
