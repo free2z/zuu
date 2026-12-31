@@ -437,6 +437,25 @@ def test_live_status_of_an_offline_creator_is_one_query(
     probe.assert_not_called()
 
 
+@pytest.mark.django_db
+def test_live_status_reads_the_rooms_again_only_after_a_probe(
+    api_client, creator_factory, mocker,
+):
+    creator = creator_factory()
+    room = f'requeried-{uuid.uuid4()}'
+    _room(creator, room)
+    probe = _provider(mocker, [4])
+
+    with CaptureQueriesContext(connection) as probed:
+        first = _live_status(api_client, creator)
+    with CaptureQueriesContext(connection) as cached:
+        second = _live_status(api_client, creator)
+
+    assert first == second and first['broadcast']['participants'] == 4
+    probe.assert_called_once_with(room)
+    assert (len(probed), len(cached)) == (2, 1)
+
+
 # --- one room -----------------------------------------------------------------
 
 @pytest.mark.django_db

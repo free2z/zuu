@@ -1993,6 +1993,7 @@ def live_meeting_status(request, username):
     )
     # Count lookups use the short shared cache. In particular this endpoint
     # must not fan out a provider request for every card on a creator page.
+    started = timezone.now()
     observed = {}
     for meeting in live_meetings:
         room = (meeting['meeting_id'], meeting['provider_session_id'])
@@ -2007,13 +2008,17 @@ def live_meeting_status(request, username):
             observed[room] = None
     if not observed:
         return Response({})
-    # A probe can outlast a webhook. Answer from the rows as they are now, so a
-    # room that has ended is left out and a new session never carries the count
-    # observed for the previous one.
+    # A probe can outlast a webhook. After one, answer from the rows as they are
+    # now, so a room that has ended is left out and a new session never carries
+    # the count observed for the previous one. A cached count needs no re-read.
+    if any(snapshot is None
+           or timezone.datetime.fromisoformat(snapshot['observed_at']) >= started
+           for snapshot in observed.values()):
+        live_meetings = live_meetings.all()
     seen_cutoff = timezone.now() - timezone.timedelta(
         seconds=settings.DYTE_LIVE_LAST_SEEN_TTL_SECONDS)
     resp = {}
-    for meeting in live_meetings.all():
+    for meeting in live_meetings:
         snapshot = observed.get(
             (meeting['meeting_id'], meeting['provider_session_id']))
         # Only a real snapshot dict is renderable. Anything else — including a
@@ -2043,7 +2048,7 @@ def live_meeting_status(request, username):
         try:
             meeting['recording'] = public_recording(meeting['meeting_id'])
         except Exception:
-            # The field is optional: absent means not known.
+            # The flag is advisory and optional; the live status is not.
             logger.warning("recording flag cache read failed", exc_info=True)
         resp[meeting['meeting_type']] = meeting
     return Response(resp)
