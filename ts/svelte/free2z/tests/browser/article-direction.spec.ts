@@ -153,60 +153,98 @@ test.describe("the server-rendered markup declares per-block direction", () => {
       "ltr",
     );
 
-    // On a phone, a formula wider than the column scrolls inside its own
-    // paragraph and the page keeps its width.
-    const wide = await math.evaluate((element) => {
-      const paragraph = element.closest("p")!;
-      const extra = document.createElement("span");
-      extra.style.cssText = "display:inline-block;width:60em;height:0.5em";
-      element.querySelector(".katex-base")!.append(extra);
-      const measured = {
-        paragraphScrolls: paragraph.scrollWidth > paragraph.clientWidth,
-        pageOverflow: document.documentElement.scrollWidth - innerWidth,
-      };
-      extra.remove();
-      return measured;
+    // The same formula in a heading and in a tight list, beside the paragraph
+    // it came in. Each block is `[data-holds-math]`.
+    await math.evaluate((element) => {
+      const column = element.closest(".markdown-content")!;
+      element.closest("p")!.dataset.holdsMath = "p";
+      const heading = document.createElement("h2");
+      heading.dataset.holdsMath = "h2";
+      heading.append("Title ", element.cloneNode(true));
+      const list = document.createElement("ul");
+      list.dataset.holdsMath = "ul";
+      const item = document.createElement("li");
+      item.append("Item ", element.cloneNode(true));
+      list.append(item);
+      const plain = document.createElement("ol");
+      plain.start = 2024;
+      plain.dataset.plainList = "";
+      plain.innerHTML = "<li>A list number wider than the indent</li>";
+      column.append(heading, list, plain);
     });
-    expect(wide.paragraphScrolls).toBe(true);
-    expect(wide.pageOverflow).toBeLessThanOrEqual(0);
+    for (const holder of ["p", "h2", "ul"]) {
+      const block = page.locator(`[data-holds-math="${holder}"]`);
 
-    // Beside the column, a part of a formula moved past either edge is not
-    // there to see or to click. The same part IS there with the clip switched
-    // off, so the measurement can fail.
-    await page.setViewportSize({ width: 1280, height: 844 });
-    const painted = await math.evaluate((element) => {
-      element.scrollIntoView({ block: "center" });
-      const column = element.closest<HTMLElement>(".markdown-content")!;
-      const paragraph = element.closest("p")!;
-      const part = document.createElement("span");
-      part.style.cssText =
-        "position:relative;display:inline-block;width:1em;height:0.5em;margin-left:-1em;background:red";
-      element.querySelector(".katex-base")!.append(part);
-      const edges = column.getBoundingClientRect();
-      const start = part.getBoundingClientRect();
-      const isPaintedAt = (left: number) => {
-        part.style.left = `${left - start.left}px`;
-        const box = part.getBoundingClientRect();
-        const x = box.left + box.width / 2;
-        if (x < 0 || x > innerWidth) throw new Error("probe left the viewport");
-        return document.elementFromPoint(x, box.top + box.height / 2) === part;
-      };
-      const beside = () => [
-        isPaintedAt(edges.left - 60),
-        isPaintedAt(edges.right + 40),
-      ];
-      const inside = isPaintedAt(start.left);
-      const clipped = beside();
-      column.style.overflow = "visible";
-      paragraph.style.overflow = "visible";
-      return { inside, clipped, unclipped: beside() };
-    });
-    expect(painted).toEqual({
-      inside: true,
-      clipped: [false, false],
-      unclipped: [true, true],
-    });
-    await page.setViewportSize({ width: 390, height: 844 });
+      // On a phone, a formula wider than the block scrolls inside it and the
+      // page keeps its width.
+      const wide = await block.evaluate((element) => {
+        const pageWidth = document.documentElement.scrollWidth;
+        const extra = document.createElement("span");
+        extra.style.cssText = "display:inline-block;width:60em;height:0.5em";
+        element.querySelector(".katex-base")!.append(extra);
+        const measured = {
+          scrolls: element.scrollWidth > element.clientWidth,
+          pageGrowth: document.documentElement.scrollWidth - pageWidth,
+        };
+        extra.remove();
+        return measured;
+      });
+      expect(wide.scrolls, holder).toBe(true);
+      expect(wide.pageGrowth, holder).toBe(0);
+
+      // Beside the column, a part of a formula moved past either edge is not
+      // there to see or to click. The same part IS there with the overflow
+      // rule switched off, so the measurement can fail.
+      await page.setViewportSize({ width: 1280, height: 844 });
+      const painted = await block.evaluate((element) => {
+        element.scrollIntoView({ block: "center" });
+        const part = document.createElement("span");
+        part.style.cssText =
+          "position:relative;display:inline-block;width:1em;height:0.5em;margin-left:-1em;background:red";
+        element.querySelector(".katex-base")!.append(part);
+        const edges = element
+          .closest(".markdown-content")!
+          .getBoundingClientRect();
+        const start = part.getBoundingClientRect();
+        const isPaintedAt = (left: number) => {
+          part.style.left = `${left - start.left}px`;
+          const box = part.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          if (x < 0 || x > innerWidth) throw new Error("probe left the page");
+          return (
+            document.elementFromPoint(x, box.top + box.height / 2) === part
+          );
+        };
+        const beside = () => [
+          isPaintedAt(edges.left - 60),
+          isPaintedAt(edges.right + 40),
+        ];
+        const inside = isPaintedAt(start.left);
+        const clipped = beside();
+        (element as HTMLElement).style.overflow = "visible";
+        const unclipped = beside();
+        part.remove();
+        return { inside, clipped, unclipped };
+      });
+      expect(painted, holder).toEqual({
+        inside: true,
+        clipped: [false, false],
+        unclipped: [true, true],
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+
+    // A list number is drawn outside its list, and a focus ring outside its
+    // control, so nothing without a formula clips.
+    for (const selector of ["[data-plain-list]", ".markdown-content"]) {
+      expect(
+        await page
+          .locator(selector)
+          .first()
+          .evaluate((el) => getComputedStyle(el).overflow),
+        selector,
+      ).toBe("visible");
+    }
 
     // An inline code span resolves its own direction rather than inheriting
     // the paragraph's, so `--flag=value` is not reordered.
