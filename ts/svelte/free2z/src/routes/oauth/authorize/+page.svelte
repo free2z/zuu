@@ -21,6 +21,7 @@
   import { page } from "$lib/kit-stores";
   import { tStore as t, getCurrentLocale } from "$lib/i18n";
   import { Button } from "$lib/components/ui/button";
+  import SelfRegisteredNotice from "$lib/components/oidc/SelfRegisteredNotice.svelte";
   import {
     oidcAuthorizeDecide,
     oidcAuthorizeEvaluate,
@@ -663,6 +664,13 @@
           {/if}
         </div>
       </header>
+
+      {#if app.self_registered}
+        <SelfRegisteredNotice
+          host={prompt.redirect_host}
+          kind={prompt.redirect_kind}
+        />
+      {/if}
 
       <div class="space-y-2">
         <h2 class="text-sm font-medium">

@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema, extend_schema_serializer, OpenApiTypes
+from drf_spectacular.utils import extend_schema, extend_schema_serializer, OpenApiResponse, OpenApiTypes
 from drf_spectacular.authentication import SessionScheme
 from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
@@ -182,7 +182,10 @@ class MCPLinkEvaluateView(MCPSessionView):
         return Response({
             "expected_username": intent.expected_username, "signed_in_username": request.user.username,
             "account_matches": request.user.username == intent.expected_username,
-            "application": {"name": connection.application.name, "client_id": connection.application.client_id},
+            "application": {
+                "name": connection.application.name, "client_id": connection.application.client_id,
+                "self_registered": connection.application.self_registered,
+            },
             "connection": {"id": str(connection.pk), "primary_username": connection.primary_user.username},
             "scopes": scope_list(intent.scope),
             "scope_descriptions": {s: descriptions.get(s, s) for s in scope_list(intent.scope)},
@@ -190,7 +193,20 @@ class MCPLinkEvaluateView(MCPSessionView):
         })
 
 class MCPLinkView(MCPSessionView):
-    @extend_schema(request=MCPLinkDecisionSerializer, responses=MCPLinkResultSerializer, operation_id="mcp_link_decide")
+    @extend_schema(
+        request=MCPLinkDecisionSerializer,
+        responses={
+            200: MCPLinkResultSerializer,
+            401: OpenApiResponse(description=(
+                "Not signed in, or `insufficient_user_authentication`: approving "
+                "needs a sign-in that verified the account's current second "
+                "factor, if it has one, and a recent sign-in for "
+                "`mcp:transfer`, `mcp:spend`, `mcp:renew` or `mcp:delete`. The "
+                "request stays open; sign in again and repeat it."
+            )),
+        },
+        operation_id="mcp_link_decide",
+    )
     def post(self, request):
         from .mcp import approve_link
         if not isinstance(request.data.get("allow"), bool):
@@ -198,7 +214,7 @@ class MCPLinkView(MCPSessionView):
         scopes = request.data.get("scopes")
         if scopes is not None and (not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes)):
             raise ValidationError("Permissions must be a list.")
-        return Response(approve_link(request.data.get("intent"), request.user, allow=request.data["allow"], scopes=scopes))
+        return Response(approve_link(request.data.get("intent"), request, allow=request.data["allow"], scopes=scopes))
 
 
 def _connection_data(connection):

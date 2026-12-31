@@ -395,7 +395,8 @@
       "sessionExpired": "Tu sesión terminó. Vuelve a iniciar sesión para continuar.",
       "reauthenticate": "La app que estás conectando te pidió que confirmes que eres tú. Vuelve a iniciar sesión para continuar.",
       "confirmLimit": "Para subir el límite de gasto de una app hace falta un inicio de sesión reciente. Vuelve a iniciar sesión para continuar.",
-      "deleteAccount": "Para eliminar tu cuenta necesitas haber iniciado sesión recientemente. Vuelve a iniciar sesión para continuar."
+      "deleteAccount": "Para eliminar tu cuenta necesitas haber iniciado sesión recientemente. Vuelve a iniciar sesión para continuar.",
+      "confirmLink": "Para conectar tu cuenta a un asistente hace falta un inicio de sesión nuevo. Vuelve a iniciar sesión para continuar."
     },
     "signInAgain": "Vuelve a iniciar sesión"
   },
@@ -3222,7 +3223,15 @@
       "createLink": "Crear enlace de consentimiento",
       "reviewLink": "Continuar al consentimiento de la cuenta",
       "linkExpiry": "Este enlace caduca en 10 minutos. Tras aprobarlo, pide a tu asistente que vuelva a listar las cuentas.",
-      "addFailed": "No se pudo confirmar la solicitud de enlace de cuenta. No se concede acceso hasta que la cuenta indicada lo apruebe. Revisa las aplicaciones conectadas antes de intentarlo de nuevo."
+      "addFailed": "No se pudo confirmar la solicitud de enlace de cuenta. No se concede acceso hasta que la cuenta indicada lo apruebe. Revisa las aplicaciones conectadas antes de intentarlo de nuevo.",
+      "reauth": "Para aprobar estos permisos, vuelve a iniciar sesión. Si tu cuenta usa la autenticación de dos factores, necesitarás tu código. Se cerrará tu sesión de Free2Z y volverás a esta solicitud."
+    },
+    "selfRegistered": {
+      "title": "App sin verificar",
+      "body": "Esta app se registró por su cuenta. Free2Z no ha comprobado su nombre ni quién la creó.",
+      "site": "Si permites el acceso, se enviará a este sitio:",
+      "device": "Si permites el acceso, se enviará a una app de este dispositivo:",
+      "check": "Continúa solo si iniciaste tú esta conexión y reconoces su destino."
     }
   },
   "translationJobs": {

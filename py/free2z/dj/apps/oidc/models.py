@@ -286,6 +286,15 @@ class F2ZApplication(AbstractApplication):
 
     # --------------------------------------------------------- validation
     @property
+    def self_registered(self) -> bool:
+        """Created by ``/api/oauth/register``, and no account answers for it."""
+        return (
+            self.registration_source == "dcr"
+            and self.user_id is None
+            and not self.first_party
+        )
+
+    @property
     def allows_mcp_localhost_redirect(self) -> bool:
         from .scopes import MCP_SCOPES, SCOPE_OFFLINE_ACCESS
         scopes = set(self.allowed_scope_list)
@@ -325,6 +334,15 @@ class F2ZApplication(AbstractApplication):
                 errors.setdefault("redirect_uris", []).append(
                     f"{uri}: a confidential client may only register https "
                     "redirect URIs (spec §3)"
+                )
+            if (
+                self._state.adding
+                and self.self_registered
+                and redirects.destination(uri, kind) is None
+            ):
+                # The consent page shows where this app's code goes.
+                errors.setdefault("redirect_uris", []).append(
+                    f"{uri}: write the host in plain ASCII, as a browser sends it"
                 )
         if len(set(uris)) != len(uris):
             errors.setdefault("redirect_uris", []).append("duplicate redirect URI")

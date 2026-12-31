@@ -395,7 +395,8 @@
       "sessionExpired": "Sua sessão terminou. Entre novamente para continuar.",
       "reauthenticate": "O app que você está conectando pediu que você confirme que é você. Faça login novamente para continuar.",
       "confirmLimit": "Aumentar o limite de gastos de um app exige um login recente. Entre novamente para continuar.",
-      "deleteAccount": "Para excluir sua conta é preciso ter entrado recentemente. Entre novamente para continuar."
+      "deleteAccount": "Para excluir sua conta é preciso ter entrado recentemente. Entre novamente para continuar.",
+      "confirmLink": "Para conectar sua conta a um assistente é preciso um novo login. Entre novamente para continuar."
     },
     "signInAgain": "Entre novamente"
   },
@@ -3222,7 +3223,15 @@
       "createLink": "Criar link de consentimento",
       "reviewLink": "Continuar para o consentimento da conta",
       "linkExpiry": "Este link expira em 10 minutos. Após a aprovação, peça ao assistente para listar as contas novamente.",
-      "addFailed": "Não foi possível confirmar a solicitação de vínculo da conta. Nenhum acesso é concedido até que a conta indicada aprove. Confira os aplicativos conectados antes de tentar novamente."
+      "addFailed": "Não foi possível confirmar a solicitação de vínculo da conta. Nenhum acesso é concedido até que a conta indicada aprove. Confira os aplicativos conectados antes de tentar novamente.",
+      "reauth": "Para aprovar estas permissões, faça login novamente. Se sua conta usa autenticação de dois fatores, você precisará do seu código. Você sairá do Free2Z e voltará para esta solicitação."
+    },
+    "selfRegistered": {
+      "title": "App não verificado",
+      "body": "Este app se registrou por conta própria. O Free2Z não verificou o nome dele nem quem o criou.",
+      "site": "Se você permitir o acesso, ele será enviado para este site:",
+      "device": "Se você permitir o acesso, ele será enviado para um app neste dispositivo:",
+      "check": "Continue apenas se você mesmo iniciou esta conexão e reconhece o destino dela."
     }
   },
   "translationJobs": {

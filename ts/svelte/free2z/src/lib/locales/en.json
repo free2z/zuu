@@ -395,7 +395,8 @@
       "sessionExpired": "Your session has ended. Sign in again to continue.",
       "reauthenticate": "The app you are connecting asked you to confirm it's you. Sign in again to continue.",
       "confirmLimit": "Raising an app's spending limit needs a recent sign-in. Sign in again to continue.",
-      "deleteAccount": "Deleting your account needs a recent sign-in. Sign in again to continue."
+      "deleteAccount": "Deleting your account needs a recent sign-in. Sign in again to continue.",
+      "confirmLink": "Connecting your account to an assistant needs a fresh sign-in. Sign in again to continue."
     },
     "signInAgain": "Sign in again"
   },
@@ -3222,7 +3223,15 @@
       "createLink": "Create consent link",
       "reviewLink": "Continue to account consent",
       "linkExpiry": "This link expires in 10 minutes. After approval, ask your assistant to list accounts again.",
-      "addFailed": "The account-link request could not be confirmed. No access is granted until the named account approves. Check Connected apps before trying again."
+      "addFailed": "The account-link request could not be confirmed. No access is granted until the named account approves. Check Connected apps before trying again.",
+      "reauth": "To approve these permissions, sign in again. If your account uses two-factor authentication, you will need your code. You will be signed out of Free2Z and brought back to this request."
+    },
+    "selfRegistered": {
+      "title": "Unverified app",
+      "body": "This app registered itself. Free2Z has not checked its name or who made it.",
+      "site": "If you allow access, it is sent to this site:",
+      "device": "If you allow access, it is sent to an app on this device:",
+      "check": "Continue only if you started this connection yourself and recognize where it goes."
     }
   },
   "translationJobs": {

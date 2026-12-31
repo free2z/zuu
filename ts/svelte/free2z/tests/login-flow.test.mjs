@@ -269,6 +269,7 @@ test("parseLoginReason only admits the reasons the login page can explain", () =
   assert.equal(parseLoginReason("session-expired"), "session-expired");
   assert.equal(parseLoginReason("reauthenticate"), "reauthenticate");
   assert.equal(parseLoginReason("confirm-limit"), "confirm-limit");
+  assert.equal(parseLoginReason("confirm-link"), "confirm-link");
   assert.equal(parseLoginReason("You have been hacked, call +1-800"), null);
   assert.equal(parseLoginReason(""), null);
   assert.equal(parseLoginReason(null), null);

@@ -8,11 +8,12 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 from rest_framework.test import APIClient
 
+from dj.apps.identity.models import AuthContext
 from dj.apps.oidc.authentication import verify_bearer
 from dj.apps.oidc.consent import revoke_authorization
 from dj.apps.oidc.mcp import authenticate_mcp, authorized_actor, create_link_intent, list_accounts
 from dj.apps.oidc.models import F2ZApplication, MCPConnection, MCPLinkIntent
-from dj.apps.oidc.scopes import MCP_SCOPES, mcp_resource
+from dj.apps.oidc.scopes import ACR_1FA, MCP_SCOPES, mcp_resource
 from .conftest import Flow, WEB_REDIRECT, form_post, query_of
 
 pytestmark = pytest.mark.django_db
@@ -49,6 +50,12 @@ def link(token, target, *, scopes=None):
     opaque = parse_qs(urlsplit(intent["url"]).fragment)["intent"][0]
     client = APIClient()
     client.force_login(target)
+    # force_login records no authentication; a real sign-in does.
+    AuthContext.objects.record(
+        target, kind="session", key=client.session.session_key,
+        auth_time=timezone.now(), amr=["pwd"], acr=ACR_1FA,
+        account_epoch=target.kt_account_epoch, credential_expires_at=None,
+    )
     result = client.post("/api/oauth/mcp/link/", {"intent": opaque, "allow": True, **({"scopes": scopes} if scopes else {})}, format="json")
     assert result.status_code == 200, result.content
     return result.json()["account"], opaque

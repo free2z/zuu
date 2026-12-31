@@ -41,6 +41,9 @@ export const LOGIN_REASONS = [
   // Deleting the account on /account/delete needs a sign-in within the last
   // five minutes; that page signed the visitor out first.
   "delete-account",
+  // Approving an account link on /account/agent-link needs a fresh sign-in;
+  // that page signed the visitor out first.
+  "confirm-link",
 ] as const;
 
 export type LoginReason = (typeof LOGIN_REASONS)[number];

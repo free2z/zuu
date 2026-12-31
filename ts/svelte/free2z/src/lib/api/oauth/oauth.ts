@@ -1711,7 +1711,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 export const getMcpLinkDecideMutationKey = () => ['mcpLinkDecide'] as const;
 
-export const getMcpLinkDecideMutationOptions = <TError = unknown,
+export const getMcpLinkDecideMutationOptions = <TError = void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof mcpLinkDecide>>, TError,McpLinkDecideMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
 ): CreateMutationOptions<Awaited<ReturnType<typeof mcpLinkDecide>>, TError,McpLinkDecideMutationVariables, TContext> => {
 
@@ -1740,10 +1740,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type McpLinkDecideMutationResult = NonNullable<Awaited<ReturnType<typeof mcpLinkDecide>>>
     export type McpLinkDecideMutationBody = MCPLinkDecision
-    export type McpLinkDecideMutationError = unknown
+    export type McpLinkDecideMutationError = void
     export type McpLinkDecideMutationVariables = {data: MCPLinkDecision}
 
-    export const createMcpLinkDecide = <TError = unknown,
+    export const createMcpLinkDecide = <TError = void,
     TContext = unknown>(options?: { mutation?:CreateMutationOptions<Awaited<ReturnType<typeof mcpLinkDecide>>, TError,McpLinkDecideMutationVariables, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): CreateMutationResult<
         Awaited<ReturnType<typeof mcpLinkDecide>>,

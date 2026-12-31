@@ -29,6 +29,11 @@ SCOPE_MCP_RENEW = "mcp:renew"
 MCP_SCOPES = (SCOPE_MCP_READ, SCOPE_MCP_WRITE, SCOPE_MCP_PUBLISH, SCOPE_MCP_UPLOADS, SCOPE_MCP_AI,
               SCOPE_MCP_SOCIAL, SCOPE_MCP_ACCOUNT, SCOPE_MCP_MEDIA, SCOPE_MCP_LIVE, SCOPE_MCP_SPEND, SCOPE_MCP_DELETE, SCOPE_MCP_TRANSFER, SCOPE_MCP_RENEW)
 
+#: Linking an account with any of these needs a recent sign-in.
+MCP_RECENT_SIGN_IN_SCOPES = frozenset(
+    {SCOPE_MCP_TRANSFER, SCOPE_MCP_SPEND, SCOPE_MCP_RENEW, SCOPE_MCP_DELETE}
+)
+
 
 def mcp_resource() -> str:
     from django.conf import settings

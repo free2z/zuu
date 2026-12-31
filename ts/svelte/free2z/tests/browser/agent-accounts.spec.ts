@@ -143,6 +143,101 @@ test("successful account switch keeps the intent in its tab and out of login URL
   ).toContain(INTENT);
 });
 
+test("an approval that needs a fresh sign-in keeps the review open and returns to it", async ({
+  page,
+}) => {
+  await link(page);
+  const writes: Record<string, unknown>[] = [];
+  await page.route("**/api/oauth/mcp/link/", (route) => {
+    writes.push(route.request().postDataJSON());
+    return json(route, 401, {
+      code: "insufficient_user_authentication",
+      detail: "Sign in again before granting these permissions.",
+      max_age: 300,
+    });
+  });
+  let logoutStatus = 403;
+  await page.route("**/api/auth/logout/", (route) =>
+    json(route, logoutStatus, {}),
+  );
+  await page.goto(`/account/agent-link#intent=${INTENT}`);
+  await expect(page.getByTestId("agent-link-reauth")).toHaveCount(0);
+  const publish = page.getByRole("checkbox", {
+    name: "Publish or edit public pages and media",
+  });
+  await publish.uncheck();
+  await page.getByRole("button", { name: "Allow access" }).click();
+  await expect(page.getByTestId("agent-link-reauth")).toContainText(
+    "sign in again",
+  );
+  // The review stays: the person may leave a permission out instead.
+  await expect(
+    page.getByRole("button", { name: "Allow access" }),
+  ).toBeEnabled();
+  expect(writes).toHaveLength(1);
+
+  // Only a confirmed sign-out continues to the sign-in page.
+  await page.getByRole("button", { name: "Sign in again" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "could not sign you out" }),
+  ).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/account/agent-link");
+
+  logoutStatus = 200;
+  await page.getByRole("button", { name: "Sign in again" }).click();
+  await page.waitForURL("**/login?**");
+  const login = new URL(page.url());
+  expect(login.searchParams.get("next")).toBe("/account/agent-link");
+  expect(login.searchParams.get("reason")).toBe("confirm-link");
+  expect(page.url()).not.toContain(INTENT);
+  await expect(page.getByText("needs a fresh sign-in")).toBeVisible();
+
+  // Back from the sign-in: the same request, with the choice as it was made.
+  await page.goto("/account/agent-link");
+  await expect(publish).not.toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: "Create/edit drafts" }),
+  ).toBeChecked();
+});
+
+test("an ended session during approval asks for a sign-in", async ({
+  page,
+}) => {
+  await link(page);
+  await page.route("**/api/oauth/mcp/link/", (route) =>
+    json(route, 401, {
+      detail: "Authentication credentials were not provided.",
+    }),
+  );
+  await page.goto(`/account/agent-link#intent=${INTENT}`);
+  await page.getByRole("button", { name: "Allow access" }).click();
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByTestId("agent-link-reauth")).toHaveCount(0);
+});
+
+test("account review marks a self-registered assistant", async ({ page }) => {
+  await link(page);
+  await page.route("**/api/oauth/mcp/link/evaluate/", (route) =>
+    json(route, 200, {
+      expected_username: "target-user",
+      signed_in_username: "target-user",
+      account_matches: true,
+      application: { ...APP, self_registered: true },
+      connection: { id: CONNECTION, primary_username: "owner-user" },
+      scopes,
+      scope_descriptions: {},
+      expires_at: "2099-01-01T00:00:00Z",
+    }),
+  );
+  await page.goto(`/account/agent-link#intent=${INTENT}`);
+  await expect(page.getByTestId("oauth-self-registered")).toContainText(
+    "Unverified app",
+  );
+  await expect(page.getByTestId("oauth-self-registered-host")).toHaveCount(0);
+});
+
 test("declining clears the request without granting permissions", async ({
   page,
 }) => {
