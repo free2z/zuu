@@ -77,7 +77,7 @@ PROPERTIES = (
 )
 
 
-def _heic(*, wide=False, meta_first=True, tile=b"hvc1", primary=1,
+def heic_file(*, wide=False, meta_first=True, tile=b"hvc1", primary=1,
           file_grid=False, method=1, exif_at=None, extra_boxes=b"",
           brand=b"heic", extra_ipco=b"", tiles=TILES):
     """
@@ -155,7 +155,7 @@ def _differences(before, after):
     {}, {"wide": True}, {"meta_first": False}, {"brand": b"avif"},
 ], ids=str)
 def test_only_the_picture_is_left_and_nothing_has_moved(options):
-    source = _heic(**options)
+    source = heic_file(**options)
     assert source.count(SECRET) == 15
 
     stored = _strip(source)
@@ -184,21 +184,21 @@ def test_only_the_picture_is_left_and_nothing_has_moved(options):
 
 
 def test_a_second_pass_changes_nothing():
-    assert _strip(_strip(_heic())) is None
+    assert _strip(_strip(heic_file())) is None
 
 
 def test_boxes_after_the_picture_are_removed():
     """A phone's motion photo has a video there, with metadata of its own."""
     video = _box(b"mpvd", _box(b"ftyp", b"mp42"), SECRET * 1000)
-    assert _strip(_heic(extra_boxes=video)) == _strip(_heic())
+    assert _strip(heic_file(extra_boxes=video)) == _strip(heic_file())
     # Neither has a trailer to be a box.
-    assert _strip(_heic(extra_boxes=b"\0\0\0\1SEFT")) == _strip(_heic())
-    assert _strip(_heic(extra_boxes=b"\0\0\0\2SEFT" + SECRET)) \
-        == _strip(_heic())
+    assert _strip(heic_file(extra_boxes=b"\0\0\0\1SEFT")) == _strip(heic_file())
+    assert _strip(heic_file(extra_boxes=b"\0\0\0\2SEFT" + SECRET)) \
+        == _strip(heic_file())
 
 
 def test_a_box_before_the_picture_is_blanked():
-    source = _heic(
+    source = heic_file(
         meta_first=False, extra_boxes=_box(b"uuid", bytes(16), SECRET))
     source += _box(b"mdat", SECRET)
     stored = _strip(source)
@@ -208,7 +208,7 @@ def test_a_box_before_the_picture_is_blanked():
 
 
 def test_a_damaged_profile_is_blanked():
-    stored = _strip(_heic(extra_ipco=_box(b"colr", b"rICC", SECRET * 20)))
+    stored = _strip(heic_file(extra_ipco=_box(b"colr", b"rICC", SECRET * 20)))
     assert SECRET not in stored
     assert b"rICC" not in stored
 
@@ -220,25 +220,25 @@ def _without(source, kind):
 
 @pytest.mark.parametrize("source,reason", [
     (_box(b"ftyp", b"heic", bytes(4), b"mif1"), "no picture"),
-    (_without(_heic(), b"meta"), "no picture"),
-    (_without(_heic(), b"pitm"), "no picture"),
-    (_without(_heic(), b"iinf"), "unsupported item type"),
-    (_heic().replace(b"pict", b"meta", 1), "not an image file"),
+    (_without(heic_file(), b"meta"), "no picture"),
+    (_without(heic_file(), b"pitm"), "no picture"),
+    (_without(heic_file(), b"iinf"), "unsupported item type"),
+    (heic_file().replace(b"pict", b"meta", 1), "not an image file"),
     # Items that are files with metadata of their own.
-    (_heic(tile=b"jpeg"), "unsupported item type"),
-    (_heic(primary=4), "unsupported item type"),
-    (_heic(method=2), "unsupported item location"),
-    (_heic(exif_at=2), "shares its bytes"),
+    (heic_file(tile=b"jpeg"), "unsupported item type"),
+    (heic_file(primary=4), "unsupported item type"),
+    (heic_file(method=2), "unsupported item location"),
+    (heic_file(exif_at=2), "shares its bytes"),
     # Picture data in a box that is not kept, and frames in fragments.
-    (_heic().replace(b"mdat", b"imda"), "outside of a data box"),
-    (_heic(extra_boxes=_box(b"moof")), "unsupported fragments"),
-    (_heic(tiles=[b"", b"tile"]), "unknown length"),
-    (_heic()[:300], "unusable meta box"),
-    (_heic() + _heic(), "unusable meta box"),
+    (heic_file().replace(b"mdat", b"imda"), "outside of a data box"),
+    (heic_file(extra_boxes=_box(b"moof")), "unsupported fragments"),
+    (heic_file(tiles=[b"", b"tile"]), "unknown length"),
+    (heic_file()[:300], "unusable meta box"),
+    (heic_file() + heic_file(), "unusable meta box"),
     # A box that says it is longer than the one it is in, or endless.
-    (_heic().replace(b"\x1dhvcC", b"\xffhvcC"), "malformed box"),
-    (_heic().replace(b"\x1dhvcC", b"\x00hvcC"), "malformed box"),
-    (_heic(extra_boxes=_box(b"free") * 1001 + _box(b"mdat")),
+    (heic_file().replace(b"\x1dhvcC", b"\xffhvcC"), "malformed box"),
+    (heic_file().replace(b"\x1dhvcC", b"\x00hvcC"), "malformed box"),
+    (heic_file(extra_boxes=_box(b"free") * 1001 + _box(b"mdat")),
      "too many boxes"),
 ])
 def test_a_file_laid_out_in_another_way_is_refused(source, reason):
@@ -247,7 +247,7 @@ def test_a_file_laid_out_in_another_way_is_refused(source, reason):
 
 
 def test_a_large_header_is_refused_unread():
-    source = _heic(extra_ipco=_box(b"hvcC", bytes(5 * 1024 * 1024)))
+    source = heic_file(extra_ipco=_box(b"hvcC", bytes(5 * 1024 * 1024)))
     with pytest.raises(ValueError, match="unusable meta box"):
         remove_metadata(BytesIO(source))
 
@@ -351,8 +351,8 @@ def _track(handler, offsets, **options):
         _box(b"udta", SECRET))
 
 
-def _heic_sequence(*, wide=False, **options):
-    ftyp = _box(b"ftyp", b"hevc", bytes(4), b"msf1", b"hevc")
+def heic_sequence(*, wide=False, brand=b"hevc", **options):
+    ftyp = _box(b"ftyp", brand, bytes(4), b"msf1", brand)
     chunks = [
         b"".join(FRAMES[:2]), b"".join(FRAMES[2:4]), FRAMES[4]]
     samples = [b"timed metadata"[:len(frame)] for frame in FRAMES]
@@ -379,7 +379,7 @@ def _heic_sequence(*, wide=False, **options):
 
 @pytest.mark.parametrize("wide", [False, True])
 def test_a_sequence_keeps_its_frames_only(wide):
-    source = _heic_sequence(wide=wide)
+    source = heic_sequence(wide=wide)
 
     stored = _strip(source)
 
@@ -399,7 +399,7 @@ def test_a_sequence_keeps_its_frames_only(wide):
 
 
 def test_a_sequence_with_damaged_tables_is_refused():
-    source = _heic_sequence()
+    source = heic_sequence()
     at = source.rindex(b"stsz") + 12
     damaged = source[:at] + b"\xff\xff\xff\xff" + source[at + 4:]
     with pytest.raises(ValueError, match="ends early"):
@@ -429,7 +429,7 @@ def _post(client, url_name, data, extension):
 @pytest.mark.parametrize("url_name", ["uploads_single_public", "uploads_handle"])
 def test_a_heic_is_stored_without_metadata_or_a_decoder(
         client, creator_factory, url_name):
-    data = _heic()
+    data = heic_file()
     with pytest.raises(UnidentifiedImageError):
         Image.open(BytesIO(data))
     client.force_login(creator_factory(username="kevin"))
@@ -459,7 +459,7 @@ def test_an_avif_is_stored_without_metadata(client, creator_factory):
 def test_one_that_cannot_be_cleaned_gets_a_400_that_says_why(
         client, creator_factory, url_name, extension):
     client.force_login(creator_factory(username="kevin"))
-    data = _heic(brand=extension.encode(), exif_at=2)
+    data = heic_file(brand=extension.encode(), exif_at=2)
     response = _post(client, url_name, data, extension)
     assert response.status_code == 400
     assert "could not be removed" in response.json()["detail"]
@@ -473,7 +473,7 @@ def test_one_that_cannot_be_cleaned_gets_a_400_that_says_why(
 @pytest.mark.parametrize("meta_first", [True, False])
 def test_the_cost_does_not_grow_with_the_file(settings, meta_first):
     size = 24 * 1024 * 1024
-    source = BytesIO(_heic(
+    source = BytesIO(heic_file(
         meta_first=meta_first,
         tiles=[b"\x55" * (size // 2), b"\xaa" * (size // 2)],
         extra_boxes=_box(b"free", bytes(size)) + _box(b"mdat")))
