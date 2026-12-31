@@ -12,17 +12,21 @@
 
 # The compiler is pinned by rs/rust-toolchain.toml, which restates
 # rust-toolchain.toml and is held to it by
-# scripts/check-rust-toolchain.sh. `rust:1-slim` ships rustup, which reads that
+# scripts/check-rust-toolchain.sh. The image ships rustup, which reads that
 # file and fetches the pinned channel — so the version lives in one place here
 # too, rather than being restated in a FROM line nothing checks.
-FROM docker.io/library/rust:1-slim AS build
+#
+# Both images are pinned by the digest of their multi-architecture index, as in
+# rs/Dockerfile, and .github/dependabot.yml proposes new ones. Both are trixie:
+# a builder on a newer Debian than the runtime would link a newer glibc.
+FROM docker.io/library/rust:1-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS build
 WORKDIR /src
 # The whole rs/ workspace: one [workspace], one Cargo.lock, and `--locked` below
 # only means something if the lockfile is the one in the repository.
 COPY . /src
 RUN cargo build --locked --release -p f2z-relay-testkit --bin f2z-fakerelay
 
-FROM docker.io/library/debian:stable-slim
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 # Nothing here writes to disk — durability_mode is `memory` (§8.4) — so the
 # runtime image needs no volume, no user data directory and no root.
 RUN useradd --create-home --uid 10001 fakerelay

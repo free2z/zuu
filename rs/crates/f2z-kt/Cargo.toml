@@ -51,6 +51,7 @@ f2z-kt-core = { path = "../f2z-kt-core", version = "0.1.0" }
 # `wildcards = "deny"`, and a bare path dependency is a wildcard requirement.
 f2z-authority = { path = "../f2z-authority", version = "0.1.0" }
 f2z-codec = { workspace = true }
+f2z-client-addr = { path = "../f2z-client-addr", version = "0.1.0" }
 
 akd = { workspace = true }
 akd_core = { workspace = true }
