@@ -4,7 +4,7 @@
   import { browser } from "$app/env";
   import { page } from "$lib/kit-stores";
   import * as env from "$app/env/public";
-  import { sanitizeEmbedHtml } from "$lib/utils/embed-sanitize";
+  import { embedSandbox, sanitizeEmbedHtml } from "$lib/utils/embed-sanitize";
   import { getSafeHttpUrl } from "$lib/utils/safe-url";
   import { getTweetEmbedUrl } from "$lib/utils/tweet-embed";
   import {
@@ -79,6 +79,7 @@
   // the direct link instead of leaving the reader a 600px hole.
   let tweetUnavailable = false;
 
+  const TWEET_FRAME_ORIGIN = "https://platform.twitter.com";
   const MIN_TWEET_FRAME_HEIGHT = 150;
   const MAX_TWEET_FRAME_HEIGHT = 2400;
 
@@ -89,15 +90,17 @@
 
   /**
    * X's iframe reports its content height over JSON-RPC. Accept resize events
-   * only from this exact frame. Its sandbox gives it an opaque origin
-   * serialized as "null". Clamp provider-controlled
+   * only from this exact frame and origin, and clamp provider-controlled
    * dimensions so the embed cannot take over the page. The shell scrolls when
    * the frame exceeds its visible area, keeping the rest of a tall tweet
    * reachable.
    */
   function resizeTweetFrame(node: HTMLIFrameElement) {
     function handleMessage(event: MessageEvent<unknown>) {
-      if (event.origin !== "null" || event.source !== node.contentWindow) {
+      if (
+        event.origin !== TWEET_FRAME_ORIGIN ||
+        event.source !== node.contentWindow
+      ) {
         return;
       }
 
@@ -542,7 +545,11 @@
               title={title || "Tweet"}
               class="tweet-embed-frame"
               use:resizeTweetFrame
-              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+              sandbox={embedSandbox(
+                tweetEmbedUrl ?? "",
+                $page.url.origin,
+                "allow-scripts allow-popups allow-popups-to-escape-sandbox",
+              )}
               loading="lazy"
               referrerpolicy="no-referrer"
             ></iframe>
@@ -584,7 +591,11 @@
             src={embedUrl}
             {title}
             class="absolute inset-0 h-full w-full rounded-md border-0"
-            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"
+            sandbox={embedSandbox(
+              embedUrl,
+              $page.url.origin,
+              "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms",
+            )}
             loading="lazy"
             referrerpolicy="strict-origin-when-cross-origin"
             allowfullscreen
@@ -592,7 +603,7 @@
         </div>
       {/if}
       {#if !mediaType && !isTwitterEmbed}
-        <!-- Some players require storage and cannot run in an opaque frame. -->
+        <!-- A player can be down, blocked by an extension or refuse framing. -->
         <a
           class="text-sm text-primary hover:underline"
           href={safeUrl}

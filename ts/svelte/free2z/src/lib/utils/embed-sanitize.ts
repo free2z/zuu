@@ -60,7 +60,7 @@ const EMBED_ALLOWED_ATTRIBUTES = [
  *   allow-pointer-lock, allow-orientation-lock, allow-storage-access-by-user-
  *   activation                       nothing we host needs them
  *
- * Each provider keeps an opaque origin, including after navigation.
+ * `allow-same-origin` is decided per frame by `embedSandbox`, never here.
  */
 export const EMBED_SANDBOX_TOKENS = [
   "allow-scripts",
@@ -70,6 +70,52 @@ export const EMBED_SANDBOX_TOKENS = [
   "allow-modals",
   "allow-presentation",
 ].join(" ");
+
+/**
+ * Players that need their own origin to run. Each was loaded in an opaque
+ * origin and did not play: they read cookies, local storage or Cache Storage at
+ * startup, or call their own API with a CORS check. An Iframely frame replaces
+ * itself with the provider's player, which keeps the sandbox of the frame.
+ *
+ * A provider missing from this list runs in an opaque origin. Load it that way
+ * before adding it.
+ */
+const OWN_ORIGIN_PLAYERS: ReadonlySet<string> = new Set<
+  (typeof EMBED_FRAME_ORIGINS)[number]
+>([
+  "https://www.youtube.com",
+  "https://www.youtube-nocookie.com",
+  "https://player.vimeo.com",
+  "https://w.soundcloud.com",
+  "https://open.spotify.com",
+  "https://platform.twitter.com",
+  "https://player.twitch.tv",
+  "https://player.kick.com",
+  "https://iframe.ly",
+  "https://cdn.iframe.ly",
+  "https://iframely.net",
+]);
+
+/**
+ * The sandbox for one frame: `tokens`, plus `allow-same-origin` when `src` is a
+ * player that needs it.
+ *
+ * A frame with the grant stays on another origin than the page. The grant covers
+ * only the third-party players listed above and never `pageOrigin`. The document
+ * policy's `frame-src` (FRAME_SRC in csp-policy.js), which also applies to
+ * redirects and later navigation, does not list the site. Keep it out of both.
+ */
+export function embedSandbox(
+  src: string,
+  pageOrigin: string,
+  tokens: string = EMBED_SANDBOX_TOKENS,
+): string {
+  const url = getSafeHttpUrl(src);
+  const origin = url && new URL(url).origin;
+  return origin && origin !== pageOrigin && OWN_ORIGIN_PLAYERS.has(origin)
+    ? `${tokens} allow-same-origin`
+    : tokens;
+}
 
 /**
  * Permissions-Policy features an embed may be delegated through `allow=`.
@@ -177,7 +223,7 @@ export function sanitizeEmbedHtml(html: string, pageOrigin: string): string {
     }
 
     iframe.setAttribute("src", url.href);
-    iframe.setAttribute("sandbox", EMBED_SANDBOX_TOKENS);
+    iframe.setAttribute("sandbox", embedSandbox(url.href, pageOrigin));
     iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
 
     const allow = iframe.getAttribute("allow");

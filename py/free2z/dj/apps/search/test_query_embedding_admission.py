@@ -19,6 +19,7 @@ Negative control, run while writing this: with the cache lookup and the
 budget test here sees one provider call per request and fails.
 """
 
+import contextlib
 import uuid
 from types import SimpleNamespace
 from unittest import mock
@@ -59,13 +60,21 @@ def _unit_vector():
     return vector
 
 
+@contextlib.contextmanager
 def _rates(**overrides):
-    """Patched onto the class: DRF binds THROTTLE_RATES at import time."""
-    return mock.patch.object(
+    """Patched onto the class: DRF binds THROTTLE_RATES at import time.
+
+    A budget counts per clock window, so the clock that picks the window stands
+    still here: every search inside the block spends from the same one.
+    """
+    with mock.patch.object(
         SimpleRateThrottle,
         "THROTTLE_RATES",
         {**SimpleRateThrottle.THROTTLE_RATES, **overrides},
-    )
+    ), mock.patch(
+        "dj.free2z.throttling.time", SimpleNamespace(time=lambda: 1_787_529_600.0),
+    ):
+        yield
 
 
 @pytest.fixture
