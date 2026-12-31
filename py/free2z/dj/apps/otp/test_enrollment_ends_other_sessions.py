@@ -113,7 +113,8 @@ def test_turning_it_on_leaves_only_this_session(browser, member, web_app):  # no
     answer = turn_on(browser, member)
     assert answer.status_code == 200, answer.content
     assert answer.json() == {
-        "message": "Verification successful.", "other_sessions_ended": True}
+        "message": "Verification successful.", "other_sessions_ended": True,
+        "email_confirmation_ended": False}
     assert_only_this_one_is_left(browser, member, others)
 
 
@@ -127,7 +128,8 @@ def test_turning_it_off_leaves_only_this_session(member, web_app, proof):  # noq
         {"token": code_for(member)} if proof == "code" else {"password": PASSWORD}))
     assert answer.status_code == 200, answer.content
     assert answer.json() == {
-        "message": "OTP deleted successfully.", "other_sessions_ended": True}
+        "message": "OTP deleted successfully.", "other_sessions_ended": True,
+        "email_confirmation_ended": False}
     assert_only_this_one_is_left(browser, member, others)
 
 
@@ -202,6 +204,50 @@ def test_an_unspent_reset_link_ends(browser, member):
     assert turn_on(browser, member).status_code == 200
     reset.refresh_from_db()
     assert reset.used
+
+
+@pytest.mark.parametrize("change", ["on", "off"])
+def test_a_pending_email_confirmation_is_reported_and_can_be_sent_again(
+    member, change, mocker,
+):
+    if change == "off":
+        add_factor(member)
+    browser = APIClient()
+    sign_in(browser, member, **(
+        {"otp_token": code_for(member)} if change == "off" else {}))
+    email = Email.objects.create(
+        user=member, email="alice@example.test", token="first-link",
+        expires_at=timezone.now() + timedelta(days=1))
+
+    def landing():
+        email.refresh_from_db()
+        return APIClient().get("/api/emails/confirm", {"token": email.token}).status_code
+
+    assert landing() == 200
+    answer = turn_on(browser, member) if change == "on" else turn_off(
+        browser, password=PASSWORD)
+    assert answer.json()["email_confirmation_ended"] is True
+    assert landing() == 404
+
+    # The usual pause between two mails applies to this one too.
+    Email.objects.filter(pk=email.pk).update(
+        updated_at=timezone.now() - timedelta(minutes=6))
+    mocker.patch("dj.apps.emails.views._bounded_recovery_send", return_value=1)
+    sent = browser.post("/api/emails/resend")
+    assert sent.status_code == 204, sent.content
+    assert landing() == 200
+
+
+@pytest.mark.parametrize("state", ["confirmed", "expired"])
+def test_only_a_link_that_still_worked_is_reported(browser, member, state):
+    past, ahead = timezone.now() - timedelta(days=1), timezone.now() + timedelta(days=1)
+    email = Email.objects.create(
+        user=member, email="alice@example.test", token="a-link",
+        confirmed_at=past if state == "confirmed" else None,
+        expires_at=past if state == "expired" else ahead)
+    assert turn_on(browser, member).json()["email_confirmation_ended"] is False
+    email.refresh_from_db()
+    assert (email.confirmed_at is not None) is (state == "confirmed")
 
 
 @pytest.mark.parametrize("change", ["on", "off"])

@@ -174,9 +174,48 @@
     )}`;
   }
 
+  /** The change ended a pending email confirmation; offer a new link. */
+  let emailLinkEnded = false;
+  let emailLinkSending = false;
+
+  async function resendEmailLink() {
+    const operationNotice = captureAccountToast();
+    if (emailLinkSending) return;
+    emailLinkSending = true;
+    try {
+      const response = await apiFetch("/api/emails/resend", { method: "POST" });
+      if (!response.ok) {
+        // Soon after the last mail the server asks to wait a few minutes.
+        const failure = await readApiError(response);
+        operationNotice.error(
+          failure.message ||
+            $t(
+              "settings.account.errors.resendEmail",
+              "Failed to resend email.",
+            ),
+        );
+        return;
+      }
+      emailLinkEnded = false;
+      operationNotice.success(
+        $t(
+          "settings.account.confirmationResent",
+          "If this address can receive mail, a confirmation email has been requested.",
+        ),
+      );
+    } catch {
+      operationNotice.error(
+        $t("settings.account.errors.resendEmail", "Failed to resend email."),
+      );
+    } finally {
+      emailLinkSending = false;
+    }
+  }
+
   /** What turning MFA on or off did besides that, when the server says so. */
   async function mfaChangeNotice(response: Response, message: string) {
     const data = await response.json().catch(() => null);
+    emailLinkEnded = data?.email_confirmation_ended === true;
     if (data?.other_sessions_ended !== true) return message;
     return `${message} ${signedOutElsewhere()}`;
   }
@@ -522,6 +561,27 @@
       </Button>
     </div>
 
+    {#if emailLinkEnded}
+      <div
+        class="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm"
+        role="status"
+        data-testid="mfa-email-link-ended"
+      >
+        <p>
+          {$t(
+            "settings.security.emailLinkEnded",
+            "The link we mailed to confirm your email address no longer works. Send a new one to finish.",
+          )}
+        </p>
+        <Button
+          variant="outline"
+          onclick={resendEmailLink}
+          disabled={emailLinkSending}
+        >
+          {$t("settings.account.resendConfirmation", "Resend Confirmation")}
+        </Button>
+      </div>
+    {/if}
     {#if passwordIsSet === false}
       <div class="text-sm font-medium text-orange-600 dark:text-orange-400">
         {$t(
@@ -769,7 +829,7 @@
       >
         {$t(
           "settings.security.mfaSignsOutElsewhere",
-          "Turning MFA on or off signs you out on your other devices, and connected apps must ask for access again. You stay signed in here. A livestream in progress ends.",
+          "Turning MFA on or off signs you out on your other devices, and connected apps must ask for access again. You usually stay signed in here. A livestream in progress ends.",
         )}
       </p>
       <Dialog.Footer class="pt-4">

@@ -116,6 +116,9 @@ class CreatorAdminForm(ModelForm):
     def clean_username(self):
         """Apply the public route namespace policy to staff edits too."""
         value = self.cleaned_data['username']
+        if value != self.instance.username:
+            # The form in which registration stores a name.
+            value = Creator.normalize_username(value)
         retaining_current_username = (
             self.instance.pk is not None
             and self.instance.username.lower() == value.lower()

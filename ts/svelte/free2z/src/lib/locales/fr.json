@@ -2755,7 +2755,8 @@
       "appsDisconnected": "Les apps connectées doivent redemander l’accès.",
       "reauthenticateMfa": "L’activation de la MFA nécessite une connexion récente. Reconnectez-vous pour continuer.",
       "disableMfaProof": "Pour la désactiver, saisissez un code actuel ou votre mot de passe.",
-      "mfaSignsOutElsewhere": "Activer ou désactiver la MFA vous déconnecte de vos autres appareils, et les apps connectées doivent redemander l’accès. Vous restez connecté ici. Un direct en cours s’arrête."
+      "mfaSignsOutElsewhere": "Activer ou désactiver la MFA vous déconnecte de vos autres appareils, et les apps connectées doivent redemander l’accès. Vous restez normalement connecté ici. Un direct en cours s’arrête.",
+      "emailLinkEnded": "Le lien envoyé pour confirmer votre adresse e-mail ne fonctionne plus. Envoyez-en un nouveau pour terminer."
     }
   },
   "stream": {

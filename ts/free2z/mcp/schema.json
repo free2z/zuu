@@ -23305,9 +23305,14 @@
           "other_sessions_ended": {
             "type": "boolean",
             "description": "The account was signed out everywhere except here, and its connected apps must ask for access again. False when nothing changed, such as abandoning a setup that was never confirmed."
+          },
+          "email_confirmation_ended": {
+            "type": "boolean",
+            "description": "An address was waiting to be confirmed, and the link mailed for it no longer works. `POST /api/emails/resend` sends a new one."
           }
         },
         "required": [
+          "email_confirmation_ended",
           "message",
           "other_sessions_ended"
         ]

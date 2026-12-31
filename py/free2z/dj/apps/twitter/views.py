@@ -979,7 +979,7 @@ class TwitterCallbackView(OAuthCredentialDjangoResponseMixin, View):
         User = get_user_model()
 
         # If no user is logged in, create a new user account
-        username = twitter_user['username']
+        username = User.normalize_username(twitter_user['username'])
         if is_forbidden_username(username):
             # Provider handles must not claim application-owned route
             # namespaces. A reserved name is a route, not anyone's account,

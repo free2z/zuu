@@ -2755,7 +2755,8 @@
       "appsDisconnected": "Las apps conectadas deben volver a pedir acceso.",
       "reauthenticateMfa": "Para activar la MFA necesitas un inicio de sesión reciente. Vuelve a iniciar sesión para continuar.",
       "disableMfaProof": "Para desactivarla, escribe un código actual o tu contraseña.",
-      "mfaSignsOutElsewhere": "Al activar o desactivar la MFA se cierra tu sesión en tus otros dispositivos, y las apps conectadas deben volver a pedir acceso. Aquí tu sesión sigue abierta. Una transmisión en directo en curso termina."
+      "mfaSignsOutElsewhere": "Al activar o desactivar la MFA se cierra tu sesión en tus otros dispositivos, y las apps conectadas deben volver a pedir acceso. Aquí tu sesión normalmente sigue abierta. Una transmisión en directo en curso termina.",
+      "emailLinkEnded": "El enlace que enviamos para confirmar tu correo ya no funciona. Envía uno nuevo para terminar."
     }
   },
   "stream": {

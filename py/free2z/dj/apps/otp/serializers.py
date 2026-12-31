@@ -16,6 +16,12 @@ class OTPChangedSerializer(serializers.Serializer):
             "changed, such as abandoning a setup that was never confirmed."
         ),
     )
+    email_confirmation_ended = serializers.BooleanField(
+        help_text=(
+            "An address was waiting to be confirmed, and the link mailed for "
+            "it no longer works. `POST /api/emails/resend` sends a new one."
+        ),
+    )
 
 
 class PasswordTokenLoginSerializer(serializers.Serializer):

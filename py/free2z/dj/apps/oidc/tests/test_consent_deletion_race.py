@@ -194,7 +194,7 @@ def test_account_deletion_serializes_before_consent_for_a_self_owned_app(
     consent_user_lock_attempted = threading.Event()
     results = {}
     original_delete_apps = account_deletion._delete_unused_apps
-    original_user_lock = consent.lock_account_key
+    original_user_lock = consent.lock_account
 
     def pause_after_creator_lock(creator, report):
         # delete_account has already taken Creator FOR UPDATE before entering
@@ -203,13 +203,13 @@ def test_account_deletion_serializes_before_consent_for_a_self_owned_app(
         assert allow_account_deletion.wait(timeout=15), "test did not release account deletion"
         return original_delete_apps(creator, report)
 
-    def observe_consent_user_lock(account_id):
+    def observe_consent_user_lock(account_id, **kwargs):
         results["consent_pid"] = _backend_pid()
         consent_user_lock_attempted.set()
-        return original_user_lock(account_id)
+        return original_user_lock(account_id, **kwargs)
 
     monkeypatch.setattr(account_deletion, "_delete_unused_apps", pause_after_creator_lock)
-    monkeypatch.setattr(consent, "lock_account_key", observe_consent_user_lock)
+    monkeypatch.setattr(consent, "lock_account", observe_consent_user_lock)
 
     user_pk, username, auth_epoch = user.pk, user.username, user.kt_account_epoch
 

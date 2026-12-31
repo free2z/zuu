@@ -587,7 +587,7 @@ def _delete_unused_apps(creator, report) -> None:
     from dj.apps.oidc.models import AppAuthorization, F2ZApplication
 
     # Lock order: the Creator row (taken by delete_account) -> these app rows.
-    # Consent takes KEY SHARE on the consenting Creator before the app, so
+    # Consent locks the consenting Creator before the app, so
     # even a self-owned app cannot form the inverse app -> Creator cycle at
     # deferred-FK commit. If consent holds the Creator first, its grant
     # commits before deletion checks; the re-check below then blocks deletion.

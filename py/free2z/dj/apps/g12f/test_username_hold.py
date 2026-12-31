@@ -3,16 +3,18 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.db import connections
 from django.forms.models import model_to_dict
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 from dj.apps.g12f import account_deletion
-from dj.apps.g12f.models import Creator, UsernameHold
+from dj.apps.g12f.models import Creator, UsernameHold, zPage
 from dj.apps.g12f.serializers import zPageUpdateSerializer
 from dj.apps.g12f.tasks import release_deleted_usernames_task
 from dj.apps.g12f.usernames import username_status, username_unavailable
@@ -54,13 +56,52 @@ def test_a_rename_holds_the_old_name_for_the_configured_period(alice, settings):
     assert hold.held_until - hold.released_at == timedelta(days=90)
 
 
-@pytest.mark.parametrize("name", ["alice", "Alice", "ALICE"])
+FULL_WIDTH_ALICE = "\uff41\uff4c\uff49\uff43\uff45"
+
+
+@pytest.mark.parametrize("name", ["alice", "Alice", "ALICE", FULL_WIDTH_ALICE])
 def test_nobody_else_can_rename_to_a_held_name(alice, other, name):
     refused = rename(other, name)
     assert refused.status_code == 400, refused.content
     assert refused.json() == {"username": [TAKEN]}
     other.refresh_from_db()
     assert other.username == "somebody"
+
+
+def test_a_rename_uses_the_normalized_name_of_registration(alice, other, creator_factory):
+    creator_factory(username="inuse")
+    full_width = str.maketrans({chr(c): chr(c + 0xFEE0) for c in range(0x21, 0x7F)})
+    assert rename(other, "inuse".translate(full_width)).json() == {"username": [TAKEN]}
+    # A free one is stored as registration would store it, and is one name.
+    assert rename(other, "brandnew".translate(full_width)).status_code == 200
+    other.refresh_from_db()
+    assert other.username == "brandnew"
+    # Its own held name is recognized in that form too.
+    assert rename(alice, FULL_WIDTH_ALICE).status_code == 200
+    alice.refresh_from_db()
+    assert alice.username == "alice"
+
+
+@pytest.mark.parametrize("name", ["not a name", "a\u2100b", "Converse", "x" * 151])
+def test_a_rename_refuses_what_registration_refuses(other, name):
+    assert username_status(name)[1] == "invalid"
+    refused = rename(other, name)
+    assert refused.status_code == 400, refused.content
+    assert list(refused.json()) == ["username"]
+    other.refresh_from_db()
+    assert other.username == "somebody"
+
+
+def test_every_check_judges_the_normalized_name(alice, other):
+    from dj.apps.g12f.admin import CreatorAdminForm
+    from dj.apps.twitter.views import available_username
+
+    assert username_unavailable(FULL_WIDTH_ALICE)
+    assert username_status(FULL_WIDTH_ALICE) == ("alice", "taken")
+    assert available_username(FULL_WIDTH_ALICE) == "alice1"
+    form = CreatorAdminForm(
+        {"username": FULL_WIDTH_ALICE}, instance=Creator.objects.get(pk=other.pk))
+    assert "held for the account" in str(form.errors["username"])
 
 
 def test_nobody_can_register_a_held_name(alice, api_client, settings):
@@ -112,11 +153,23 @@ def test_a_messaging_handle_for_a_held_name_goes_to_its_holder_only(creator_fact
     assert claims.claim(holder, "handle_one") == "handle_one"
 
 
-def test_a_page_address_cannot_take_a_held_name(alice, other):
-    serializer = zPageUpdateSerializer()
-    with pytest.raises(Exception, match="Vanity can not be username"):
-        serializer.validate_vanity("alice")
-    assert serializer.validate_vanity("alice-on-gardening") == "alice-on-gardening"
+def test_a_page_address_may_use_a_held_name_only_for_its_holder(alice, other):
+    def address(user, value, **extra):
+        return zPageUpdateSerializer(
+            context={"request": SimpleNamespace(user=user)}, **extra,
+        ).validate_vanity(value)
+
+    with pytest.raises(ValidationError, match="Vanity can not be username"):
+        address(other, "alice")
+    assert address(other, "alice-on-gardening") == "alice-on-gardening"
+    assert address(alice, "alice") == "alice"
+    # The owner of the page decides, not who is asking.
+    page = zPage(creator=other, vanity="")
+    with pytest.raises(ValidationError, match="Vanity can not be username"):
+        address(alice, "alice", instance=page)
+    # A name in use shadows the page, even the owner's own.
+    with pytest.raises(ValidationError, match="Vanity can not be username"):
+        address(alice, "alicia")
 
 
 def test_a_held_name_has_no_profile_page_and_no_redirect(alice, api_client):
@@ -184,8 +237,6 @@ def test_an_account_at_the_limit_goes_back_or_waits(creator_factory, settings):
 
 def test_the_old_name_is_the_one_in_the_database_not_the_one_loaded(creator_factory):
     """A rename that lands after authentication read the account."""
-    from types import SimpleNamespace
-
     from dj.apps.g12f.serializers.creator import CreatorProfileUpdateSerializer
 
     user = creator_factory(username="loaded")

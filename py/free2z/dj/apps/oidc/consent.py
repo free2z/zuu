@@ -294,21 +294,28 @@ def _lock_application_for_consent(application) -> bool:
         return cursor.fetchone() is not None
 
 
-def lock_account_key(account_id) -> bool:
-    """FOR KEY SHARE on an account's row; whether it exists and is active.
+def lock_account(account_id, *, strength="NO KEY UPDATE") -> bool:
+    """Lock an account's row; whether it exists and is active.
 
-    The lock a foreign key to the account takes at COMMIT. Account deletion
-    and every password or two-factor change take the row FOR UPDATE before the
-    account's apps and tokens. Taking this one first, in the caller's
-    transaction, keeps that order.
+    LOCK ORDER, for everything that writes a grant or its tokens: the account,
+    then the app, then the grant, then token rows. Take this first in the
+    transaction. Account deletion and every password or two-factor change hold
+    the account FOR UPDATE before they touch its grants, and the ledger
+    projection of a grant (``ledger_projection.sync_grant``) takes the account
+    FOR NO KEY UPDATE, so that is the strength to start with: a weaker lock
+    would have to be raised after the grant is already held.
+
+    ``KEY SHARE``, what a foreign key takes at COMMIT, is for an account that
+    is only referred to: the owner of the app being authorized.
     """
     from django.contrib.auth import get_user_model
 
+    assert strength in ("NO KEY UPDATE", "KEY SHARE"), strength
     meta = get_user_model()._meta
     with connection.cursor() as cursor:
         cursor.execute(
             f"SELECT is_active FROM {meta.db_table} "
-            f"WHERE {meta.pk.column} = %s FOR KEY SHARE",
+            f"WHERE {meta.pk.column} = %s FOR {strength}",
             [account_id],
         )
         row = cursor.fetchone()
@@ -316,7 +323,7 @@ def lock_account_key(account_id) -> bool:
 
 
 def lock_consenting_accounts(user, application):
-    """KEY SHARE the consenting account and the app's owner, in pk order.
+    """Lock the consenting account, and KEY SHARE the app's owner, in pk order.
 
     Returns the owner id read before locking (``None`` for an unowned app).
     Call inside the caller's transaction; the locks last until it ends.
@@ -325,10 +332,10 @@ def lock_consenting_accounts(user, application):
 
     This is the account half of :func:`record_consent`'s lock order, shared
     so the authorization POST can take it FIRST and keep it through code
-    issuance: the consenting account's KEY SHARE conflicts with the FOR
-    UPDATE every TOTP enrolment, activation and disable takes
-    (``otp.utils.lock_factor``), so the factor read after it cannot change
-    before the code exists. Locking only the consenting account there would
+    issuance: the consenting account's lock excludes every write to its row
+    and the FOR UPDATE every TOTP enrolment, activation and disable takes
+    (``otp.utils.lock_factor``), so the epoch and factor read after it cannot
+    change before the code exists. Locking only the consenting account there would
     invert this pk order whenever the owner sorts first.
     """
     from django.contrib.auth import get_user_model
@@ -337,7 +344,8 @@ def lock_consenting_accounts(user, application):
     owner_id = F2ZApplication.objects.filter(pk=application.pk).values_list("user_id", flat=True).first()
     for account_id in sorted({user.pk, *([owner_id] if owner_id is not None else [])}):
         account = get_user_model()._base_manager.filter(pk=account_id).first()
-        if account is None or not lock_account_key(account_id):
+        strength = "NO KEY UPDATE" if account_id == user.pk else "KEY SHARE"
+        if account is None or not lock_account(account_id, strength=strength):
             raise ConsentError(
                 "account_unavailable", "this account is no longer available",
             )
@@ -507,6 +515,7 @@ def update_grant_cap(
     _validate_cap(spend_cap_2z, cap_period)
     now = timezone.now()
     with transaction.atomic():
+        lock_account(user.pk)
         authorization = (
             AppAuthorization.objects.select_for_update()
             .filter(user_id=user.pk, application_id=application.pk, revoked_at__isnull=True)
@@ -561,6 +570,7 @@ def revoke_authorization(user, application) -> AppAuthorization | None:
     """Spec §5: revoking increments ``agen`` and deletes every token of the
     grant. Returns the grant, or ``None`` if there was none."""
     with transaction.atomic():
+        lock_account(user.pk)
         authorization = (
             AppAuthorization.objects.select_for_update()
             .filter(user_id=user.pk, application_id=application.pk)
@@ -623,6 +633,8 @@ def bump_generation_for_reuse(refresh_token) -> None:
     refresh tokens and sign every device out for one device's compromise.
     """
     with transaction.atomic():
+        # Already held by the token endpoint (``serialize_mcp_token_request``).
+        lock_account(refresh_token.user_id)
         authorization = (
             AppAuthorization.objects.select_for_update()
             .filter(

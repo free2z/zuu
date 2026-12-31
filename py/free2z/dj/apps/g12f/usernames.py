@@ -99,10 +99,15 @@ def is_forbidden_username(value: str) -> bool:
 
 
 def _matching(queryset, username):
-    """Rows of ``queryset`` whose ``username`` is ``username`` in any case."""
+    """Rows of ``queryset`` whose ``username`` is ``username`` in any case.
+
+    Compared in the normalized form (NFKC) in which names are stored, so every
+    caller judges a compatibility variant as the name it stands for.
+    """
     from django.db.models import Q, Value
     from django.db.models.functions import Lower
 
+    username = normalize("NFKC", username)
     return queryset.alias(_username_lower=Lower("username")).filter(
         Q(username__iexact=username) | Q(_username_lower=Lower(Value(username)))
     )
@@ -202,8 +207,14 @@ def record_rename(account_id, old, new, *, limited=True) -> None:
     )
 
 
-def username_status(value):
-    """Apply the Creator field's NFKC normalization and registration policy."""
+def username_status(value, *, account=None):
+    """Apply the Creator field's NFKC normalization and the naming policy.
+
+    Returns the normalized name, the one to store, and ``available``,
+    ``taken`` or ``invalid``. ``account`` is the account that is renaming: its
+    own name and the names held for it are not taken, and it may change the
+    case of a name that was reserved for the site after it had it.
+    """
     from django.core.exceptions import ValidationError as DjangoValidationError
     from dj.apps.g12f.models import Creator
 
@@ -214,8 +225,12 @@ def username_status(value):
         Creator._meta.get_field("username").clean(username, None)
     except DjangoValidationError:
         return username, "invalid"
-    if username_unavailable(username):
+    keeping = account is not None and account.username.lower() == username.lower()
+    account_id = account.pk if account is not None else None
+    if username_taken(username, account_id=account_id) or (
+        not keeping and username_held(username, account_id=account_id)
+    ):
         return username, "taken"
-    if is_forbidden_username(username):
+    if not keeping and is_forbidden_username(username):
         return username, "invalid"
     return username, "available"

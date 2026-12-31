@@ -485,8 +485,8 @@ class AuthorizeView(OAuthLibMixin, APIView):
 
         Unlocked here. The GET writes nothing and only advises the page; the
         POST reads it after :func:`consent.lock_consenting_accounts`, whose
-        KEY SHARE on the account excludes every enrolment, activation and
-        disable until the code is issued.
+        lock on the account excludes every enrolment, activation and disable
+        until the code is issued.
         """
         from dj.apps.otp.models import OTPSecret
 
@@ -758,7 +758,7 @@ class AuthorizeView(OAuthLibMixin, APIView):
         user = request.user
 
         # Held from the factor read through code issuance (codex review of
-        # #1760): the account's KEY SHARE excludes a concurrent TOTP
+        # #1760): the account's lock excludes a concurrent TOTP
         # enrolment or activation (both take the account FOR UPDATE through
         # otp.utils.lock_factor), so a session that never proved the factor
         # cannot slip a code out while enrolment commits. Same pk-ordered

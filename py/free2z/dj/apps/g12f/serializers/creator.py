@@ -29,11 +29,8 @@ from dj.apps.g12f.captcha import (
 from dj.apps.g12f.models import Creator, zPage, Subscription
 from dj.apps.g12f.usernames import (
     RenameLimitReached,
-    is_forbidden_username,
     record_rename,
-    username_held,
     username_status,
-    username_taken,
 )
 from dj.apps.emails.models import PasswordResetToken
 from dj.apps.ktauth.epoch import EVENT_PASSWORD_CHANGE, bump_account_epoch
@@ -489,28 +486,22 @@ class CreatorProfileUpdateSerializer(UserDetailsSerializer):
 
     def validate_username(self, value):
         instance: Creator = getattr(self, 'instance', None)
+        # Clients send the whole profile back, so the name the account has
+        # must pass whatever it is.
+        if instance is not None and value == instance.username:
+            return value
+        # The rules of registration, including the normalized form it stores.
         # Route names added after an account was created are grandfathered:
-        # the owner may keep the current username, but cannot rename into a
-        # reserved namespace. Compare case-insensitively because username
-        # uniqueness and the route namespace do the same.
-        retaining_current_username = (
-            instance is not None
-            and instance.username.lower() == value.lower()
-        )
-        if (
-            is_forbidden_username(value)
-            and not retaining_current_username
-        ):
-            raise serializers.ValidationError(
-                "System reserved name, please choose another!")
-        account_id = instance.pk if instance is not None else None
-        if username_taken(value, account_id=account_id) or (
-            not retaining_current_username
-            and username_held(value, account_id=account_id)
-        ):
+        # the owner may change the case of the current username, but cannot
+        # rename into a reserved namespace.
+        username, result = username_status(value, account=instance)
+        if result == "taken":
             raise serializers.ValidationError(
                 "A user with that username already exists!")
-        return value
+        if result != "available":
+            raise serializers.ValidationError(
+                "System reserved or invalid name, please choose another!")
+        return username
 
     @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_stars(self, instance):

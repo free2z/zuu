@@ -2,6 +2,7 @@ import urllib.parse
 
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
+from django.utils import timezone
 
 from rest_framework.parsers import JSONParser
 from rest_framework.views import APIView
@@ -31,6 +32,8 @@ from dj.apps.identity.auth_context import (
 )
 from dj.apps.ktauth.credentials import end_other_credentials
 from dj.apps.ktauth.epoch import EVENT_TOTP_DISABLED, EVENT_TOTP_ENABLED
+
+from dj.apps.emails.models import Email
 
 from .utils import (
     INVALID_OTP_TOKEN_MESSAGE,
@@ -69,6 +72,20 @@ def _attempts_exhausted(message, retry_after):
     )
     response["Retry-After"] = str(retry_after)
     return response
+
+
+def _awaits_email_confirmation(user):
+    """Whether a confirmation link mailed for this account still works.
+
+    Turning two-factor on or off ends it with the session that asked for it:
+    the link proves the mailbox, and only that session proved the account
+    (``Email.token_epoch``). The answer lets the page say so and offer a new
+    one.
+    """
+    return Email.objects.filter(
+        user_id=user.pk, confirmed_at__isnull=True,
+        expires_at__gte=timezone.now(), token_epoch=user.kt_account_epoch,
+    ).exists()
 
 
 CODE_ATTEMPTS_EXHAUSTED_MESSAGE = (
@@ -214,14 +231,17 @@ class EnableOTPView(APIView):
                     turned_on = (
                         gate is TotpGate.VERIFIED and not otp_secret.is_active
                     )
+                    confirmation_ended = False
                     if turned_on:
                         otp_secret.is_active = True
                         otp_secret.save(update_fields=['is_active'])
+                        confirmation_ended = _awaits_email_confirmation(user)
                         end_other_credentials(request, EVENT_TOTP_ENABLED)
                 if gate is TotpGate.VERIFIED:
                     return Response({
                         "message": "Verification successful.",
                         "other_sessions_ended": turned_on,
+                        "email_confirmation_ended": confirmation_ended,
                     })
                 if gate is TotpGate.EXHAUSTED:
                     return _attempts_exhausted(
@@ -349,12 +369,15 @@ class DisableOTPView(APIView):
             # how the account signs in.
             turned_off = otp_secret.is_active
             otp_secret.delete()
+            confirmation_ended = False
             if turned_off:
+                confirmation_ended = _awaits_email_confirmation(user)
                 end_other_credentials(request, EVENT_TOTP_DISABLED)
 
         return Response({
             "message": "OTP deleted successfully.",
             "other_sessions_ended": turned_off,
+            "email_confirmation_ended": confirmation_ended,
         })
 
 

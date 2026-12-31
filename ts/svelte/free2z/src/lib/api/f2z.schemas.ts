@@ -3905,6 +3905,8 @@ export interface OTPChanged {
   message: string;
   /** The account was signed out everywhere except here, and its connected apps must ask for access again. False when nothing changed, such as abandoning a setup that was never confirmed. */
   other_sessions_ended: boolean;
+  /** An address was waiting to be confirmed, and the link mailed for it no longer works. `POST /api/emails/resend` sends a new one. */
+  email_confirmation_ended: boolean;
 }
 
 /**

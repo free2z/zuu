@@ -14,7 +14,7 @@ Two-step verification adds a code from your phone after your password. You manag
 
 When it works, Settings will show that two-step verification is on.
 
-You stay signed in on the device you used. Everywhere else you are signed out: other browsers, phones and wallets sign in again with a code, and apps and assistants you had connected must ask for access again. A livestream in progress ends.
+You usually stay signed in in the browser you used. Everywhere else you are signed out: other browsers, phones and wallets sign in again with a code, and apps and assistants you had connected must ask for access again. A livestream in progress ends. If an email address was still waiting to be confirmed, send its link again.
 
 ## Log in with two-step verification
 

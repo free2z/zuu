@@ -177,6 +177,16 @@ test("turning MFA on asks for a fresh sign-in, and both ways say what was signed
   let enabled = false;
   const removals: unknown[] = [];
   const ended = { message: "ok", other_sessions_ended: true };
+  let resent = 0;
+  await page.route("**/api/emails/resend", (route) => {
+    resent += 1;
+    return resent === 1
+      ? route.fulfill({
+          status: 429,
+          json: { detail: "Please try again in a few minutes." },
+        })
+      : route.fulfill({ status: 204 });
+  });
   await page.context().addCookies([
     {
       name: "sessionid",
@@ -213,7 +223,9 @@ test("turning MFA on asks for a fresh sign-in, and both ways say what was signed
   );
   await page.route("**/api/otp/enable/", (route) => {
     enabled = true;
-    return route.fulfill({ json: ended });
+    return route.fulfill({
+      json: { ...ended, email_confirmation_ended: true },
+    });
   });
   await page.route("**/api/otp/disable/", (route) => {
     removals.push(route.request().postDataJSON());
@@ -244,12 +256,33 @@ test("turning MFA on asks for a fresh sign-in, and both ways say what was signed
     "Connected apps must ask for access again.",
   );
 
+  // A pending email confirmation ended too, and a new link is one click away.
+  const emailLink = page.getByTestId("mfa-email-link-ended");
+  await expect(emailLink).toContainText("no longer works");
+  const resend = emailLink.getByRole("button", { name: "Resend Confirmation" });
+  await resend.click();
+  await expect(
+    page.getByText("Please try again in a few minutes."),
+  ).toBeVisible();
+  await resend.click();
+  await expect(emailLink).toHaveCount(0);
+  expect(resent).toBe(2);
+  // Notices like these stay until they are closed, two at a time.
+  for (const text of ["MFA enabled.", "Please try again in a few minutes."]) {
+    await page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: text })
+      .getByRole("button", { name: "Close notification" })
+      .click();
+  }
+
   await page.getByRole("button", { name: "Manage Settings" }).click();
   const disable = dialog.getByRole("button", { name: "Disable MFA" });
   await expect(disable).toBeDisabled();
   await dialog.locator("#mfaDisablePassword").fill("correct-password");
   await disable.click();
   await expect(signedOut.filter({ hasText: "MFA disabled." })).toBeVisible();
+  await expect(emailLink).toHaveCount(0);
   expect(removals).toEqual([{ password: "correct-password" }]);
 });
 

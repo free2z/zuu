@@ -394,7 +394,7 @@ def serialize_mcp_token_request(data):
     Looking up a credential here grants nothing. The OAuth validator still
     checks the code, PKCE, client, expiry and resource inside these locks.
     """
-    from .consent import lock_account_key
+    from .consent import lock_account
     from .models import AuthorizationCode, RefreshToken
     found = None
     if data.get("code"):
@@ -409,11 +409,9 @@ def serialize_mcp_token_request(data):
     account_id, connection_id = found
     candidate = MCPConnection.objects.filter(pk=connection_id).first() if connection_id else None
     if candidate is None:
-        # Account before token rows, the order in which a password or
-        # two-factor change revokes them (``consent.revoke_all_grants``). The
-        # new token row needs this same lock at COMMIT anyway.
+        # Account before grant and token rows (``consent.lock_account``).
         with transaction.atomic():
-            lock_account_key(account_id)
+            lock_account(account_id)
             yield
         return
     with transaction.atomic():

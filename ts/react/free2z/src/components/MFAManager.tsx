@@ -22,12 +22,18 @@ const MFAManager: React.FC = () => {
     const queryClient = useQueryClient();
     const [snackbar, setSnackbar] = useGlobalState('snackbar');
 
-    const announce = (change: string, response: { data?: { other_sessions_ended?: boolean } }) => setSnackbar({
+    const announce = (change: string, response: {
+        data?: { other_sessions_ended?: boolean, email_confirmation_ended?: boolean }
+    }) => setSnackbar({
         open: true,
         severity: 'success',
-        message: response.data?.other_sessions_ended === true
-            ? `${change} You were signed out on your other devices, and connected apps must ask for access again.`
-            : change,
+        message: [
+            change,
+            response.data?.other_sessions_ended === true
+            && 'You were signed out on your other devices, and connected apps must ask for access again.',
+            response.data?.email_confirmation_ended === true
+            && 'The link mailed to confirm your email address no longer works; send a new one from your email settings.',
+        ].filter(Boolean).join(' '),
         duration: 12000,
     });
 
