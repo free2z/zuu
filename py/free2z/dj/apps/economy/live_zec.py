@@ -41,9 +41,10 @@ def purchase_target(note):
 
     Already-generated four-field memos remain routable by their act/id. Their
     old intent/proof fields are not purchase authority, amount or rate locks.
+    With deposit references in use, a memo that carries one must name one
+    account by both; otherwise the note waits for manual resolution.
     """
     from dj.apps.g12f.paymentd_memo import parse_memo
-    from dj.apps.g12f.models import Creator
     from .captured_notes import effective_note
     note = effective_note(note)
     if note.memo_hex is None:
@@ -54,10 +55,10 @@ def purchase_target(note):
     if not instruction.buy:
         return None
     from django.db.models import Q
+    from . import deposit_references
     binding = note.dispositions.filter(Q(event_key=f'payment-notice:{note.pk}') | Q(kind='pending_confirmation'), actor_id__isnull=False).order_by('created_at','pk').first()
-    if binding is not None:
-        return Creator.objects.filter(pk=binding.actor_id, username=instruction.username).first()
-    return Creator.objects.filter(username=instruction.username).first()
+    return deposit_references.recipient(memo_plain=instruction.memo_plain,
+        username=instruction.username, bound_to=binding.actor_id if binding else None)
 
 
 def processing_snapshot(*, at=None):

@@ -246,8 +246,8 @@ def flush_on_commit():
 
 
 #Sentinel for "send no settlement policy at all", which is how a client that
-#predates  buys. Distinct from ``None`` so a test cannot ask for it by
-#accident.
+#does not know the field buys. Distinct from ``None`` so a test cannot ask for
+#it by accident.
 LEGACY_CLIENT = object()
 
 
@@ -256,8 +256,8 @@ def buy(client, page, language="es",
     """Quote then purchase, returning the purchase response.
 
     Declares the CURRENT settlement terms by default, because that is what the
-    shipped client does. Pass ``settlement_policy=LEGACY_CLIENT`` to buy the way
-    a page that still promises an unconditional refund buys.
+    shipped client does. Pass ``settlement_policy=LEGACY_CLIENT`` to leave the
+    field out.
     """
     quote = client.get(quote_url(page, language)).data
     body = {
@@ -2158,76 +2158,8 @@ def test_repeatedly_moving_the_target_without_actor_record_is_refunded(
     )
 
 
-@pytest.mark.django_db
-def test_a_purchase_made_under_the_old_promise_is_always_refunded_in_full(
-    creator_factory, ai_model, monkeypatch, settings
-):
-    """codex adversarial review of, round 3, its riskiest line.
-
-    An editor tab opened before this deploy still says "if it fails for any
-    reason, every 2Z is credited straight back", and it can still buy. Stamping
-    the SERVER's policy version at purchase would charge that creator against a
-    promise they were never shown. So the version travels with the purchase, and
-    a purchase that declares none is settled under the terms it displayed.
-
-    Same job, same fault, same spend as
-    ``test_repeatedly_moving_the_target_without_actor_record_is_refunded`` --
-    only the declared policy differs.
-    """
-    settings.ZPAGE_TRANSLATION_FORGIVEN_MUTATIONS = 0
-    creator = creator_factory(tuzis=Decimal("500"))
-    page = make_page(creator)
-    before = balance(creator)
-    response = buy(client_for(creator), page, settlement_policy=LEGACY_CLIENT)
-    assert record_for(response)["settlement_policy"] is None
-
-    def edit():
-        zPage.objects.filter(pk=page.pk).update(
-            content=BODY + "\n\nAnd again, and again, and again.\n"
-        )
-
-    monkeypatch.setattr(service, "stream_chat", Provider(mutate=edit))
-    run_job(response)
-
-    body = record_for(response)
-    # Provider work is present, but the write has no trusted actor record...
-    assert body["error"] == "source_changed"
-    assert body["provider_billed"] is True
-    assert body["metered_cost"] > 0
-    #...and it is still refunded in full, because of the terms they saw.
-    assert body["status"] == "refunded"
-    assert body["billed"] == "0.000"
-    assert balance(creator) == before
-
-
-@pytest.mark.django_db
-def test_a_nonsense_declared_policy_is_treated_as_the_old_promise(
-    creator_factory, ai_model, monkeypatch, settings
-):
-    """Fail-safe on the field itself, not just on its absence.
-
-    ``0``, or anything below the current version, is a client that did not show
-    these terms. The gate is a floor, so it cannot be satisfied by sending
-    something that merely parses.
-    """
-    settings.ZPAGE_TRANSLATION_FORGIVEN_MUTATIONS = 0
-    creator = creator_factory(tuzis=Decimal("500"))
-    page = make_page(creator)
-    before = balance(creator)
-    response = buy(client_for(creator), page, settlement_policy=0)
-
-    def edit():
-        zPage.objects.filter(pk=page.pk).update(
-            content=BODY + "\n\nEdited again.\n"
-        )
-
-    monkeypatch.setattr(service, "stream_chat", Provider(mutate=edit))
-    run_job(response)
-
-    body = record_for(response)
-    assert body["status"] == "refunded"
-    assert body["billed"] == "0.000"
-    assert balance(creator) == before
+def test_only_the_current_terms_allow_a_failure_to_be_billed():
+    """The gate is a floor: absent, junk or earlier terms are a full refund."""
     assert settlement.may_bill_under_policy(None) is False
     assert settlement.may_bill_under_policy("not a number") is False
     assert settlement.may_bill_under_policy(0) is False

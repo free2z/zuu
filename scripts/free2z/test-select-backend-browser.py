@@ -33,10 +33,12 @@ class BackendBrowserSelection(unittest.TestCase):
                 output.unlink(missing_ok=True)
                 env = {**os.environ, 'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1',
                        'GITHUB_OUTPUT': str(output),
-                       'BACKEND_TEST_COMMAND': f'python -m pytest -p pytest_split.plugin --splits 2 --group {group} --splitting-algorithm least_duration --durations-path durations.json'}
+                       'BACKEND_TEST_COMMAND': f'python -m pytest -p pytest_split.plugin --splits 2 --group {group} --splitting-algorithm least_duration --durations-path durations.json --store-durations --clean-durations'}
                 result = subprocess.run([sys.executable, str(SELECTOR)], cwd=root, env=env,
                                         capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                # The runner that follows is cut by this file: it stays as it was.
+                self.assertEqual(json.loads((root / 'durations.json').read_text()), durations)
                 return output.read_text(), result.stdout
 
             durations = {NODES[0]: 10, NODES[1]: 10, 'test_plain.py::test_other': 1000}

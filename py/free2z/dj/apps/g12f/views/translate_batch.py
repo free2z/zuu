@@ -66,7 +66,7 @@ from dj.apps.g12f.serializers.translate_batch import (
     TranslationJobListSerializer,
 )
 from dj.apps.g12f.serializers.zpage import lock_zpages_for_translation_write
-from dj.apps.g12f.translation import charges
+from dj.apps.g12f.translation import charges, settlement
 from dj.apps.g12f.variants import content_digest, translation_digest
 from dj.apps.g12f.views.translate import (
     ZPAGE_PATH_PARAMETER,
@@ -339,17 +339,22 @@ class ZPageTranslationJobsView(_TranslationRouteMixin, APIView):
             "be able to finish inside the time limit (`translation_too_long`"
             "). Any failure answers 409 "
             "`items_refused` listing EVERY failing language with its own "
-            "`code`. A changed article answers 409 `source_changed`.\n\n"
+            "`code`. A changed article answers 409 `source_changed`, and a "
+            "`settlement_policy` other than the quote's answers 409 "
+            "`settlement_policy_changed`.\n\n"
             "Then the batch as a whole: the account's concurrent-translation "
             "cap (409 `translation_in_progress`, with `in_flight` and "
             "`max_in_flight`), the platform queue (503 `translation_backlog`) "
             "and the balance -- 402 if the TOTAL is unaffordable, naming the "
             "total. Recent-failure cooldowns answer 429 as on the "
             "single-language purchase.\n\n"
-            "Every job settles independently afterwards, exactly as a "
-            "single-language purchase does: each lands as a DRAFT, and each "
-            "failure is refunded (or, under the accepted refund terms, settled) on its "
-            "own. One edit of the article that aborts several running jobs "
+            "Every job is recorded under the server's current refund terms, "
+            "whether or not the request sends `settlement_policy`; the quote "
+            "and each job carry them as `settlement_policy` and "
+            "`refund_terms`. Every job settles independently afterwards, "
+            "exactly as a single-language purchase does: each lands as a "
+            "DRAFT, and each failure is refunded (or, under those terms, "
+            "settled) on its own. One edit of the article that aborts several running jobs "
             "counts as ONE change toward the accepted edit allowance, not one per "
             "job.\n\n"
             "Owner only; a non-owner gets 404."
@@ -461,6 +466,10 @@ class ZPageTranslationJobsView(_TranslationRouteMixin, APIView):
                   declared_policy):
         """Everything after the claim. Raises ``_Refuse`` to refuse."""
         user = request.user
+
+        error = self.settlement_policy_error(declared_policy)
+        if error is not None:
+            raise _Refuse(error)
 
         # The batch size limit is a MUTABLE policy (it follows the account cap),
         # so it is checked after the claim like every other one: a retry of a
@@ -579,7 +588,6 @@ class ZPageTranslationJobsView(_TranslationRouteMixin, APIView):
                     price=price,
                     ai_model=quotes[language].ai_model,
                     balance=balance,
-                    settlement_policy=declared_policy,
                     batch_id=key,
                 )
                 # A completed record from birth, in the same transaction as
@@ -760,6 +768,9 @@ class ZPageTranslationBatchQuoteView(_TranslationRouteMixin, APIView):
             "capacity": remaining,
             "in_flight": in_flight,
             "max_items": max_items,
+            "settlement_policy": settlement.METERED_POLICY_VERSION,
+            "refund_terms": settlement.refund_terms(
+                settlement.METERED_POLICY_VERSION),
         })
 
 

@@ -262,8 +262,12 @@ def _notice_target(note):
 @transaction.atomic
 def prepare_payment_notice(*, note_id, confirmations):
     """Durable retry eligibility; native callers finish proof before commit."""
+    from .deposit_references import ReferenceLookupFailed
     note = CapturedZecNote.objects.get(pk=note_id)
-    creator = _notice_target(note)
+    try:
+        creator = _notice_target(note)
+    except ReferenceLookupFailed:
+        return None  # An announcement never holds up a note's raw capture.
     if creator is None:
         return None
     return ZecNoteDisposition.objects.get_or_create(event_key=f'payment-notice:{note.pk}',
@@ -396,6 +400,7 @@ def _names_purchase(note):
 @transaction.atomic
 def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False):
     """Credit confirmed received value to the memo recipient; retain unknown money."""
+    from .deposit_references import ReferenceLookupFailed
     from .funding import CapturedFundingResult
     from .live_zec import purchase_target, retained_zec_claim, settle_live_zec_note
     if type(confirmations) is not int or confirmations < 0:
@@ -448,7 +453,10 @@ def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False
         return CapturedFundingResult('pending_resolution', f'captured-note:{note.pk}',
             False, held.evidence['reason'])
     if unresolved_unbacked_credits().exists():
-        recipient=purchase_target(note)
+        try:
+            recipient=purchase_target(note)
+        except ReferenceLookupFailed:
+            recipient=None
         ZecNoteDisposition.objects.get_or_create(event_key=f'global-brake:{note.pk}',defaults={
             'note':note,'kind':'pending_resolution','actor_id':recipient.pk if recipient else None,
             'evidence':dict(evidence,reason='global_unbacked_credit_brake')})
@@ -457,7 +465,16 @@ def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False
         ZecNoteDisposition.objects.get_or_create(event_key=f'zero:{note.pk}', defaults={
             'note': note, 'kind': 'ignored_zero', 'evidence': evidence})
         return CapturedFundingResult('ignored_zero', None, False, 'zero_value_note')
-    creator = purchase_target(note)
+    unresolved = 'unattributed_purchase'
+    try:
+        creator = purchase_target(note)
+    except ReferenceLookupFailed as exc:
+        # A passing failure is retried like any other failed query here. One
+        # that lasts holds this note under its own reason, so the notes behind
+        # it settle; processing the note again resolves it.
+        if not exc.lasting:
+            raise
+        creator, unresolved = None, 'deposit_reference_unavailable'
     from dj.apps.g12f.models.transaction import Transaction
     disposition=ZecMemoDisposition.objects.filter(txid=note.txid.lower(),pool=note.pool.lower(),output_index=note.output_index,decision__isnull=False).first()
     from django.db.models import Q
@@ -471,7 +488,7 @@ def process_captured_zec_note(*, note_id, confirmations, evidence, instant=False
             'note':note,'kind':'pending_resolution','actor_id':historical_claim.creator_id,'intent':historical_claim,
             'evidence':dict(evidence,reason='retired_original_contract_requires_resolution')})
         return CapturedFundingResult('pending_resolution',f'captured-note:{note.pk}',False,'retired_original_contract_requires_resolution')
-    reason = 'unattributed_purchase' if creator is None else None
+    reason = unresolved if creator is None else None
     # Operator decisions are terminal for the observation they describe. The
     # one exception: an `ignore`/`not_purchase` decision on a note whose
     # transaction details were unavailable acknowledges only that nothing

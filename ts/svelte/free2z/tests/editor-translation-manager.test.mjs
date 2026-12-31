@@ -1700,11 +1700,10 @@ test("the purchase screen states the terms the settlement actually applies", () 
 test("the purchase declares which refund terms it displayed", () => {
   // codex adversarial review, round 3, its riskiest line.
   //
-  // The server bills an attributable failure only when the purchase declared
-  // the terms it was bought under, because an editor tab opened before the
-  // deploy still shows the old unconditional promise. Two ways to break that,
-  // and both are silent: stop sending the field (every settlement quietly
-  // becomes a full refund) or send a number the backend does not recognize.
+  // The server records its own terms on every charge and refuses a purchase
+  // that names others, so a tab showing earlier terms reloads instead of buying
+  // under later ones. That protection exists only if the field is sent, and the
+  // number must be the one the backend sells under or nothing can be bought.
   const editor = source("src/routes/edit/+page.svelte");
   const buy = editor.slice(
     editor.indexOf("async function confirmTranslateWithAi("),
@@ -1739,8 +1738,8 @@ test("the purchase declares which refund terms it displayed", () => {
   assert.equal(
     String(SETTLEMENT_POLICY_VERSION),
     declared[1],
-    "the client would declare terms the server does not honour, so every " +
-      "settlement would silently become a full refund",
+    "the client would name terms the server does not sell under, so every " +
+      "purchase would be refused",
   );
 });
 

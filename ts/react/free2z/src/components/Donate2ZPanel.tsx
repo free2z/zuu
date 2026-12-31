@@ -9,6 +9,7 @@ import { useGlobalState } from "../state/global";
 import TuzisButton from "./TuzisButton";
 import { useState } from "react";
 import axios from "axios";
+import { donationKey, resolveDonation } from "../donationIdempotency";
 import { SimpleCreator } from "./MySubscribers";
 import { TabPanel } from "./TabPanel";
 
@@ -26,6 +27,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
     const [loginModal, setLoginModal] = useGlobalState("loginModal")
     const [num2z, setNum2z] = useState(10 as number | null)
     const [error, setError] = useState(false)
+    const [sending, setSending] = useState(false)
     const theme = useTheme()
 
     const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -38,7 +40,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
         }
 
         const tuzis = Number(tuzisInput);
-        if (isNaN(tuzis) || tuzis < 1 || tuzis > Number(current.tuzis)) {
+        if (!Number.isInteger(tuzis) || tuzis < 1 || tuzis > Number(current.tuzis)) {
             setError(true);
         } else {
             setError(false);
@@ -46,25 +48,55 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
         }
     }
     const handleDonate = (anon: boolean) => {
+        if (sending || num2z === null) return
+        const donation = {
+            payer: current.username,
+            recipient: creator.username,
+            amount: num2z,
+            anon,
+        }
+        const key = donationKey(donation)
+        setSending(true)
         axios.post(
-            `/api/tuzis/donate/${creator.username}`, {
+            `/api/tuzis/donate-idempotent/${creator.username}`, {
             amount: num2z,
             anon: anon,
+        }, {
+            headers: { "Idempotency-Key": key },
         }).then((res) => {
             // console.log("DONATE SUCCESS", res)
+            resolveDonation(donation, key)
+            const replayed = res.data.replayed === true
             setSnackbar({
                 ...snackbar,
-                severity: "success",
-                message: getRando(SUCCESS_MESSAGES),
+                severity: replayed ? "info" : "success",
+                message: replayed
+                    ? "This was already sent. You were not charged again."
+                    : getRando(SUCCESS_MESSAGES),
                 open: true,
                 duration: undefined,
             })
-            setCurrent({
-                ...current,
-                tuzis: res.data,
-            })
+            if (!replayed) {
+                setCurrent({
+                    ...current,
+                    tuzis: res.data.balance,
+                })
+                return
+            }
+            // A replayed receipt holds the balance of the original donation.
+            return axios.get("/api/auth/user/").then((fresh) => {
+                if (fresh.data?.username === donation.payer) {
+                    setCurrent(fresh.data)
+                }
+            }, () => {})
         }).catch((res) => {
             // console.log("DONATE ERROR", res)
+            // The key is kept: the answer may be lost for a donation that
+            // happened, and a refusal leaves the key free to use again. Only
+            // a key the server ties to another donation is of no more use.
+            if (res?.response?.data?.code === "idempotency_mismatch") {
+                resolveDonation(donation, key)
+            }
             setSnackbar({
                 ...snackbar,
                 severity: "warning",
@@ -72,7 +104,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
                 open: true,
                 duration: undefined,
             })
-        })
+        }).finally(() => setSending(false))
     }
 
 
@@ -116,7 +148,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
                             onClick={() => {
                                 handleDonate(false);
                             }}
-                            disabled={error}
+                            disabled={error || sending}
                         >
                             Share 2Zs
                         </Button>
@@ -127,7 +159,7 @@ export default function Donate2ZPanel(props: Donate2ZPanelProps) {
                             onClick={() => {
                                 handleDonate(true);
                             }}
-                            disabled={error}
+                            disabled={error || sending}
                         >
                             Share with username hidden
                         </Button>
