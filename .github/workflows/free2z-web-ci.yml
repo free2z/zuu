@@ -583,7 +583,7 @@ jobs:
       CHANNEL_REDIS_PORT: '6379'
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: '6379'
-      BACKEND_TEST_COMMAND: python -m pytest --durations=25 --durations-path .test_durations --splits 10 --group ${{ matrix.group }} --splitting-algorithm least_duration
+      BACKEND_TEST_COMMAND: python -m pytest --durations=25 --durations-path .test_durations --splits 10 --group ${{ matrix.group }} --splitting-algorithm least_duration --store-durations --clean-durations
       BACKEND_TEST_LABEL: Backend pytest shard ${{ matrix.group }}/10
       BACKEND_BUDGET_SECONDS: 600
       BACKEND_WARN_PERCENT: 85
@@ -734,8 +734,21 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/free2z/test-check-negative-status-assertions.sh"
           python "$GITHUB_WORKSPACE/scripts/free2z/test-ubuntu-ci-packages.py"
       - name: pytest (real Postgres, under a named time budget)
+        id: backend-pytest
         timeout-minutes: 12
         run: '"$GITHUB_WORKSPACE/scripts/free2z/ci-backend-pytest.sh"'
+      # What each test in this shard took. scripts/free2z/merge-pytest-durations.py
+      # turns the ten files into the next committed .test_durations. A shard its
+      # budget stopped still reports the tests it ran.
+      - name: Upload this shard's measured test durations
+        if: always() && steps.backend-pytest.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # reviewed immutable repository pin
+        with:
+          name: backend-durations-${{ matrix.group }}-${{ github.run_attempt }}
+          path: py/free2z/.test_durations
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
       - name: Remove owned ledger pooler fixture
         if: always()
         run: docker rm -f ledger-ci-pooler || true
