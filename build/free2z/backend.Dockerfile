@@ -1,5 +1,5 @@
 # Build context: repository root. No deployment files or credentials are inputs.
-FROM python:3.12-bookworm@sha256:903c1a88edb0a18dbc4e02ef07545d18eefea9839ee40761266a640f8d5213d6
+FROM python:3.15-bookworm@sha256:24821a1f4b9c4e486aa3f4229dee2c509587aa71e52141ed8bb7aca96f83ab14
 RUN dpkg --compare-versions "$(dpkg-query -W -f='${Version}' ca-certificates)" ge 20250419~deb12u2
 COPY py/free2z/requirements/main.txt /requirements.txt
 RUN python -m pip install --disable-pip-version-check --require-hashes -r /requirements.txt
