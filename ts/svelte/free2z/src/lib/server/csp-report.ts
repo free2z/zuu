@@ -14,8 +14,7 @@
  *   - Every string is stripped of control characters and truncated.
  *   - `original-policy` (the single largest field, and one we already know)
  *     is never logged.
- *   - Query strings are stripped from our own page URLs, because CSP's report
- *     sanitization keeps them and ours carry bearer tokens (see redactUrl).
+ *   - Reported addresses keep their origin and path only (see redactUrl).
  *   - Identical violations are counted, not repeated: one page load can emit
  *     dozens of copies of one problem.
  *   - A per-process, per-window ceiling caps how many distinct lines any
@@ -129,22 +128,29 @@ function sanitizeLine(value: unknown): number | null {
 }
 
 /**
- * Drop the query string from one of OUR OWN page URLs before it is logged.
+ * A private room's address up to its final segment, on a page
+ * (`/{username}/private/{room}`) or in the API. `/uploadz/private/…` is a
+ * media path, not a room.
+ */
+const PRIVATE_ROOM_PATH =
+  /^(?!\/?uploadz\/)((?:[^/]*\/)*?private\/)[0-9a-f]{8}-/i;
+
+function withoutRoom(path: string): string {
+  const room = PRIVATE_ROOM_PATH.exec(path);
+  return room ? `${room[1]}[REDACTED]` : path;
+}
+
+/**
+ * Reduce a reported address to its origin and path before it is logged.
  *
  * Browser reports can preserve query strings, including private page data.
- * Discard them before logging a document or source URL.
+ * The document, source and blocked addresses are all logged without a query
+ * string or fragment, whichever report format they arrive in.
  *
  * The path is kept because it is the whole diagnostic value of the field —
- * "which page" is the question a violation report exists to answer — and
- * because our secrets live in query parameters, not path segments. The one
- * shape that is not covered is a secret embedded IN a path; `/{username}/
- * private/{vanity}` is a private page but its vanity is not a bearer
- * credential (access is decided server-side, per viewer).
- *
- * `blockedUri` is deliberately NOT passed through here: for a script-src
- * violation it names the resource that was refused, which is the primary
- * evidence, and an injected `https://evil.example/x.js?exfil=...` is a finding
- * whose query string IS the point.
+ * "which page" is the question a violation report exists to answer. For a
+ * blocked resource the origin and path say which policy source did not match.
+ * A private room's address is recorded without its final segment.
  */
 export function redactUrl(value: unknown): string {
   const raw = sanitizeField(value);
@@ -152,27 +158,24 @@ export function redactUrl(value: unknown): string {
 
   try {
     const url = new URL(raw);
-    // ONLY http(s) is rebuilt from parts. For any other scheme `origin` is the
+    // ONLY http(s) and ws(s) are rebuilt from parts. For others `origin` can be the
     // string "null" and `pathname` is opaque, so `origin + pathname` turns the
     // very common `about:blank` (what a browser reports for an iframe or a
     // srcdoc document) into the nonsense "nullblank". Caught by the test
     // below, which is the only reason this branch exists.
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error("not an http(s) url");
+    if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) {
+      throw new Error("not an http(s) or ws(s) url");
     }
     // Rebuilt from parts rather than string-chopped: `?` can legally appear
     // inside a fragment or be percent-encoded elsewhere, and href.split("?")
     // gets both wrong.
-    return url.search
-      ? `${url.origin}${url.pathname}?<redacted>`
-      : `${url.origin}${url.pathname}`;
+    // Capped again because the parser percent-encodes, which can lengthen a path.
+    return sanitizeField(`${url.origin}${withoutRoom(url.pathname)}`);
   } catch {
-    // Not an absolute URL — `document-uri` can be "about:blank", "inline",
-    // or a relative reference depending on browser and context. Fall back to
-    // a conservative cut so an unparseable value cannot smuggle a query
-    // through the branch that was supposed to remove it.
-    const cut = raw.indexOf("?");
-    return cut === -1 ? raw : `${raw.slice(0, cut)}?<redacted>`;
+    // Not an absolute http(s) or ws(s) URL — a report can carry "about:blank",
+    // "inline", another scheme or a relative reference, depending on browser
+    // and context. Keep everything before the first `?` or `#`.
+    return withoutRoom(raw.split(/[?#]/, 1)[0]);
   }
 }
 
@@ -221,7 +224,7 @@ export function normalizeReports(payload: unknown): NormalizedCspReport[] {
 
     out.push({
       documentUri: redactUrl(body["document-uri"] ?? body.documentURL),
-      blockedUri: sanitizeField(body["blocked-uri"] ?? body.blockedURL),
+      blockedUri: redactUrl(body["blocked-uri"] ?? body.blockedURL),
       effectiveDirective: sanitizeField(
         body["effective-directive"] ??
           body.effectiveDirective ??

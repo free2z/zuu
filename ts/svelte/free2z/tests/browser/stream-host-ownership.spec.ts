@@ -507,8 +507,13 @@ test("same-account private start copies and navigates with the original username
   await page.route(`**/api/dyte/${USER}/private/${SECRET}`, (route) =>
     route.fulfill({ status: 503, body: "mock provider unavailable" }),
   );
+  const join = page.waitForRequest(`**/api/dyte/${USER}/private/${SECRET}`);
   await page.getByTestId("stream-start").click();
   await expect(page).toHaveURL(new RegExp(`/${USER}/private/${SECRET}`));
+  // Reached in the app, the room still sends only the site's origin.
+  expect((await join).headers().referer).toBe(
+    new URL("/", page.url()).toString(),
+  );
   expect(await page.evaluate(() => window.hostTest.copied)).toEqual([
     new URL(`/${USER}/private/${SECRET}`, page.url()).toString(),
   ]);

@@ -22,7 +22,6 @@ import type { SocialProvider } from "../api/types";
 export const MOBILE_REDIRECT_URI = "cash.free2z.free2z://oauth/callback";
 const MOBILE_RELAY_HOSTS = new Set([
   "free2z.cash",
-  "new.free2z.cash",
   "stage.free2z.cash",
   "test.free2z.cash",
 ]);

@@ -88,7 +88,7 @@ import { zpagePrettyPathCollides } from "$lib/zpage-path";
  *
  * Mirrors the free2z.cash / free2z.com / free2give.xyz origins in
  * `PRIVATE_BACKEND_TRUSTED_ORIGINS` (k8s/new-ui/deployment.yaml) — prod plus
- * the `stage.`, `test.` and `new.` environments, which the ingress serves as
+ * the `stage.` and `test.` environments, which the ingress serves as
  * `%{PREFIX}<apex>`. That variable is server-only and this decision must be
  * made identically in the browser, so the list is repeated here and
  * `tests/first-party-embed.test.mjs` fails if the two drift. `free2z.net` is
@@ -102,15 +102,12 @@ export const FIRST_PARTY_HOSTS: readonly string[] = Object.freeze([
   "free2z.cash",
   "stage.free2z.cash",
   "test.free2z.cash",
-  "new.free2z.cash",
   "free2z.com",
   "stage.free2z.com",
   "test.free2z.com",
-  "new.free2z.com",
   "free2give.xyz",
   "stage.free2give.xyz",
   "test.free2give.xyz",
-  "new.free2give.xyz",
   "free2z.net",
 ]);
 

@@ -117,7 +117,7 @@ def test_subscribers_list_only_shows_my_subscribers(api_client, creator_factory)
 
 
 PUBLIC_ORIGIN = "https://free2z.cash"
-NEW_UI_ORIGIN = "https://new.free2z.cash"
+STAGE_ORIGIN = "https://stage.free2z.cash"
 
 
 def csrf_session_client(user, *, cookie_token=None):
@@ -156,7 +156,7 @@ def subscription_pair(creator_factory):
 @pytest.fixture
 def production_topology(settings):
     settings.ALLOWED_HOSTS = ["localhost"]
-    settings.CSRF_TRUSTED_ORIGINS = [PUBLIC_ORIGIN, NEW_UI_ORIGIN]
+    settings.CSRF_TRUSTED_ORIGINS = [PUBLIC_ORIGIN, STAGE_ORIGIN]
 
 
 @pytest.mark.django_db
@@ -172,7 +172,7 @@ def production_topology(settings):
         ("delete", {}, 200),
     ],
 )
-@pytest.mark.parametrize("origin", [PUBLIC_ORIGIN, NEW_UI_ORIGIN])
+@pytest.mark.parametrize("origin", [PUBLIC_ORIGIN, STAGE_ORIGIN])
 def test_trusted_public_origin_crosses_secure_localhost_topology(
     production_topology, subscription_pair, method, payload, expected_status,
     origin,
@@ -226,15 +226,16 @@ def test_topology_rejects_untrusted_origin(
     fan, star, _ = subscription_pair
     client, token = csrf_session_client(fan)
 
-    response = client.patch(
-        f"/api/tuzis/subscribe/{star.username}",
-        {"max_price": "100"},
-        format="json",
-        **topology_kwargs(origin="https://evil.example", token=token),
-    )
+    for origin in ("https://evil.example", "https://new.free2z.cash"):
+        response = client.patch(
+            f"/api/tuzis/subscribe/{star.username}",
+            {"max_price": "100"},
+            format="json",
+            **topology_kwargs(origin=origin, token=token),
+        )
 
-    assert response.status_code == 403, response.content
-    assert b"Origin checking failed" in response.content
+        assert response.status_code == 403, response.content
+        assert b"Origin checking failed" in response.content
 
 
 @pytest.mark.django_db

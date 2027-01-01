@@ -8,6 +8,7 @@ from .return_origin import (
     native_return_origin_is_local,
     native_return_request_is_allowed,
     request_uses_native_return_host,
+    request_uses_other_native_return_port,
 )
 
 
@@ -39,6 +40,8 @@ class NativeCheckoutReturnBoundaryMiddleware:
     def __call__(self, request):
         on_return_host = request_uses_native_return_host(request)
         if not native_return_origin_is_local():
+            if request_uses_other_native_return_port(request):
+                return _private_not_found()
             if on_return_host and request.path not in NATIVE_RETURN_PATHS:
                 return _private_not_found()
             if request.path in SLASHLESS_RETURN_PATHS:

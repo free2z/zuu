@@ -241,6 +241,7 @@ def test_disabled_mobile_gate_does_not_break_direct_desktop_start(
     "http://free2z.cash/api/auth/social/mobile/callback",
     "https://evil.example/api/auth/social/mobile/callback",
     "https://api.free2z.cash/api/auth/social/mobile/callback",
+    "https://new.free2z.cash/api/auth/social/mobile/callback",
     "https://free2z.cash/api/auth/social/mobile/callback?next=evil",
     "https://free2z.cash/other",
 ])

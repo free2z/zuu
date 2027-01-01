@@ -44,7 +44,7 @@ ZUULI_NATIVE_CHECKOUT_RETURN_ORIGIN = os.environ.get(
 # environment would advertise rp_id='localhost'.
 #
 # CANONICAL_ORIGIN is already the one canonical host per namespace
-# (https://free2z.cash in prod, https://stage.free2z.cash / test. / new. in
+# (https://free2z.cash in prod, https://stage.free2z.cash / test. in
 # the others -- k8s/free2z/config.yaml), and nginx 301s free2z.com and
 # free2give.xyz to it (k8s/free2z/nginx.conf:39). Deriving from it means the
 # RP ID follows the deploy target without a second knob to forget, while still

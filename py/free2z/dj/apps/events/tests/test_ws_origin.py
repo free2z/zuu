@@ -111,7 +111,7 @@ def test_a_deployed_process_builds_the_router_with_exactly_its_site():
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("prefix", ["", "stage.", "test.", "new."])
+@pytest.mark.parametrize("prefix", ["", "stage.", "test."])
 async def test_a_page_on_the_site_opens_both_sockets(
     creator_factory, deployed_at, prefix,
 ):

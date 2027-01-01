@@ -498,6 +498,13 @@ test("the host set is exact and comes from configuration, not a suffix", () => {
   }
   assert.equal(firstParty.isFirstPartyHost("free2z.cash"), true);
   assert.equal(firstParty.isFirstPartyHost("sub.free2z.cash"), false);
+  for (const host of [
+    "new.free2z.cash",
+    "new.free2z.com",
+    "new.free2give.xyz",
+  ]) {
+    assert.equal(firstParty.isFirstPartyHost(host), false, host);
+  }
   assert.equal(firstParty.isFirstPartyHost("free2z.cash."), false);
 });
 
