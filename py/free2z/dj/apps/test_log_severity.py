@@ -309,6 +309,24 @@ def test_gunicorn_room_error_redacts_the_request_and_exception_before_truncation
     assert payload["@type"] == REPORTED_ERROR_EVENT_TYPE
 
 
+def test_stock_gunicorn_worker_hides_the_room_on_request_failure():
+    from gunicorn.glogging import Logger
+
+    from dj.apps.health import log_filters
+
+    log, buf = _gunicorn_logger(Logger)
+    log_filters.install()
+    room = "12345678-1234-4123-8123-123456789abc"
+    target = f"/api/dyte/alice/private/{room}"
+    try:
+        raise ValueError(f"failed on {target}")
+    except ValueError:
+        log.exception("Error handling request %s %s", "GET", target)
+    assert room not in buf.getvalue()
+    assert "Error handling request GET /api/dyte/alice/private/[REDACTED]" in buf.getvalue()
+    assert "ValueError: failed on" in buf.getvalue()
+
+
 def test_gunicorn_access_log_is_left_alone():
     """stdout, plain text, matched by the sitemap_outcome log metrics."""
     from dj.free2z.gunicorn_logging import JSONErrorLogger

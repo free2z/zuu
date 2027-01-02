@@ -105,6 +105,7 @@ from rest_framework.throttling import (
     UserRateThrottle,
 )
 
+from dj.apps.health.log_filters import redact_room_links
 from dj.apps.zauth.admission import (
     _GCLB_GFE_REQUEST_NETWORKS,
     ZcashChallengeAddressAdmissionThrottle,
@@ -211,7 +212,7 @@ def _raised_inside_the_cache(exc):
 
 def _bounded(value):
     """Cap one free-text log field. ``json.dumps`` handles the escaping."""
-    text = str(value)
+    text = redact_room_links(str(value))
     if len(text) <= _MAX_LOGGED_FIELD_CHARS:
         return text
     return text[:_MAX_LOGGED_FIELD_CHARS] + "…"

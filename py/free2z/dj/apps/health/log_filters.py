@@ -172,7 +172,10 @@ _SENSITIVE_PARAM_VALUE = re.compile(
 # The page, API and recording actions share /private/<uuid>. Gunicorn
 # supplies both raw and decoded URLs. Match percent escapes in place so
 # redaction cannot turn an escaped newline into a new log entry.
-_PRIVATE_SEGMENT = "".join(f"(?:{c}|%{ord(c):02x})" for c in "/private/")
+_PRIVATE_SEGMENT = "".join(
+    f"(?:{c}|%{ord(c):02x}|%{ord(c.upper()):02x})" if c.isalpha() else r"(?:/|%2f)"
+    for c in "/private/"
+)
 _HEX = r"(?:[0-9a-f]|%[0-9a-f]{2})"
 _ROOM_UUID = r"(?:-|%2d)".join(f"{_HEX}{{{n}}}" for n in (8, 4, 4, 4, 12))
 _ROOM_LINK = re.compile(
@@ -343,7 +346,7 @@ class SuppressProbePaths(logging.Filter):
 
 
 class RedactRoomLinks(logging.Filter):
-    """Django logs CSRF refusals and runserver requests outside django.request."""
+    """Protect plain-text handlers, including Gunicorn's default error stream."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
@@ -354,6 +357,11 @@ class RedactRoomLinks(logging.Filter):
         if clean != message:
             record.msg = clean
             record.args = ()
+        # A plain formatter appends this separately from the message. Leave
+        # exc_info intact for structured formatters and error grouping.
+        if record.exc_info:
+            text = record.exc_text or logging.Formatter().formatException(record.exc_info)
+            record.exc_text = redact_room_links(text)
         return True
 
 
@@ -366,5 +374,5 @@ def install() -> None:
     log_filter = SuppressProbePaths()
     for name in ACCESS_LOGGERS:
         logging.getLogger(name).addFilter(log_filter)
-    for name in ("django.security.csrf", "django.server"):
+    for name in ("django.security.csrf", "django.server", "gunicorn.error"):
         logging.getLogger(name).addFilter(RedactRoomLinks())

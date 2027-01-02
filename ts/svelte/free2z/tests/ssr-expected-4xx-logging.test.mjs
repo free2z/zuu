@@ -155,6 +155,27 @@ test("handleError: an unexpected exception is ONE ERROR line with its stack", as
   );
 });
 
+test("handleError keeps private room IDs out of the path, stack and cause", async () => {
+  const { stderr } = captureConsole();
+  const room = "12345678-1234-4123-8123-123456789abc";
+  const path = `/alice/%50rivate/${room}`;
+  await hooks.handleError({
+    kind: "unknown",
+    error: new Error(`failed on /alice/private/${room}`, {
+      cause: new Error(`GET /api/dyte/alice/private/${room}/recording`),
+    }),
+    event: pageEvent(path, {}, fetch),
+  });
+  const entry = assertOneErrorLine(stderr, "ssr_unhandled_error");
+  assert.ok(!JSON.stringify(entry).includes(room));
+  assert.equal(entry.path, "/alice/%50rivate/[REDACTED]");
+  assert.match(entry.message, /^Error: failed on .*\[REDACTED\]/);
+  assert.equal(
+    entry.cause,
+    "Error: GET /api/dyte/alice/private/[REDACTED]/recording",
+  );
+});
+
 // -------------------------------------------------------- /[username] profile
 
 test("profile: an unknown one-segment path (/wp-admin) 404s and logs nothing", async () => {

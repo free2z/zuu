@@ -169,13 +169,13 @@ def test_real_room_referer_and_location_on_an_unrelated_request():
     room = "12345678-1234-4123-8123-123456789abc"
     media = "/uploadz/private/98765432-1234-4123-8123-123456789abc/photo.png"
     line, record = _real_gunicorn_access_line(
-        media, request_headers=[("Referer", f"https://example.org/alice/private/{room}")],
+        media, request_headers=[("Referer", f"https://example.org/alice/%50rivate/{room}")],
         response_headers=[("Location", f"/alice/private/{room.upper()}")],
         log_filter=log_filters.SuppressProbePaths(),
     )
     assert room not in str(dict(record.args)).lower()
     assert media in line
-    assert "https://example.org/alice/private/[REDACTED]" in line
+    assert "https://example.org/alice/%50rivate/[REDACTED]" in line
     assert record.args["{location}o"] == "/alice/private/[REDACTED]"
 
 

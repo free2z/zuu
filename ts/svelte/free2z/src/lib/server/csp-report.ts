@@ -33,6 +33,8 @@
  * Redis on the path of a request whose entire value is "write one log line".
  */
 
+import { redactRoomLinks } from "./room-links";
+
 /**
  * Allow room for the document policy and bound each report to 8 KiB.
  *
@@ -133,7 +135,7 @@ function sanitizeLine(value: unknown): number | null {
  * media path, not a room.
  */
 const PRIVATE_ROOM_PATH =
-  /^(?!\/?uploadz\/)((?:[^/]*\/)*?private\/)[0-9a-f]{8}-/i;
+  /^(?!\/?uploadz\/)((?:[^/]*\/)*?private\/)(?:[0-9a-f]{8}-|\[REDACTED\])/i;
 
 function withoutRoom(path: string): string {
   const room = PRIVATE_ROOM_PATH.exec(path);
@@ -153,7 +155,8 @@ function withoutRoom(path: string): string {
  * A private room's address is recorded without its final segment.
  */
 export function redactUrl(value: unknown): string {
-  const raw = sanitizeField(value);
+  if (typeof value !== "string") return "";
+  const raw = sanitizeField(redactRoomLinks(value));
   if (!raw) return "";
 
   try {

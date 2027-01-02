@@ -1,4 +1,5 @@
 import { isHttpError, isRedirect } from "@sveltejs/kit";
+import { redactRoomLinks } from "./room-links";
 
 /**
  * SSR logging that keeps ERROR for errors.
@@ -34,9 +35,11 @@ export type LogFields = Record<string, Field>;
 const MAX_FIELD_LENGTH = 300;
 
 function bounded(value: Field): Field {
-  return typeof value === "string" && value.length > MAX_FIELD_LENGTH
-    ? `${value.slice(0, MAX_FIELD_LENGTH)}…`
-    : value;
+  if (typeof value !== "string") return value;
+  const clean = redactRoomLinks(value);
+  return clean.length > MAX_FIELD_LENGTH
+    ? `${clean.slice(0, MAX_FIELD_LENGTH)}…`
+    : clean;
 }
 
 /**
@@ -82,7 +85,8 @@ function describe(err: unknown): { name?: string; message: string } {
 }
 
 function emit(severity: "ERROR" | "WARNING", line: Record<string, unknown>) {
-  const text = JSON.stringify({ severity, ...line });
+  // The message can include a stack, independent of the bounded path field.
+  const text = redactRoomLinks(JSON.stringify({ severity, ...line }));
   // stderr for ERROR, so even an agent that failed to parse the JSON would
   // still grade it ERROR; stdout for anything milder (the og_* convention).
   if (severity === "ERROR") console.error(text);
