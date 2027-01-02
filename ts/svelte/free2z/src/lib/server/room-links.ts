@@ -9,19 +9,21 @@ const marker = Array.from("private", (letter) => {
   const upper = letter.toUpperCase().charCodeAt(0).toString(16);
   return `(?:${letter}|${escapePrefix}(?:${lower}|${upper}))`;
 }).join("");
-const hex = `(?:[0-9a-f]|${escapePrefix}(?:3[0-9]|[46][1-6]))`;
-const uuid = [8, 4, 4, 4, 12]
-  .map((length) => `${hex}{${length}}`)
-  .join(`(?:-|${escapePrefix}2d)`);
 // Match only a media root, never a nested segment named "uploadz".
 const mediaRoot = /(?:^|[\s"'])(?:https?:\/\/[^/\s"']+)?\/uploadz\/private\//;
+// Malformed links can contain a complete secret. Hide the path once it
+// can hold the first eight digits of a UUID, preserving recording actions.
+const tail = /[ \t]*([^\s?&#"'<>\\]{8,})/;
 const roomLink = new RegExp(
-  `${mediaRoot.source}|(${slash}${marker}${slash}+)${uuid}`,
+  `${mediaRoot.source}|(${slash}${marker}${slash}+)${tail.source}`,
   "gi",
 );
+const actions = ["/recording", "/recording/stop", "/recording-visibility"];
 
 export function redactRoomLinks(text: string): string {
-  return text.replace(roomLink, (match, prefix) =>
-    prefix ? `${prefix}[REDACTED]` : match,
-  );
+  return text.replace(roomLink, (match, prefix, path) => {
+    if (!prefix) return match;
+    const action = actions.find((suffix) => path.endsWith(suffix)) ?? "";
+    return `${prefix}[REDACTED]${action}`;
+  });
 }

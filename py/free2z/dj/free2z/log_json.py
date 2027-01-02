@@ -281,6 +281,8 @@ class ReportingJSONFormatter(RawLoggerJSONFormatter):
     filters.
     """
 
+    redacts_exception_links = True
+
     @staticmethod
     def _add_traceback(payload, record):
         # Render the trace once, directly into the field used for grouping.

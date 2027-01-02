@@ -162,7 +162,7 @@ test("handleError keeps private room IDs out of the path, stack and cause", asyn
   const { loginDestination } = await vite.ssrLoadModule(
     "/src/lib/login-destination.ts",
   );
-  const next = loginDestination(path);
+  const next = loginDestination(`/alice/%50rivate/./${room}`);
   assert.ok(next.includes(room));
   await hooks.handleError({
     kind: "unknown",

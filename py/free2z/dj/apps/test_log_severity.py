@@ -153,12 +153,21 @@ def test_django_room_errors_keep_the_route_without_the_room_id(
         assert "ValueError: failed on" in payload["message"]
 
 
+def test_partial_room_link_in_a_404_is_redacted(django_request_output):
+    room = "12345678123441238123123456789abc"
+    request = RequestFactory().get(f"/api/dyte/alice/private/{room}")
+    log_response("Not Found: %s", request.path,
+                 response=HttpResponse(status=404), request=request)
+    payload = _one_json_line(django_request_output.getvalue())
+    assert payload["message"] == "Not Found: /api/dyte/alice/private/[REDACTED]"
+
+
 def test_csrf_failure_keeps_the_reason_without_the_room_id(caplog):
     from dj.apps.health import log_filters
 
     log_filters.install()
     room = "12345678-1234-4123-8123-123456789abc"
-    request = RequestFactory().post(f"/api/dyte/alice/private//{room}")
+    request = RequestFactory().post(f"/api/dyte/alice/private//%20{room}")
     log_response("Forbidden (%s): %s", "CSRF cookie not set.", request.path,
                  response=HttpResponse(status=403), request=request,
                  logger=logging.getLogger("django.security.csrf"))

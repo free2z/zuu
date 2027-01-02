@@ -180,29 +180,33 @@ _PRIVATE = "".join(
     f"(?:{c}|{_ESCAPE}(?:{ord(c):02x}|{ord(c.upper()):02x}))"
     for c in "private"
 )
-# Restrict escaped digits to the actual UUID alphabet. In particular, a
-# %25 can only be an encoding layer, never a second way to match a digit.
-_HEX = rf"(?:[0-9a-f]|{_ESCAPE}(?:3[0-9]|[46][1-6]))"
-_ROOM_UUID = rf"(?:-|{_ESCAPE}2d)".join(f"{_HEX}{{{n}}}" for n in (8, 4, 4, 4, 12))
+# Protect the path, including malformed invitations and dot segments. Even
+# a 404 can contain the entire credential. Leave short unrelated slugs
+# alone when they cannot contain even the first eight digits of a UUID.
 _ROOM_LINK = re.compile(
-    # Match a media root first. A username or nested segment named
-    # "uploadz" elsewhere in an API path must not grant this exception.
     r"""(?:^|[\s"'])(?:https?://[^/\s"']+)?/uploadz/private/|"""
-    rf"({_SLASH}{_PRIVATE}{_SLASH}+){_ROOM_UUID}",
+    rf"""({_SLASH}{_PRIVATE}{_SLASH}+)[ \t]*([^\s?&#"'<>\\]{{8,}})""",
     re.ASCII | re.IGNORECASE,
 )
+_RECORDING_ACTIONS = ("/recording", "/recording/stop", "/recording-visibility")
+
+
+def _without_room(match: re.Match) -> str:
+    prefix, path = match.groups()
+    if not prefix:  # A media root. A nested username of "uploadz" is not exempt.
+        return match[0]
+    action = next((s for s in _RECORDING_ACTIONS if path.endswith(s)), "")
+    return prefix + "[REDACTED]" + action
 
 
 def redact_room_links(value: str) -> str:
     """Remove the room ID wherever its link appears, including a Referer."""
-    if len(value) < len("/private/") + 36:
+    if len(value) < len("/private/") + 8:
         return value
     # Skip the regex for ordinary paths and large exception messages.
     if "%" not in value and "/private/" not in value.lower():
         return value
-    return _ROOM_LINK.sub(
-        lambda match: match[1] + "[REDACTED]" if match[1] else match[0], value
-    )
+    return _ROOM_LINK.sub(_without_room, value)
 
 
 def _redact_sensitive_params(value: str) -> str:
@@ -372,6 +376,11 @@ class RedactRoomLinks(logging.Filter):
         # A plain formatter appends this separately from the message. Leave
         # exc_info intact for structured formatters and error grouping.
         if record.exc_info:
+            logger = logging.getLogger(record.name)
+            if not logger.propagate and logger.handlers and all(
+                getattr(h.formatter, "redacts_exception_links", False) for h in logger.handlers
+            ):
+                return True
             text = record.exc_text or logging.Formatter().formatException(record.exc_info)
             record.exc_text = redact_room_links(text)
         return True
