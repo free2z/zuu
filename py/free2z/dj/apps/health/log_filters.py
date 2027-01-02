@@ -1,21 +1,13 @@
-"""Keep probe noise and OAuth credentials out of application access logs.
+"""Keep probe noise and credentials out of application request logs.
 
-Two sources, neither of them interesting: the Cloud Monitoring uptime checks
-hit /api/healthz every 60s from four regions (plus /api/readyz every 300s),
-forever; and each container's startupProbe polls every 5s while it boots. On
-a five-replica deploy that is a steady drip of successful 200s that drowns
-the lines that matter when you are tailing logs during an incident.
+HealthCheckMiddleware installs these filters once per worker. Filtering
+existing loggers preserves the handlers and streams configured by the
+servers. Successful probes are suppressed. Other requests keep their
+diagnostic context with credentials removed.
 
-`install()` attaches a filter to the *logger objects* gunicorn and daphne
-already use, rather than reconfiguring logging via dictConfig. That is the
-low-blast-radius choice on purpose: dictConfig would replace the handlers
-gunicorn set up from `--access-logfile=-` and could silently redirect (or
-lose) every access log line in production. Adding a filter to a logger only
-ever removes the records it matches.
-
-Called from HealthCheckMiddleware.__init__, i.e. once per worker process,
-after gunicorn/daphne have configured their own logging. A no-op under
-`manage.py runserver` and pytest, where those loggers have no handlers.
+Gunicorn and Django also use redact_room_links in their JSON formatters
+to cover exceptions and tracebacks. This module must be safe to import
+before Django starts.
 """
 
 import logging
@@ -177,6 +169,27 @@ _SENSITIVE_PARAM_VALUE = re.compile(
 )
 
 
+# The page, API and recording actions share /private/<uuid>. Gunicorn
+# supplies both raw and decoded URLs. Match percent escapes in place so
+# redaction cannot turn an escaped newline into a new log entry.
+_PRIVATE_SEGMENT = "".join(f"(?:{c}|%{ord(c):02x})" for c in "/private/")
+_HEX = r"(?:[0-9a-f]|%[0-9a-f]{2})"
+_ROOM_UUID = r"(?:-|%2d)".join(f"{_HEX}{{{n}}}" for n in (8, 4, 4, 4, 12))
+_ROOM_LINK = re.compile(
+    # /uploadz/private/ is a media path, even when the folder is a UUID.
+    # Always cover the API, regardless of the username.
+    rf"(?:(?<!/uploadz)|(?<=/dyte/uploadz))({_PRIVATE_SEGMENT}){_ROOM_UUID}",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def redact_room_links(value: str) -> str:
+    """Remove the room ID wherever its link appears, including a Referer."""
+    if len(value) < len("/private/") + 36 or ("/" not in value and "%" not in value):
+        return value
+    return _ROOM_LINK.sub(r"\1[REDACTED]", value)
+
+
 def _redact_sensitive_params(value: str) -> str:
     """Replace every credential-named parameter VALUE, keeping its name.
 
@@ -188,25 +201,16 @@ def _redact_sensitive_params(value: str) -> str:
     return _SENSITIVE_PARAM_VALUE.sub(r"\1=[REDACTED]", value)
 
 
-def _redact_sensitive_params_in_atoms(args) -> None:
-    """Redact credential parameter values in every string atom, in place.
-
-    `"=" in value` first because this runs on EVERY kept access-log record.
-    Gunicorn's atoms dict holds one entry per request header, response header,
-    and WSGI environ key -- about fifty strings -- and almost none of them
-    contain an `=` at all, so the cheap C-level scan skips the regex for
-    ordinary traffic while still covering atoms no allow-list enumerates.
-
-    MEASURED, so nobody has to guess: a real 47-atom gunicorn record for an
-    ordinary API request has 6 values containing `=`, and the whole pass costs
-    ~29us on a dev laptop. That is ~0.06% of a 50ms request, and it is paid
-    once per response, not per atom lookup. If a future profile disagrees,
-    narrow the atom set -- do not narrow it to a path list, which is the
-    failure mode this function exists to fix.
-    """
+def _redact_credentials_in_atoms(args) -> None:
+    """Clean every string atom, including headers and the WSGI environment."""
     for key, value in list(args.items()):
-        if isinstance(value, str) and "=" in value:
-            args[key] = _redact_sensitive_params(value)
+        if not isinstance(value, str):
+            continue
+        clean = redact_room_links(value)
+        if "=" in clean:
+            clean = _redact_sensitive_params(clean)
+        if clean != value:
+            args[key] = clean
 
 
 def _redact_oauth_query(value: str) -> str:
@@ -270,7 +274,7 @@ class SuppressProbePaths(logging.Filter):
             if not isinstance(path, str):
                 # No usable path atom: this cannot be a probe line, but it can
                 # still carry a credential. Redact before keeping it.
-                _redact_sensitive_params_in_atoms(args)
+                _redact_credentials_in_atoms(args)
                 return True
             if path.split("?", 1)[0] in SENSITIVE_CALLBACK_PATHS:
                 # Gunicorn exposes both the full request line/raw URI and the
@@ -296,7 +300,7 @@ class SuppressProbePaths(logging.Filter):
                 # sending the browser to, or the bare `{query_string}e` atom
                 # that has no path in it to match. Name-based redaction runs
                 # afterwards and closes all three.
-                _redact_sensitive_params_in_atoms(args)
+                _redact_credentials_in_atoms(args)
                 return True
             if (
                 path.split("?", 1)[0] in PROBE_PATHS
@@ -311,7 +315,7 @@ class SuppressProbePaths(logging.Filter):
             # format, so do not fall through to the (slower, fuzzier) message
             # scan below -- but do redact first, on EVERY path, including a
             # failing probe whose query somebody appended a token to.
-            _redact_sensitive_params_in_atoms(args)
+            _redact_credentials_in_atoms(args)
             return True
 
         try:
@@ -319,7 +323,9 @@ class SuppressProbePaths(logging.Filter):
         except Exception:  # pragma: no cover - never break logging
             return True
 
-        redacted = _redact_sensitive_params(_redact_oauth_query(message))
+        redacted = redact_room_links(
+            _redact_sensitive_params(_redact_oauth_query(message))
+        )
         if redacted != message:
             # Daphne and custom handlers often preformat into msg/tuple args.
             # Replacing with the final string prevents a second interpolation
@@ -336,6 +342,21 @@ class SuppressProbePaths(logging.Filter):
         return not _PROBE_SUCCESS_LINE.search(message)
 
 
+class RedactRoomLinks(logging.Filter):
+    """Django logs CSRF refusals and runserver requests outside django.request."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:  # Leave formatting errors to the handler.
+            return True
+        clean = redact_room_links(message)
+        if clean != message:
+            record.msg = clean
+            record.args = ()
+        return True
+
+
 def install() -> None:
     """Attach suppression/redaction to the access loggers. Idempotent."""
     global _INSTALLED
@@ -345,3 +366,5 @@ def install() -> None:
     log_filter = SuppressProbePaths()
     for name in ACCESS_LOGGERS:
         logging.getLogger(name).addFilter(log_filter)
+    for name in ("django.security.csrf", "django.server"):
+        logging.getLogger(name).addFilter(RedactRoomLinks())

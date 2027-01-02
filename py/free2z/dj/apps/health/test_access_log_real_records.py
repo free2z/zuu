@@ -150,6 +150,35 @@ def test_the_three_assumptions_the_redaction_rests_on_still_hold():
     assert OAUTH1_TOKEN not in record.msg
 
 
+def test_real_private_room_request_omits_the_id_from_raw_and_decoded_atoms():
+    room = "12345678-1234-4123-8123-123456789abc"
+    encoded = room.replace("-", "%2D")
+    line, record = _real_gunicorn_access_line(
+        f"/api/dyte/alice/%70rivate/{encoded}/recording/stop?token={BEARER}",
+        method="POST", status="403 Forbidden",
+        log_filter=log_filters.SuppressProbePaths(),
+    )
+    assert room not in str(dict(record.args))
+    assert encoded not in str(dict(record.args))
+    assert BEARER not in line
+    assert "/private/[REDACTED]/recording/stop" in record.args["U"]
+    assert '/%70rivate/[REDACTED]/recording/stop?token=[REDACTED] HTTP/1.1" 403' in line
+
+
+def test_real_room_referer_and_location_on_an_unrelated_request():
+    room = "12345678-1234-4123-8123-123456789abc"
+    media = "/uploadz/private/98765432-1234-4123-8123-123456789abc/photo.png"
+    line, record = _real_gunicorn_access_line(
+        media, request_headers=[("Referer", f"https://example.org/alice/private/{room}")],
+        response_headers=[("Location", f"/alice/private/{room.upper()}")],
+        log_filter=log_filters.SuppressProbePaths(),
+    )
+    assert room not in str(dict(record.args)).lower()
+    assert media in line
+    assert "https://example.org/alice/private/[REDACTED]" in line
+    assert record.args["{location}o"] == "/alice/private/[REDACTED]"
+
+
 def test_real_oauth1_callback_line_carries_no_credential():
     """'s exact request, end to end, through the real access logger."""
     target = (

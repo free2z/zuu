@@ -23,6 +23,8 @@ import json
 import logging
 import traceback
 
+from dj.apps.health.log_filters import redact_room_links
+
 #Cap on any free-text field. An exception message is not length-bounded and a
 #log entry that Cloud Logging truncates is worse than one that is short.
 MAX_FIELD_CHARS = 400
@@ -66,7 +68,8 @@ REPORTED_ERROR_EVENT_TYPE = (
 
 def bounded(value, limit=MAX_FIELD_CHARS):
     """Cap one free-text field. Escaping is ``json.dumps``'s job."""
-    text = str(value)
+    # Strip IDs before a size cap can cut one in half.
+    text = redact_room_links(str(value))
     return text if len(text) <= limit else text[:limit] + "…"
 
 
@@ -85,6 +88,15 @@ def bounded_traceback(text, limit=MAX_REPORTED_TRACEBACK_CHARS):
     return head + "\n  …\n" + text[-limit:]
 
 
+def _traceback_chunks(exc_info):
+    """Redact each frame or exception before either traceback size limit."""
+    for chunk in traceback.TracebackException(*exc_info).format():
+        chunk = redact_room_links(chunk)
+        if len(chunk) > MAX_TRACEBACK_CHUNK_CHARS:
+            chunk = chunk[:MAX_TRACEBACK_CHUNK_CHARS] + "…\n"
+        yield chunk
+
+
 def reported_error_message(message, exc_info):
     """``message`` followed by the rendered traceback, for Error Reporting.
 
@@ -93,17 +105,7 @@ def reported_error_message(message, exc_info):
     plain text (header line + separate traceback entry) GKE used to split it
     into. The newlines are escaped by ``json.dumps``, so it stays one line.
     """
-    exc_type, exc, exc_tb = exc_info
-    # Cap each rendered piece (a frame, or an exception's own text) BEFORE
-    # the tail-keeping cap: otherwise one exception whose str() is a 20 KB
-    # upstream response body fills the whole tail and every frame is lost.
-    # (Codex adversarial review,.)
-    rendered = "".join(
-        chunk if len(chunk) <= MAX_TRACEBACK_CHUNK_CHARS
-        else chunk[:MAX_TRACEBACK_CHUNK_CHARS] + "…\n"
-        for chunk in traceback.TracebackException(
-            exc_type, exc, exc_tb).format()
-    )
+    rendered = "".join(_traceback_chunks(exc_info))
     return bounded(message) + "\n" + bounded_traceback(rendered.rstrip("\n"))
 
 
@@ -222,19 +224,17 @@ class RawLoggerJSONFormatter(logging.Formatter):
             encoded = json.dumps(value, default=str, separators=(",", ":"))
             if len(encoded) > MAX_EXTRA_FIELD_CHARS:
                 payload[key] = bounded(encoded, MAX_EXTRA_FIELD_CHARS)
+            elif (clean := redact_room_links(encoded)) != encoded:
+                # Keep nested request context structured after redaction.
+                payload[key] = json.loads(clean)
             else:
                 payload[key] = value
         if record.exc_info and record.exc_info[0] is not None:
-            exc_type, exc, exc_tb = record.exc_info
+            exc_type, exc = record.exc_info[:2]
             payload["error_type"] = exc_type.__name__
             payload["error_module"] = exc_type.__module__
             payload["error_message"] = bounded(exc)
-            rendered = "".join(
-                chunk if len(chunk) <= MAX_TRACEBACK_CHUNK_CHARS
-                else chunk[:MAX_TRACEBACK_CHUNK_CHARS] + "…\n"
-                for chunk in traceback.TracebackException(
-                    exc_type, exc, exc_tb).format()
-            ).rstrip("\n")
+            rendered = "".join(_traceback_chunks(record.exc_info)).rstrip("\n")
             payload["stack_trace"] = bounded_traceback(
                 rendered, limit=MAX_TRACEBACK_CHARS)
         return json.dumps(payload, default=str, separators=(",", ":"))
@@ -317,7 +317,7 @@ class DjangoRequestJSONFormatter(logging.Formatter):
     ``RawLoggerJSONFormatter`` does with extras) would ``str()`` it into
     ``<WSGIRequest: GET '/path?query'>`` -- the query string, which can carry
     credentials (see SENSITIVE_QUERY_PARAMS). ``message`` carries
-    ``request.path`` exactly as the plain-text line always did, no more.
+    ``request.path`` with private room identifiers removed.
     """
 
     def format(self, record):
