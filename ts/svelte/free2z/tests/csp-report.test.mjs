@@ -239,6 +239,7 @@ test("reports record a private room's address without its final segment", () => 
     ],
     [`/alice/private/${room}`, "/alice/private/[REDACTED]"],
     [`/alice/%50rivate/${room}`, "/alice/%50rivate/[REDACTED]"],
+    [`/alice/private//${room}`, "/alice/private//[REDACTED]"],
     // Not a room: a media path, another name, and no id after `private/`.
     [
       `${site}/uploadz/private/alice/photo.png`,

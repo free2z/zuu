@@ -158,7 +158,7 @@ def test_csrf_failure_keeps_the_reason_without_the_room_id(caplog):
 
     log_filters.install()
     room = "12345678-1234-4123-8123-123456789abc"
-    request = RequestFactory().post(f"/api/dyte/alice/private/{room}")
+    request = RequestFactory().post(f"/api/dyte/alice/private//{room}")
     log_response("Forbidden (%s): %s", "CSRF cookie not set.", request.path,
                  response=HttpResponse(status=403), request=request,
                  logger=logging.getLogger("django.security.csrf"))

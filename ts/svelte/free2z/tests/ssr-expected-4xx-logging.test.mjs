@@ -159,9 +159,14 @@ test("handleError keeps private room IDs out of the path, stack and cause", asyn
   const { stderr } = captureConsole();
   const room = "12345678-1234-4123-8123-123456789abc";
   const path = `/alice/%50rivate/${room}`;
+  const { loginDestination } = await vite.ssrLoadModule(
+    "/src/lib/login-destination.ts",
+  );
+  const next = loginDestination(path);
+  assert.ok(next.includes(room));
   await hooks.handleError({
     kind: "unknown",
-    error: new Error(`failed on /alice/private/${room}`, {
+    error: new Error(`failed on ${next}`, {
       cause: new Error(`GET /api/%64yte/uploadz/private/${room}/recording`),
     }),
     event: pageEvent(path, {}, fetch),

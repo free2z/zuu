@@ -234,10 +234,13 @@ class RawLoggerJSONFormatter(logging.Formatter):
             payload["error_type"] = exc_type.__name__
             payload["error_module"] = exc_type.__module__
             payload["error_message"] = bounded(exc)
-            rendered = "".join(_traceback_chunks(record.exc_info)).rstrip("\n")
-            payload["stack_trace"] = bounded_traceback(
-                rendered, limit=MAX_TRACEBACK_CHARS)
+            self._add_traceback(payload, record)
         return json.dumps(payload, default=str, separators=(",", ":"))
+
+    @staticmethod
+    def _add_traceback(payload, record):
+        rendered = "".join(_traceback_chunks(record.exc_info)).rstrip("\n")
+        payload["stack_trace"] = bounded_traceback(rendered, limit=MAX_TRACEBACK_CHARS)
 
 
 class WorkerRootJSONFormatter(RawLoggerJSONFormatter):
@@ -278,14 +281,11 @@ class ReportingJSONFormatter(RawLoggerJSONFormatter):
     filters.
     """
 
-    def format(self, record):
-        payload = json.loads(super().format(record))
-        if record.exc_info and record.exc_info[0] is not None:
-            payload.pop("stack_trace", None)
-            payload["message"] = reported_error_message(
-                record.getMessage(), record.exc_info)
-            payload["@type"] = REPORTED_ERROR_EVENT_TYPE
-        return json.dumps(payload, default=str, separators=(",", ":"))
+    @staticmethod
+    def _add_traceback(payload, record):
+        # Render the trace once, directly into the field used for grouping.
+        payload["message"] = reported_error_message(payload["message"], record.exc_info)
+        payload["@type"] = REPORTED_ERROR_EVENT_TYPE
 
 
 #Cloud Logging ``jsonPayload.event`` for a ``django.request`` record.
