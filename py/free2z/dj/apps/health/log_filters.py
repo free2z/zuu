@@ -180,12 +180,15 @@ _PRIVATE = "".join(
     f"(?:{c}|{_ESCAPE}(?:{ord(c):02x}|{ord(c.upper()):02x}))"
     for c in "private"
 )
-# Protect the path, including malformed invitations and dot segments. Even
-# a 404 can contain the entire credential. Leave short unrelated slugs
-# alone when they cannot contain even the first eight digits of a UUID.
+# Match the marker after a username, not a filesystem root like /private/var.
+# A copied room ID can lose its hyphens or acquire surrounding punctuation.
+# Django also escapes invisible characters as literal backslash sequences.
+# The shortest complete identifier has 32 digits without separators.
 _ROOM_LINK = re.compile(
     r"""(?:^|[\s"'])(?:https?://[^/\s"']+)?/uploadz/private/|"""
-    rf"""({_SLASH}{_PRIVATE}{_SLASH}+)[ \t]*([^\s?&#"'<>\\]{{8,}})""",
+    rf"""(?<=[^\s"'])({_SLASH}{_PRIVATE}{_SLASH}+)"""
+    r"""(?:[ \t'&]|\\+(?:u[0-9a-f]{4}|x[0-9a-f]{2}))*"""
+    r"""([^\s?&#"'<>\\]{32,})""",
     re.ASCII | re.IGNORECASE,
 )
 _RECORDING_ACTIONS = ("/recording", "/recording/stop", "/recording-visibility")
@@ -201,7 +204,7 @@ def _without_room(match: re.Match) -> str:
 
 def redact_room_links(value: str) -> str:
     """Remove the room ID wherever its link appears, including a Referer."""
-    if len(value) < len("/private/") + 8:
+    if len(value) < len("/private/") + 32:
         return value
     # Skip the regex for ordinary paths and large exception messages.
     if "%" not in value and "/private/" not in value.lower():

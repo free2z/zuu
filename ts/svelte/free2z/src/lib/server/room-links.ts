@@ -11,11 +11,12 @@ const marker = Array.from("private", (letter) => {
 }).join("");
 // Match only a media root, never a nested segment named "uploadz".
 const mediaRoot = /(?:^|[\s"'])(?:https?:\/\/[^/\s"']+)?\/uploadz\/private\//;
-// Malformed links can contain a complete secret. Hide the path once it
-// can hold the first eight digits of a UUID, preserving recording actions.
-const tail = /[ \t]*([^\s?&#"'<>\\]{8,})/;
+// Match the marker after a username. Even a 404 can disclose all 32
+// digits when a copied invitation loses its hyphens or gains punctuation.
+const afterName = /(?<=[^\s"'])/;
+const tail = /[ \t'&]*([^\s?&#"'<>\\]{32,})/;
 const roomLink = new RegExp(
-  `${mediaRoot.source}|(${slash}${marker}${slash}+)${tail.source}`,
+  `${mediaRoot.source}|${afterName.source}(${slash}${marker}${slash}+)${tail.source}`,
   "gi",
 );
 const actions = ["/recording", "/recording/stop", "/recording-visibility"];

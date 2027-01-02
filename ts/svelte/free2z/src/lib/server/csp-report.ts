@@ -155,12 +155,12 @@ function withoutRoom(path: string): string {
  * A private room's address is recorded without its final segment.
  */
 export function redactUrl(value: unknown): string {
-  if (typeof value !== "string") return "";
-  const raw = sanitizeField(redactRoomLinks(value));
-  if (!raw) return "";
+  if (typeof value !== "string" || !value) return "";
 
   try {
-    const url = new URL(raw);
+    // Parse first so a path-like string in user information cannot change
+    // where the authority ends. Only the pathname needs room redaction.
+    const url = new URL(value);
     // ONLY http(s) and ws(s) are rebuilt from parts. For others `origin` can be the
     // string "null" and `pathname` is opaque, so `origin + pathname` turns the
     // very common `about:blank` (what a browser reports for an iframe or a
@@ -172,13 +172,16 @@ export function redactUrl(value: unknown): string {
     // Rebuilt from parts rather than string-chopped: `?` can legally appear
     // inside a fragment or be percent-encoded elsewhere, and href.split("?")
     // gets both wrong.
-    // Capped again because the parser percent-encodes, which can lengthen a path.
-    return sanitizeField(`${url.origin}${withoutRoom(url.pathname)}`);
+    return sanitizeField(
+      `${url.origin}${withoutRoom(redactRoomLinks(url.pathname))}`,
+    );
   } catch {
     // Not an absolute http(s) or ws(s) URL — a report can carry "about:blank",
     // "inline", another scheme or a relative reference, depending on browser
     // and context. Keep everything before the first `?` or `#`.
-    return withoutRoom(raw.split(/[?#]/, 1)[0]);
+    return sanitizeField(
+      withoutRoom(redactRoomLinks(value.split(/[?#]/, 1)[0])),
+    );
   }
 }
 

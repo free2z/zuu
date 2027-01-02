@@ -155,7 +155,7 @@ def test_django_room_errors_keep_the_route_without_the_room_id(
 
 def test_partial_room_link_in_a_404_is_redacted(django_request_output):
     room = "12345678123441238123123456789abc"
-    request = RequestFactory().get(f"/api/dyte/alice/private/{room}")
+    request = RequestFactory().get(f"/api/dyte/alice/private/%E2%80%8B{room}")
     log_response("Not Found: %s", request.path,
                  response=HttpResponse(status=404), request=request)
     payload = _one_json_line(django_request_output.getvalue())
