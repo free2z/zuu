@@ -132,6 +132,49 @@ def test_a_real_500_is_error_with_the_traceback_for_error_reporting(
         "/traces/0123456789abcdef0123456789abcdef")
 
 
+@pytest.mark.parametrize("status", [403, 500])
+def test_django_room_errors_keep_the_route_without_the_room_id(
+        status, django_request_output):
+    room = "12345678-1234-4123-8123-123456789abc"
+    request = RequestFactory().post(f"/api/dyte/alice/private/{room}/recording")
+    response = HttpResponse(status=status)
+    try:
+        raise ValueError(f"failed on {request.path}")
+    except ValueError as exc:
+        log_response("%s: %s", response.reason_phrase, request.path,
+                     response=response, request=request, exception=exc)
+    raw = django_request_output.getvalue()
+    payload = _one_json_line(raw)
+    assert room not in raw
+    assert "/api/dyte/alice/private/[REDACTED]/recording" in payload["message"]
+    assert payload["status"] == status
+    if status == 500:
+        assert "Traceback (most recent call last):" in payload["message"]
+        assert "ValueError: failed on" in payload["message"]
+
+
+def test_partial_room_link_in_a_404_is_redacted(django_request_output):
+    room = "12345678123441238123123456789abc"
+    request = RequestFactory().get(f"/api/dyte/alice/private/%E2%80%8B{room}")
+    log_response("Not Found: %s", request.path,
+                 response=HttpResponse(status=404), request=request)
+    payload = _one_json_line(django_request_output.getvalue())
+    assert payload["message"] == "Not Found: /api/dyte/alice/private/[REDACTED]"
+
+
+def test_csrf_failure_keeps_the_reason_without_the_room_id(caplog):
+    from dj.apps.health import log_filters
+
+    log_filters.install()
+    room = "12345678-1234-4123-8123-123456789abc"
+    request = RequestFactory().post(f"/api/dyte/alice/private//%20{room}")
+    log_response("Forbidden (%s): %s", "CSRF cookie not set.", request.path,
+                 response=HttpResponse(status=403), request=request,
+                 logger=logging.getLogger("django.security.csrf"))
+    assert room not in caplog.text
+    assert "CSRF cookie not set." in caplog.text
+
+
 def test_a_4xx_that_carries_an_exception_is_not_reported(
         django_request_output):
     """response_for_exception passes the exception for PermissionDenied /
@@ -252,6 +295,45 @@ def test_gunicorn_crash_keeps_its_traceback_for_error_reporting():
         "Error handling request /api/x\nTraceback (most recent call last):")
     assert payload["message"].endswith("ValueError: boom-2189")
     assert "stack_trace" not in payload
+
+
+def test_gunicorn_room_error_redacts_the_request_and_exception_before_truncation():
+    from dj.free2z.gunicorn_logging import JSONErrorLogger
+
+    log, buf = _gunicorn_logger(JSONErrorLogger)
+    room = "12345678-1234-4123-8123-123456789abc"
+    target = f"/api/dyte/alice/private/{room}"
+    try:
+        raise ValueError("x" * 360 + target)
+    except ValueError:
+        log.exception("Error handling request %s %s", "GET", target,
+                      extra={"context": {"uri": target}})
+    raw = buf.getvalue()
+    payload = _one_json_line(raw)
+    assert room[:8] not in raw
+    assert payload["message"].startswith(
+        "Error handling request GET /api/dyte/alice/private/[REDACTED]\nTraceback")
+    assert payload["error_message"].endswith("private/[REDACTED]")
+    assert payload["context"]["uri"] == "/api/dyte/alice/private/[REDACTED]"
+    assert payload["@type"] == REPORTED_ERROR_EVENT_TYPE
+
+
+def test_stock_gunicorn_worker_hides_the_room_on_request_failure():
+    from gunicorn.glogging import Logger
+
+    from dj.apps.health import log_filters
+
+    log, buf = _gunicorn_logger(Logger)
+    log_filters.install()
+    room = "12345678-1234-4123-8123-123456789abc"
+    target = f"/api/dyte/alice/private/{room}"
+    try:
+        raise ValueError(f"failed on {target}")
+    except ValueError:
+        log.exception("Error handling request %s %s", "GET", target)
+    assert room not in buf.getvalue()
+    assert "Error handling request GET /api/dyte/alice/private/[REDACTED]" in buf.getvalue()
+    assert "ValueError: failed on" in buf.getvalue()
 
 
 def test_gunicorn_access_log_is_left_alone():

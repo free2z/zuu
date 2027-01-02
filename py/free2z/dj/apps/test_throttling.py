@@ -758,6 +758,22 @@ def _fail_open_events(caplog):
     return events
 
 
+def test_room_throttle_failure_omits_the_id_from_diagnostics(caplog):
+    room = "12345678-1234-4123-8123-123456789abc"
+    request = SimpleNamespace(
+        user=SimpleNamespace(pk=1, is_authenticated=True),
+        path=f"/api/dyte/alice/private/{room}/recording-visibility",
+    )
+    throttle = AuthenticatedUserRateThrottle()
+    with mock.patch.object(throttle, "cache") as cache:
+        cache.get.side_effect = redis.exceptions.InvalidResponse("invalid response")
+        assert throttle.allow_request(request, view=None)
+    event, = _fail_open_events(caplog)
+    assert room not in caplog.text
+    assert event["path"] == "/api/dyte/alice/private/[REDACTED]/recording-visibility"
+    assert event["error_type"] == "InvalidResponse"
+
+
 def _redis_cache(*, ignore_exceptions):
     """prod's cache backend, pointed at a port nothing can be listening on.
 
