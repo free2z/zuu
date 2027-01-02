@@ -179,9 +179,10 @@ _PRIVATE_SEGMENT = "".join(
 _HEX = r"(?:[0-9a-f]|%[0-9a-f]{2})"
 _ROOM_UUID = r"(?:-|%2d)".join(f"{_HEX}{{{n}}}" for n in (8, 4, 4, 4, 12))
 _ROOM_LINK = re.compile(
-    # /uploadz/private/ is a media path, even when the folder is a UUID.
-    # Always cover the API, regardless of the username.
-    rf"(?:(?<!/uploadz)|(?<=/dyte/uploadz))({_PRIVATE_SEGMENT}){_ROOM_UUID}",
+    # Match a media root first. A username or nested segment named
+    # "uploadz" elsewhere in an API path must not grant this exception.
+    r"""(?:^|[\s"'])(?:https?://[^/\s"']+)?/uploadz/private/|"""
+    rf"({_PRIVATE_SEGMENT}){_ROOM_UUID}",
     re.ASCII | re.IGNORECASE,
 )
 
@@ -190,7 +191,9 @@ def redact_room_links(value: str) -> str:
     """Remove the room ID wherever its link appears, including a Referer."""
     if len(value) < len("/private/") + 36 or ("/" not in value and "%" not in value):
         return value
-    return _ROOM_LINK.sub(r"\1[REDACTED]", value)
+    return _ROOM_LINK.sub(
+        lambda match: match[1] + "[REDACTED]" if match[1] else match[0], value
+    )
 
 
 def _redact_sensitive_params(value: str) -> str:

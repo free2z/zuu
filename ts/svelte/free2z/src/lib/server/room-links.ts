@@ -8,12 +8,12 @@ const segment = Array.from("/private/", (letter) =>
 const uuid = [8, 4, 4, 4, 12]
   .map((length) => `(?:[0-9a-f]|%[0-9a-f]{2}){${length}}`)
   .join("(?:-|%2d)");
-// /uploadz/private/ is a media path. API routes always take precedence.
-const roomLink = new RegExp(
-  `(?:(?<!/uploadz)|(?<=/dyte/uploadz))(${segment})${uuid}`,
-  "gi",
-);
+// Match only a media root, never a nested segment named "uploadz".
+const mediaRoot = /(?:^|[\s"'])(?:https?:\/\/[^/\s"']+)?\/uploadz\/private\//;
+const roomLink = new RegExp(`${mediaRoot.source}|(${segment})${uuid}`, "gi");
 
 export function redactRoomLinks(text: string): string {
-  return text.replace(roomLink, "$1[REDACTED]");
+  return text.replace(roomLink, (match, prefix) =>
+    prefix ? `${prefix}[REDACTED]` : match,
+  );
 }

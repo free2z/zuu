@@ -154,7 +154,7 @@ def test_real_private_room_request_omits_the_id_from_raw_and_decoded_atoms():
     room = "12345678-1234-4123-8123-123456789abc"
     encoded = room.replace("-", "%2D")
     line, record = _real_gunicorn_access_line(
-        f"/api/dyte/alice/%70rivate/{encoded}/recording/stop?token={BEARER}",
+        f"/api/%64yte/uploadz/%70rivate/{encoded}/recording/stop?token={BEARER}",
         method="POST", status="403 Forbidden",
         log_filter=log_filters.SuppressProbePaths(),
     )

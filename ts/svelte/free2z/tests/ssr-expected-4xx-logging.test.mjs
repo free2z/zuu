@@ -162,7 +162,7 @@ test("handleError keeps private room IDs out of the path, stack and cause", asyn
   await hooks.handleError({
     kind: "unknown",
     error: new Error(`failed on /alice/private/${room}`, {
-      cause: new Error(`GET /api/dyte/alice/private/${room}/recording`),
+      cause: new Error(`GET /api/%64yte/uploadz/private/${room}/recording`),
     }),
     event: pageEvent(path, {}, fetch),
   });
@@ -172,7 +172,7 @@ test("handleError keeps private room IDs out of the path, stack and cause", asyn
   assert.match(entry.message, /^Error: failed on .*\[REDACTED\]/);
   assert.equal(
     entry.cause,
-    "Error: GET /api/dyte/alice/private/[REDACTED]/recording",
+    "Error: GET /api/%64yte/uploadz/private/[REDACTED]/recording",
   );
 });
 
